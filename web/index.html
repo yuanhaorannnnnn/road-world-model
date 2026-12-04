@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>实车道路世界模型驾驶台</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部控制与状态栏 -->
+    <header class="topbar" aria-label="驾驶台控制栏">
+      <div class="topbar-brand">
+        <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 17l4-10h8l4 10" />
+          <path d="M9.5 17L11 9" />
+          <path d="M14.5 17L13 9" />
+          <path d="M2 17h20" />
+        </svg>
+        <h1 class="brand-title">实车道路世界模型驾驶台</h1>
+        <div id="backend-status-pill" class="status-pill" data-tone="pending" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="backend-status-text">检测后端状态</span>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="control-cluster" role="group" aria-label="行驶场景选择">
+          <span class="cluster-label">场景</span>
+          <div class="segmented" id="scenario-group">
+            <button type="button" class="seg-btn is-active" data-scenario="straight" aria-pressed="true">直行道路</button>
+            <button type="button" class="seg-btn" data-scenario="collision" aria-pressed="false">碰撞测试</button>
+          </div>
+        </div>
+
+        <div class="control-cluster" role="group" aria-label="相机视角切换">
+          <span class="cluster-label">视角</span>
+          <div class="segmented" id="view-group">
+            <button type="button" class="seg-btn is-active" data-view="chase" aria-pressed="true">车后跟拍</button>
+            <button type="button" class="seg-btn" data-view="cockpit" aria-pressed="false">车载相机</button>
+          </div>
+        </div>
+
+        <div class="action-cluster">
+          <button type="button" id="btn-pause" class="tool-btn" aria-pressed="false" title="暂停或继续推进 (Space)">
+            <svg id="icon-pause" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" aria-hidden="true">
+              <line x1="9" y1="6" x2="9" y2="18" />
+              <line x1="15" y1="6" x2="15" y2="18" />
+            </svg>
+            <svg id="icon-play" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" aria-hidden="true" hidden>
+              <polygon points="7,5 19,12 7,19" />
+            </svg>
+            <span id="btn-pause-label">暂停</span>
+          </button>
+
+          <button type="button" id="btn-reset" class="tool-btn" title="重置当前场景 (R)">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <polyline points="3 3 3 8 8 8" />
+            </svg>
+            <span>重置</span>
+          </button>
+
+          <button type="button" id="btn-trace" class="tool-btn" title="导出当前会话真实轨迹 JSON">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12" />
+              <polyline points="7 10 12 15 17 10" />
+              <path d="M5 20h14" />
+            </svg>
+            <span>导出轨迹</span>
+          </button>
+
+          <button type="button" id="btn-touch-toggle" class="tool-btn tool-btn-subtle" aria-pressed="false" title="显示或隐藏虚拟驾驶按键">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="6" width="18" height="12" rx="2" />
+              <line x1="7" y1="12" x2="11" y2="12" />
+              <line x1="9" y1="10" x2="9" y2="14" />
+              <circle cx="16.5" cy="12" r="1.2" />
+            </svg>
+            <span>触屏踏板</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主驾驶画面区 -->
+    <main class="stage" id="stage" data-collision="false">
+      <div class="viewport-frame">
+        <div id="camera-slot" class="camera-slot" hidden aria-label="实车道路高斯渲染驾驶画面"></div>
+
+        <!-- 画面占位/加载/异常状态层（仅无有效画面或加载/报错时显示） -->
+        <div id="stage-placeholder" class="stage-placeholder" role="status" aria-live="polite">
+          <div class="placeholder-panel">
+            <div id="placeholder-title" class="placeholder-title">正在连接实车渲染后端</div>
+            <p id="placeholder-detail" class="placeholder-detail">正在检查 /api/status 道路、物理与相机服务状态...</p>
+            <div id="subsystem-grid" class="subsystem-grid" hidden>
+              <span class="subsys-item" id="sub-road">道路: —</span>
+              <span class="subsys-item" id="sub-physics">物理: —</span>
+              <span class="subsys-item" id="sub-camera">相机: —</span>
+              <span class="subsys-item" id="sub-lidar">雷达: —</span>
+            </div>
+            <div class="placeholder-actions">
+              <button type="button" id="btn-retry-init" class="tool-btn tool-btn-accent" hidden>重新连接</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 顶部实时叠加信息条（克制、只显示真实状态） -->
+        <div class="hud-overlay-top">
+          <div class="hud-meta" aria-label="实时仿真状态">
+            <span class="hud-chip" id="hud-scenario">直行道路</span>
+            <span class="hud-chip" id="hud-view">车后跟拍</span>
+            <span class="hud-chip mono" id="hud-tick">Tick —</span>
+            <span class="hud-chip mono" id="hud-time">0.00 s</span>
+            <span class="hud-chip mono" id="hud-fps">— FPS</span>
+          </div>
+
+          <div class="hud-alerts">
+            <div id="collision-badge" class="collision-badge" data-state="clear" role="status" aria-live="assertive">
+              <span class="collision-dot" aria-hidden="true"></span>
+              <span id="collision-text">底盘未碰撞</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 顶部居中非阻塞状态条（暂停/碰撞终止/请求恢复） -->
+        <div id="stage-banner" class="stage-banner" data-tone="info" hidden role="status" aria-live="polite">
+          <span id="stage-banner-text"></span>
+          <button type="button" id="stage-banner-action" class="banner-action-btn" hidden></button>
+        </div>
+
+        <!-- 可选真实 LiDAR 画面缩略窗（仅当后端返回 lidar.url 时显示） -->
+        <aside id="lidar-pip" class="lidar-pip" hidden aria-label="实车 LiDAR 观测">
+          <div class="lidar-pip-head">
+            <span>LiDAR 观测</span>
+            <button type="button" id="btn-lidar-close" class="lidar-close" aria-label="收起 LiDAR 画面">×</button>
+          </div>
+          <div id="lidar-slot" class="lidar-slot"></div>
+        </aside>
+
+        <!-- 触屏 / 指针长按与组合驾驶控件 -->
+        <div id="touch-controls" class="touch-controls" hidden aria-label="触屏驾驶控制按键">
+          <div class="touch-cluster touch-left">
+            <button type="button" class="drive-pad" data-control="left" aria-label="左转 (A)">
+              <svg class="pad-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+              <span class="pad-label">左转</span>
+              <span class="pad-key">A</span>
+            </button>
+            <button type="button" class="drive-pad" data-control="right" aria-label="右转 (D)">
+              <svg class="pad-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+              <span class="pad-label">右转</span>
+              <span class="pad-key">D</span>
+            </button>
+          </div>
+
+          <div class="touch-cluster touch-right">
+            <button type="button" class="drive-pad pad-brake" data-control="brake" aria-label="制动 (S)">
+              <svg class="pad-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+              <span class="pad-label">制动</span>
+              <span class="pad-key">S</span>
+            </button>
+            <button type="button" class="drive-pad pad-throttle" data-control="throttle" aria-label="油门 (W)">
+              <svg class="pad-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="18 15 12 9 6 15" />
+              </svg>
+              <span class="pad-label">油门</span>
+              <span class="pad-key">W</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 底部工业仪表控制台 -->
+    <footer class="console-deck" aria-label="车辆仪表与驾驶指引">
+      <!-- 速度主读数 -->
+      <section class="deck-block deck-speed" aria-label="车速读数">
+        <div class="speed-primary">
+          <span id="speed-kmh" class="speed-value mono">0.0</span>
+          <span class="speed-unit">km/h</span>
+        </div>
+        <div class="speed-secondary mono">
+          <span id="speed-ms">0.00 m/s</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span id="yaw-readout">航向 —</span>
+        </div>
+      </section>
+
+      <!-- 控制量实时指示 -->
+      <section class="deck-block deck-inputs" aria-label="控制量监视">
+        <div class="meter-row">
+          <span class="meter-name">转向角</span>
+          <div class="steer-track" aria-hidden="true">
+            <div class="steer-center"></div>
+            <div id="steer-fill-left" class="steer-fill steer-left"></div>
+            <div id="steer-fill-right" class="steer-fill steer-right"></div>
+          </div>
+          <span id="steer-value" class="meter-val mono">0.00 rad</span>
+        </div>
+
+        <div class="meter-pair">
+          <div class="meter-row">
+            <span class="meter-name">油门</span>
+            <div class="bar-track" aria-hidden="true">
+              <div id="throttle-fill" class="bar-fill bar-throttle"></div>
+            </div>
+            <span id="throttle-value" class="meter-val mono">0%</span>
+          </div>
+          <div class="meter-row">
+            <span class="meter-name">制动</span>
+            <div class="bar-track" aria-hidden="true">
+              <div id="brake-fill" class="bar-fill bar-brake"></div>
+            </div>
+            <span id="brake-value" class="meter-val mono">0%</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 驾驶方法、试撞提示与真实事件日志 -->
+      <section class="deck-block deck-guide" aria-label="驾驶提示与状态反馈">
+        <div class="keycap-guide">
+          <span><kbd>W</kbd>/<kbd>↑</kbd> 油门</span>
+          <span><kbd>S</kbd>/<kbd>↓</kbd> 制动</span>
+          <span><kbd>A</kbd>/<kbd>D</kbd> 或 <kbd>←</kbd>/<kbd>→</kbd> 转向</span>
+          <span><kbd>Space</kbd> 暂停</span>
+          <span><kbd>R</kbd> 重置</span>
+        </div>
+        <p id="scenario-hint" class="guide-line">
+          当前为直行道路场景；按住 W/↑ 加速行驶，切换“碰撞测试”可验证障碍碰撞。
+        </p>
+        <p id="feedback-line" class="feedback-line" data-tone="neutral" role="status" aria-live="polite" hidden></p>
+      </section>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

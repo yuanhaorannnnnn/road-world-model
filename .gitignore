@@ -1,0 +1,14 @@
+.deps/
+.cache/
+.runtime/
+.artifacts/
+build/
+assets/generated/
+assets/waymo002-v1/
+data/
+__pycache__/
+*.py[cod]
+*.so
+.pytest_cache/
+.ruff_cache/
+.playwright-cli/
