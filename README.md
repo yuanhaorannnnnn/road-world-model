@@ -91,3 +91,11 @@ PYTHONPATH="$PWD/.runtime/preview-python" ./.deps/sc-env/bin/python -m tools.bui
 ```
 
 导出器用 StreetCrafter 的背景 PLY 导出和道路 manifest 指定的 PhysX 接触网格生成预览。Waymo 002 的 PLY 约 147 MiB，浏览器需要 WebGL2。生成文件位于 `web/preview/data/`，随本地服务读取。页面会核对预览和当前仿真实例的道路包、接触网格与权重指纹。Spark 显示静态重建背景，闭环相机继续使用 StreetCrafter。远离采集路径时，自由视角可能出现模糊或空洞。
+
+## 相机录制与倒车
+
+在驾驶台选「车载前向」或「车后跟拍」，点「开始录制」，结束时点「结束并保存」。录制期间使用同一台相机，暂停期间没有新的仿真采样就不会写入新帧。重置、仿真终止或正常关闭会话时也会收尾。页面提供 ZIP 下载，本机原始文件保存在 `.artifacts/recordings/<录制 ID>/`。可以用 `--recordings-dir` 指定目录。
+
+每份文件包含原始 JPEG、逐帧时间戳与相机位姿的 `frames.jsonl`、以及汇总 `manifest.json`。快速推进时，录制会保留全量相机采样，LiDAR 沿用既有采样设置。直接强制结束进程时，已写出的 JPEG 和逐帧索引仍在目录中，可从原文件恢复。
+
+按 `G` 或点挡位按钮切换 D／R，再按 `W` / `↑` 给油。`S` / `↓` 仍是制动，切挡时会先减速再改变行驶方向。倒车需要用本提交的原生源文件重新编译 PhysX 适配库。

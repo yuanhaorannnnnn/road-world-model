@@ -11,16 +11,21 @@ import logging
 from math import isfinite
 import mimetypes
 from pathlib import Path
+import re
+from shutil import copyfileobj
+import signal
 from threading import Lock
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
 from .runtime import ARCHIVED_TRACES, RequestError, SCENARIOS, Session, VIEWS, choice, fields
 from .scene import RoadSurface
+from .recording import recording_zip
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ROAD = ROOT / "assets" / "waymo002-v1"
+DEFAULT_RECORDINGS = ROOT / ".artifacts" / "recordings"
 MAX_SESSIONS = 12
 RECENT_SESSION_S = 8
 LOG = logging.getLogger("roadworld")
@@ -47,13 +52,14 @@ class _SessionSlot:
 
 
 class Application:
-    def __init__(self, engines, status, web=ROOT / "web"):
+    def __init__(self, engines, status, web=ROOT / "web", *, recordings=DEFAULT_RECORDINGS):
         self.engines = engines
         self.status = {
             **status, "session_capacity": MAX_SESSIONS, "archived_traces_per_session": ARCHIVED_TRACES,
             "session_eviction_idle_s": RECENT_SESSION_S,
         }
         self.web = Path(web).resolve()
+        self.recordings = Path(recordings).resolve()
         self.sessions = {}
         self.lock = Lock()
 
@@ -80,7 +86,7 @@ class Application:
                 if monotonic() - evict.touched < RECENT_SESSION_S:
                     raise RequestError("all session slots were used recently, retry shortly", 503)
             try:
-                session = Session(self.engines, scenario, view)
+                session = Session(self.engines, scenario, view, recording_root=self.recordings)
             except Exception as error:
                 raise RequestError(f"PhysX session creation failed: {error}", 503) from error
             snapshot = session.snapshot()
@@ -182,6 +188,8 @@ class Handler(BaseHTTPRequestHandler):
                                "normal": normal.tolist() if isfinite(z) else None})
         if path == ["api", "sessions"] and method == "POST":
             return self._json(app.create_session(self._body()), status=HTTPStatus.CREATED)
+        if method == "GET" and len(path) == 4 and path[:2] == ["api", "recordings"] and path[3] == "download":
+            return self._recording_download(path[2])
         if path[:2] != ["api", "sessions"] or len(path) not in (3, 4):
             raise RequestError("endpoint not found", 404)
         if len(path) == 3 and method == "DELETE":
@@ -190,10 +198,33 @@ class Handler(BaseHTTPRequestHandler):
         with app.session(path[2]) as session:
             return self._handle_session(method, path[3] if len(path) == 4 else None, params, session)
 
+    def _recording_download(self, ident):
+        if not re.fullmatch(r"[0-9a-f]{32}", ident):
+            raise RequestError("unknown recording", 404)
+        directory = self.server.app.recordings / ident
+        try:
+            manifest = json.loads((directory / "manifest.json").read_text())
+        except FileNotFoundError as error:
+            raise RequestError("unknown recording", 404) from error
+        if manifest["status"] != "saved":
+            raise RequestError("recording has not been finalized", 409)
+        archive, size = recording_zip(directory)
+        with archive:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(size))
+            self.send_header("Content-Disposition", f'attachment; filename="roadworld-camera-{ident}.zip"')
+            self.end_headers()
+            copyfileobj(archive, self.wfile)
+
     def _handle_session(self, method, action, params, session):
         run_id = params.get("run_id", [None])[0]
         if method == "POST" and action in ("advance", "reset"):
             return self._json(getattr(session, action)(self._body()))
+        if method == "POST" and action == "recording":
+            return self._json(session.start_recording(self._body()))
+        if method == "POST" and action == "finish":
+            return self._json(session.finish(self._body()))
         if method == "GET":
             if action is None:
                 return self._json(session.snapshot())
@@ -257,6 +288,7 @@ def main(argv=None):
     parser.add_argument("--checkpoint", type=Path, help="defaults to the checkpoint declared by the road manifest")
     parser.add_argument("--camera-config", type=Path)
     parser.add_argument("--camera-width", type=int, help="override the calibrated source camera width (96–1920)")
+    parser.add_argument("--recordings-dir", type=Path, default=DEFAULT_RECORDINGS)
     parser.add_argument("--lidar-azimuth-steps", type=int, default=60)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
@@ -266,12 +298,19 @@ def main(argv=None):
     engines, status = open_engines(args.road, args.checkpoint, args.camera_config, args.camera_width, args.lidar_azimuth_steps)
     if not status["ready"]:
         LOG.error("Simulation initialization incomplete: %s", status["error"])
-    with Server((args.host, args.port), Application(engines, status)) as server:
-        LOG.info("Serving roadworld at http://%s:%d", *server.server_address)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+    def stop(_signum, _frame):
+        raise KeyboardInterrupt
+
+    previous_handler = signal.signal(signal.SIGTERM, stop)
+    try:
+        with Server((args.host, args.port), Application(engines, status, recordings=args.recordings_dir)) as server:
+            LOG.info("Serving roadworld at http://%s:%d", *server.server_address)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
 
 
 if __name__ == "__main__":

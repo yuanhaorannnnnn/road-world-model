@@ -34,7 +34,7 @@
           </div>
         </div>
 
-        <div class="control-cluster" role="group" aria-label="相机视角切换">
+        <div class="control-cluster" role="group" aria-label="选择相机视角和录制相机">
           <span class="cluster-label">视角</span>
           <div class="segmented" id="view-group">
             <button type="button" class="seg-btn" data-view="chase" aria-pressed="false">车后跟拍</button>
@@ -43,6 +43,10 @@
         </div>
 
         <div class="action-cluster">
+          <button type="button" id="btn-gear" class="tool-btn" title="切换前进与倒车 (G)" aria-pressed="false" disabled>D 前进</button>
+          <button type="button" id="btn-record" class="tool-btn" title="开始录制当前选中的相机" disabled>开始录制</button>
+          <button type="button" id="btn-finish" class="tool-btn" disabled>结束任务</button>
+          <a id="recording-download" class="tool-btn" hidden>下载相机数据</a>
           <button type="button" id="btn-pause" class="tool-btn" aria-pressed="false" title="暂停或继续推进 (Space)">
             <svg id="icon-pause" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" aria-hidden="true">
               <line x1="9" y1="6" x2="9" y2="18" />
@@ -231,6 +235,7 @@
           <span><kbd>S</kbd>/<kbd>↓</kbd> 制动</span>
           <span><kbd>A</kbd>/<kbd>D</kbd> 或 <kbd>←</kbd>/<kbd>→</kbd> 转向</span>
           <span><kbd>Space</kbd> 暂停</span>
+          <span><kbd>G</kbd> 切换前进 / 倒车</span>
           <span><kbd>R</kbd> 重置</span>
         </div>
         <p id="scenario-hint" class="guide-line">
@@ -239,6 +244,7 @@
         <p class="provenance-line">
           视觉：StreetCrafter 逐帧渲染（Street Gaussians Waymo 002 权重）· 几何与碰撞：实采点云拟合路面 · 物理：PhysX 5
         </p>
+        <p id="recording-status" class="guide-line" role="status" aria-live="polite" hidden></p>
         <p id="feedback-line" class="feedback-line" data-tone="neutral" role="status" aria-live="polite" hidden></p>
       </section>
     </footer>

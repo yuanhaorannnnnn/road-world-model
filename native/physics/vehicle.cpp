@@ -237,7 +237,20 @@ public:
         vehicle->PxVehicleWheelComponent::update(dt, context);
     }
 
-    void step(float throttle, float brake, float steer) {
+    void step(float throttle, float brake, float steer, bool reverse = false) {
+        using Transmission = PxVehicleDirectDriveTransmissionCommandState;
+        const auto wanted = reverse ? Transmission::eREVERSE : Transmission::eFORWARD;
+        auto& gear = vehicle->mTransmissionCommandState.gear;
+        if (gear != wanted) {
+            const PxVec3 velocity = vehicle->mPhysXState.physxActor.rigidBody->getLinearVelocity();
+            const PxVec3 horizontal = velocity - velocity.dot(up) * up;
+            if (horizontal.magnitudeSquared() > 0.25f * 0.25f) {
+                throttle = 0;
+                brake = 1;
+            } else {
+                gear = wanted;
+            }
+        }
         auto& command = vehicle->mCommandState;
         command.throttle = throttle;
         command.nbBrakes = 1;
@@ -412,6 +425,15 @@ RW_API int rw_step(Simulation* world, float throttle, float brake, float steer) 
         world->step(throttle, brake, steer);
         return 1;
     }, 0);
+}
+RW_API int rw_step_gear(Simulation* world, float throttle, float brake, float steer, int reverse) {
+    return reportError([&] {
+        world->step(throttle, brake, steer, reverse != 0);
+        return 1;
+    }, 0);
+}
+RW_API int rw_is_reverse(const Simulation* world) {
+    return world->vehicle->mTransmissionCommandState.gear == PxVehicleDirectDriveTransmissionCommandState::eREVERSE;
 }
 RW_API void rw_read(const Simulation* world, Snapshot* result) { world->read(*result); }
 RW_API uint32_t rw_contact_count(const Simulation* world) { return static_cast<uint32_t>(world->contacts.size()); }

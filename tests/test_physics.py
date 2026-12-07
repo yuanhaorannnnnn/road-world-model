@@ -125,3 +125,21 @@ def test_chassis_collides_with_a_vertical_face_of_the_same_road_mesh():
                 break
         assert impulse and impulse[0]["other"] == "road" and impulse[0]["obstacle_index"] is None
         assert state["position"][0] < 3
+
+
+def test_reverse_uses_vehicle_transmission_and_brakes_before_switching_direction():
+    with PhysXVehicle(FLAT, FACES) as vehicle:
+        for _ in range(120):
+            vehicle.step(brake=.7)
+        initial_x = vehicle.state()["position"][0]
+        for _ in range(120):
+            state = vehicle.step(throttle=.35, gear="reverse")
+        assert state["bus"]["gear"] == "reverse"
+        assert state["bus"]["longitudinal_speed_mps"] < -.5
+        assert state["position"][0] < initial_x - .5
+        blocked = vehicle.step(throttle=.35)
+        assert blocked["bus"]["gear"] == "reverse" and blocked["bus"]["brake"] == 1
+        for _ in range(150):
+            state = vehicle.step(throttle=.35)
+        assert state["bus"]["gear"] == "forward"
+        assert state["bus"]["longitudinal_speed_mps"] > .5

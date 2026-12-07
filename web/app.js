@@ -22,6 +22,7 @@
     ["sub-lidar", "几何扫描", "lidar"],
   ];
   const TERMINAL_META = {
+    task_finished: { pill: ["ready", "任务已结束"], tone: "info", prefix: "任务已结束（仿真时间" },
     outside_contact_domain: { pill: ["warn", "已驶出有效路面"], tone: "warn" },
     physics_failure: { pill: ["error", "物理异常终止"], tone: "danger", prefix: "物理引擎异常终止（physics_failure" },
     sensor_failure: { pill: ["error", "传感器异常终止"], tone: "danger", prefix: "传感器渲染异常终止（sensor_failure" },
@@ -42,6 +43,7 @@
   const desired = {
     scenario: "straight",
     view: "cockpit",
+    gear: "forward",
     paused: false,
     resetSeq: 0,
     viewSeq: 0,
@@ -63,6 +65,7 @@
     syncAttempts: 0,
     syncExhausted: false,
     inFlightReset: null,
+    taskAction: null,
     emaRttMs: 50,
     control: { steering_rad: 0, throttle: 0, brake: 0 },
     lastSampleAt: performance.now(),
@@ -207,7 +210,8 @@
       brake: isActionActive("brake") ? 1 : 0,
     };
     renderControlMeters();
-    return { ...loop.control, steering_rad: Number(loop.control.steering_rad.toFixed(4)) };
+    return { ...loop.control, steering_rad: Number(loop.control.steering_rad.toFixed(4)),
+      ...(desired.gear === "reverse" ? { gear: "reverse" } : {}) };
   }
 
   function renderControlMeters() {
@@ -291,6 +295,32 @@
     el("icon-play").hidden = !desired.paused;
     el("btn-reset").disabled = !active;
     el("btn-trace").disabled = !active;
+    const recording = auth.snap?.recording;
+    const recordingActive = recording?.status === "recording";
+    for (const btn of viewButtons) btn.disabled = recordingActive || loop.taskAction?.action === "recording";
+    const gearBtn = el("btn-gear");
+    const reverseWanted = desired.gear === "reverse";
+    const reverseActual = auth.snap?.vehicle?.bus?.gear === "reverse";
+    gearBtn.disabled = !active || terminal || !auth.snap?.capabilities?.reverse;
+    gearBtn.setAttribute("aria-pressed", String(reverseWanted));
+    gearBtn.textContent = reverseWanted ? "R 倒车" : "D 前进";
+    if (reverseWanted !== reverseActual) gearBtn.textContent += " · 换挡中";
+
+    const taskControlsDisabled = !active || terminal || !auth.snap?.capabilities?.recording || Boolean(loop.taskAction);
+    el("btn-record").disabled = taskControlsDisabled || recordingActive;
+    el("btn-record").textContent = recordingActive ? "录制中" : "开始录制";
+    el("btn-finish").disabled = taskControlsDisabled;
+    el("btn-finish").textContent = recordingActive ? "结束并保存" : "结束任务";
+    const saved = recording?.status === "saved";
+    const download = el("recording-download");
+    download.hidden = !saved;
+    if (saved) download.href = recording.download_url;
+    else download.removeAttribute("href");
+    const summary = el("recording-status");
+    summary.hidden = !recording;
+    summary.textContent = !recording ? "" : recordingActive ? `正在录制 ${VIEW_LABELS[recording.view]}`
+      : `${saved ? "已保存" : "录制未完整保存"} · ${recording.frame_count} 帧 · ${recording.directory}`;
+
     el("btn-pause").disabled = !active || terminal;
     el("touch-controls").hidden = !desired.touchVisible;
     el("btn-touch-toggle").setAttribute("aria-pressed", String(desired.touchVisible));
@@ -322,7 +352,9 @@
       setPill(pillTone, pillText);
       const t = timeVal.toFixed(2);
       const msg =
-        reason === "outside_contact_domain"
+        reason === "task_finished"
+          ? `任务已结束（t=${t}s）`
+          : reason === "outside_contact_domain"
           ? `车辆已驶出有效路面接触域，本次运行已终止（t=${t}s）`
           : reason
           ? `${meta ? meta.prefix : `运行已终止（${reason}`}${snapStatus.error ? `）：${snapStatus.error}` : `，t=${t}s）`}`
@@ -459,6 +491,8 @@
 
   function loseSession(err) {
     auth.snap = null;
+    desired.gear = "forward";
+    loop.taskAction = null;
     auth.ackedResetSeq = desired.resetSeq;
     loop.inFlightReset = null;
     resetErrors();
@@ -639,7 +673,8 @@
     const reqView = desired.view;
     const expectedTick = auth.snap.tick;
     const neutral = syncMode ? desired.paused || !hasFrame() : false;
-    const control = neutral ? { steering_rad: 0, throttle: 0, brake: 0 } : stepControlState();
+    const control = neutral ? { steering_rad: 0, throttle: 0, brake: 0,
+      ...(desired.gear === "reverse" ? { gear: "reverse" } : {}) } : stepControlState();
 
     // 同步阶段按当前 tick 奇偶选择 1 或 2 步，跨过 100 ms 相机采样与投递边界
     const steps = syncMode ? (expectedTick % 2 === 1 ? 2 : 1) : clamp(Math.round(loop.emaRttMs / 55), 1, 4);
@@ -708,6 +743,7 @@
   }
 
   function nextTask() {
+    if (loop.taskAction && hasSession()) return "taskAction";
     if (loop.halted) return null;
     if (!hasSession()) return "bootstrap";
     if (needsReset()) return "reset";
@@ -723,7 +759,8 @@
       for (;;) {
         const task = nextTask();
         if (!task) break;
-        if (task === "bootstrap") await runBootstrap();
+        if (task === "taskAction") await runTaskAction();
+        else if (task === "bootstrap") await runBootstrap();
         else if (task === "reset") await runReset();
         else if (task === "sync") await runAdvance(true);
         else {
@@ -747,6 +784,7 @@
     desired.scenario = targetScenario;
     desired.view = targetView;
     desired.pauseBannerText = "";
+    desired.gear = "forward";
     loop.syncAttempts = 0;
     loop.syncExhausted = false;
     resetErrors();
@@ -764,6 +802,7 @@
   }
 
   function requestView(nextView) {
+    if (auth.snap?.recording?.status === "recording" || loop.taskAction?.action === "recording") return;
     if (nextView === desired.view && (shown.view === nextView || !loop.syncExhausted || needsReset() || !hasFrame())) return;
     if (isTerminal()) return setFeedback("warn", "当前运行已终止，请点击“重置”后再切换视角。");
     desired.view = nextView;
@@ -786,6 +825,37 @@
     }
     projectUI();
     wakeLoop();
+  }
+
+  function toggleGear() {
+    if (!hasSession() || isTerminal() || !auth.snap.capabilities?.reverse) return;
+    clearAllInputs();
+    desired.gear = desired.gear === "reverse" ? "forward" : "reverse";
+    projectUI();
+    wakeLoop();
+  }
+
+  function queueTaskAction(action) {
+    if (!hasSession() || isTerminal() || !auth.snap.capabilities?.recording || loop.taskAction) return;
+    loop.taskAction = { action, runId: auth.snap.run_id, view: desired.view };
+    projectUI();
+    wakeLoop();
+  }
+
+  async function runTaskAction() {
+    const { action, runId, view } = loop.taskAction;
+    try {
+      const body = { run_id: runId };
+      if (action === "recording") body.view = view;
+      acceptSnapshot(await requestSession(`/${action}`, body));
+    } catch (error) {
+      const latest = await requestSession().catch(() => null);
+      if (latest) acceptSnapshot(latest);
+      setFeedback("warn", `任务操作未确认：${formatError(error)}`);
+    } finally {
+      loop.taskAction = null;
+      projectUI();
+    }
   }
 
   async function exportTraceJson() {
@@ -833,6 +903,9 @@
       ["btn-pause", togglePause],
       ["btn-reset", () => requestReset(desired.scenario, desired.view)],
       ["btn-trace", () => void exportTraceJson()],
+      ["btn-gear", toggleGear],
+      ["btn-record", () => queueTaskAction("recording")],
+      ["btn-finish", () => queueTaskAction("finish")],
       ["btn-touch-toggle", () => { desired.touchVisible = !desired.touchVisible; projectUI(); }],
     ]) {
       onClick(el(id), fn);
@@ -841,6 +914,7 @@
 
     const KEY_ACTIONS = {
       Space: togglePause,
+      KeyG: toggleGear,
       KeyR: () => requestReset(desired.scenario, desired.view),
       KeyV: () => requestView(desired.view === "chase" ? "cockpit" : "chase"),
     };

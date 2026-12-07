@@ -102,6 +102,9 @@ def _native():
     for name, (result, arguments) in signatures.items():
         fn = getattr(lib, name)
         fn.restype, fn.argtypes = result, arguments
+    if hasattr(lib, "rw_step_gear"):
+        lib.rw_step_gear.restype, lib.rw_step_gear.argtypes = C.c_int, (_Ptr, C.c_float, C.c_float, C.c_float, C.c_int)
+        lib.rw_is_reverse.restype, lib.rw_is_reverse.argtypes = C.c_int, (_Ptr,)
     return lib
 
 
@@ -216,15 +219,27 @@ class PhysXVehicle:
         with self._lock:
             self._lib.rw_obstacle_target(self._require_world(), index, target, yaw)
 
-    def step(self, throttle=0.0, brake=0.0, steer=0.0, dt=FIXED_DT) -> dict:
+    @property
+    def supports_reverse(self):
+        return hasattr(self._lib, "rw_step_gear")
+
+    def step(self, throttle=0.0, brake=0.0, steer=0.0, dt=FIXED_DT, *, gear="forward") -> dict:
         """Advance one step with pedals [0,1] and steering [-1,1], positive left."""
         if not math.isclose(float(dt), FIXED_DT, rel_tol=0.0, abs_tol=1e-9):
             raise ValueError(f"the PhysX step must be {FIXED_DT} seconds")
         throttle, brake, steer = map(float, (throttle, brake, steer))
         if not (0 <= throttle <= 1 and 0 <= brake <= 1 and -1 <= steer <= 1):
             raise ValueError("throttle and brake must be in [0,1] and steer in [-1,1]")
+        if gear not in ("forward", "reverse"):
+            raise ValueError("gear must be forward or reverse")
+        if gear == "reverse" and not self.supports_reverse:
+            raise RuntimeError("The native PhysX library needs rebuilding to enable reverse.")
         with self._lock:
-            if not self._lib.rw_step(self._require_world(), throttle, brake, steer):
+            if gear == "reverse":
+                success = self._lib.rw_step_gear(self._require_world(), throttle, brake, steer, 1)
+            else:
+                success = self._lib.rw_step(self._require_world(), throttle, brake, steer)
+            if not success:
                 raise RuntimeError(self._lib.rw_error().decode())
             return self.state()
 
@@ -280,6 +295,7 @@ class PhysXVehicle:
                     "wheel_speed_rad_s": [wheel["rotation_speed"] for wheel in wheel_states],
                     "front_steer_rad": 0.5 * (wheel_states[0]["steer_angle"] + wheel_states[1]["steer_angle"]),
                     "yaw_rate_rad_s": sample.angular_velocity[2],
+                    "gear": "reverse" if self.supports_reverse and self._lib.rw_is_reverse(world) else "forward",
                     "throttle": sample.throttle, "brake": sample.brake, "steer": sample.steer,
                     "wheel_contact": [wheel["contact"] for wheel in wheel_states],
                 },

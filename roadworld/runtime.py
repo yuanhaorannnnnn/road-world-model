@@ -12,6 +12,8 @@ import zlib
 
 import numpy as np
 
+from .recording import CameraRecording
+
 
 PHYSICS_MS = 10
 CONTROL_MS = 50
@@ -62,6 +64,7 @@ class Commands:
     steering_rad: float = 0.0
     throttle: float = 0.0
     brake: float = 0.0
+    gear: str = "forward"
 
     def as_dict(self):
         return vars(self).copy()
@@ -91,11 +94,12 @@ def fields(payload, allowed):
 
 
 def control_request(payload):
-    fields(payload, ("steering_rad", "throttle", "brake"))
+    fields(payload, ("steering_rad", "throttle", "brake", "gear"))
     return Commands(
         number(payload.get("steering_rad", 0.0), "steering_rad", -STEERING_LIMIT_RAD, STEERING_LIMIT_RAD),
         number(payload.get("throttle", 0.0), "throttle", 0.0, 1.0),
         number(payload.get("brake", 0.0), "brake", 0.0, 1.0),
+        choice(payload.get("gear", "forward"), "gear", ("forward", "reverse")),
     )
 
 
@@ -157,12 +161,14 @@ class Engines:
 
 
 class Session:
-    def __init__(self, engines, scenario="straight", view="chase"):
+    def __init__(self, engines, scenario="straight", view="chase", *, recording_root=None):
         self.engines = engines
         self.session_id = uuid4().hex
         self.lock = RLock()
         self.previous_traces = {}
         self.closed = False
+        self.recording_root = recording_root
+        self.recording = None
         self.physics = engines.physics_factory()
         try:
             self._start(scenario, view)
@@ -172,6 +178,7 @@ class Session:
 
     def close(self):
         with self.lock:
+            self._finish_recording("session_closed")
             self.physics.close()
             self.closed = True
 
@@ -210,6 +217,47 @@ class Session:
         if run_id is not None and run_id != self.run_id:
             raise RequestError("run_id no longer matches this session", 409)
 
+    def start_recording(self, payload):
+        fields(payload, ("view", "run_id"))
+        with self.lock:
+            self._require_run(payload.get("run_id"))
+            if self.terminal:
+                raise RequestError(f"run is stopped: {self.terminal}", 409)
+            if self.recording_root is None:
+                raise RequestError("camera recording is unavailable", 503)
+            view = choice(payload.get("view", self.view), "view", VIEWS)
+            if self.recording and self.recording.active:
+                if view != self.recording.data["view"]:
+                    raise RequestError("the recording camera is fixed for this run", 409)
+                return self.snapshot()
+            try:
+                self.recording = CameraRecording(
+                    self.recording_root, session_id=self.session_id, run_id=self.run_id,
+                    scenario=self.scenario, view=view, start_time_s=self.elapsed_ms / 1000,
+                    road_id=self.engines.status.get("road", {}).get("id"))
+            except OSError as error:
+                LOG.exception("Unable to start camera recording")
+                raise RequestError("could not open camera recording directory", 503) from error
+            self.view = view
+            return self.snapshot()
+
+    def _finish_recording(self, reason, *, failed=False):
+        if self.recording:
+            try:
+                self.recording.finish(self.elapsed_ms / 1000, reason, failed=failed)
+            except OSError:
+                LOG.exception("Could not finalize camera recording")
+
+    def finish(self, payload):
+        fields(payload, ("run_id",))
+        with self.lock:
+            self._require_run(payload.get("run_id"))
+            if not self.terminal:
+                self.terminal = "task_finished"
+                self.journal["events"].append({"type": self.terminal, "time_s": self.elapsed_ms / 1000})
+            self._finish_recording(self.terminal)
+            return self.snapshot()
+
     def reset(self, payload):
         fields(payload, ("scenario", "view", "run_id"))
         with self.lock:
@@ -224,6 +272,7 @@ class Session:
             except Exception:
                 replacement.close()
                 raise
+            self._finish_recording("reset")
             old = self.physics
             self.physics = replacement
             self._start(scenario, view, state)
@@ -371,6 +420,12 @@ class Session:
             "url": f"/api/sessions/{self.session_id}/{kind}?sequence={sequence}&run_id={self.run_id}",
             **metadata,
         }
+        if kind == "camera" and self.recording and self.recording.active:
+            try:
+                self.recording.append(stamp, data)
+            except OSError:
+                LOG.exception("Could not write camera recording frame")
+                self._finish_recording("frame_write_failed", failed=True)
         if kind == "lidar":
             stamp["preview_url"] = stamp["url"] + "&format=png"
         entry = {"device": kind, "delivered": False, **stamp}
@@ -416,6 +471,7 @@ class Session:
             brake=self.applied.brake,
             steer=self.applied.steering_rad / STEERING_LIMIT_RAD,
             dt=PHYSICS_MS / 1000,
+            **({"gear": "reverse"} if self.applied.gear == "reverse" else {}),
         )
         self.elapsed_ms += PHYSICS_MS
         self._read_physics(state)
@@ -428,7 +484,8 @@ class Session:
 
     def _sample(self, kind, render, start, period, delay, batch_horizon_ms):
         end = self.elapsed_ms
-        if batch_horizon_ms is not None and end + period + delay <= batch_horizon_ms:
+        recording_camera = kind == "camera" and self.recording and self.recording.active
+        if not recording_camera and batch_horizon_ms is not None and end + period + delay <= batch_horizon_ms:
             self.journal["skipped_observations"].append({
                 "device": kind, "sample_start_s": start / 1000,
                 "sample_end_s": end / 1000, "reason": "intermediate_bulk_observation",
@@ -457,10 +514,14 @@ class Session:
             if self.terminal:
                 raise RequestError(f"run is stopped: {self.terminal}", 409)
             view = choice(payload.get("view", self.view), "view", VIEWS)
+            if self.recording and self.recording.active and view != self.recording.data["view"]:
+                raise RequestError("the recording camera is fixed for this run", 409)
             observations = choice(payload.get("observations", "all"), "observations", ("all", "latest"))
             batch_horizon_ms = self.elapsed_ms + steps * CONTROL_MS if observations == "latest" else None
             now = self.elapsed_ms / 1000
             control = control_request(payload["control"]) if "control" in payload else None
+            if control and control.gear == "reverse" and not getattr(self.physics, "supports_reverse", False):
+                raise RequestError("the active PhysX library does not support reverse", 503)
             if control is None and ({"generated_time_s", "available_time_s"} & payload.keys()):
                 raise RequestError("control timestamps require a control request")
             generated = number(payload.get("generated_time_s", now), "generated_time_s", 0.0, now)
@@ -504,6 +565,7 @@ class Session:
                 self.tick += 1
                 self.journal["frames"].append(self._frame())
                 if self.terminal:
+                    self._finish_recording(self.terminal)
                     break
             return self.snapshot()
 
@@ -526,8 +588,11 @@ class Session:
             return {
                 "session_id": self.session_id, "run_id": self.run_id, "scenario": self.scenario,
                 "view": self.view, **self._frame(),
+                "capabilities": {"recording": self.recording_root is not None,
+                                 "reverse": getattr(self.physics, "supports_reverse", False)},
                 "observations": {kind: queue[-1][0] if queue else None for kind, queue in self.delivered.items()},
                 "events": list(self.journal["events"]), "trace_retention": self._trace_retention(), "status": self._status(),
+                **({"recording": self.recording.snapshot()} if self.recording else {}),
             }
 
     def observation(self, kind, sequence=None, run_id=None):

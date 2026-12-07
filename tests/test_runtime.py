@@ -83,6 +83,34 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(10, sum(throttle == 0 for throttle, _, _, _ in self.session.physics.steps))
         self.assertEqual({0.01}, {dt for _, _, _, dt in self.session.physics.steps})
 
+    def test_recording_keeps_bulk_camera_frames_and_finishes_on_reset(self):
+        with TemporaryDirectory() as directory:
+            session = Session(self.engines, recording_root=Path(directory))
+            self.addCleanup(session.close)
+            initial = session.snapshot()
+            run_id = initial["run_id"]
+            active = session.start_recording({"run_id": run_id, "view": "cockpit"})["recording"]
+            self.assertEqual(active["id"], session.start_recording({"run_id": run_id})["recording"]["id"])
+            with self.assertRaises(RequestError):
+                session.advance({"view": "chase"})
+            session.advance({"steps": 40, "observations": "latest"})
+            reset = session.reset({"run_id": run_id})
+            recording = reset["recording"]
+            self.assertEqual(("saved", "reset", 20), (recording["status"], recording["reason"], recording["frame_count"]))
+            data = Path(recording["directory"])
+            frames = [json.loads(line) for line in (data / "frames.jsonl").read_text().splitlines()]
+            self.assertEqual(list(range(1, 21)), [frame["sequence"] for frame in frames])
+            self.assertTrue(all(frame["view"] == "cockpit" and (data / frame["file"]).read_bytes() == b"camera"
+                                for frame in frames))
+            second = session.start_recording({"run_id": reset["run_id"]})["recording"]
+            self.assertNotEqual(active["id"], second["id"])
+            finished = session.finish({"run_id": reset["run_id"]})
+            self.assertEqual("task_finished", finished["status"]["terminal"])
+            self.assertEqual("saved", finished["recording"]["status"])
+            self.assertEqual(finished, session.finish({"run_id": reset["run_id"]}))
+            with self.assertRaises(RequestError):
+                session.advance({})
+
     def test_stale_revision_and_parallel_control(self):
         run = self.session.snapshot()["run_id"]
         request = {"expected_tick": 0, "run_id": run}

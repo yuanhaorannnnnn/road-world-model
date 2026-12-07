@@ -994,3 +994,5 @@ kbd {
   color: var(--ink-primary);
   text-decoration: none;
 }
+
+#recording-download[hidden] { display: none; }
