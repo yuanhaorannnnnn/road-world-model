@@ -6,6 +6,8 @@
   const WARMUP_MAX_STEPS = 4;
   const FPS_WINDOW_MS = 1500;
   const MAX_CONSECUTIVE_ADVANCE_ERRORS = 3;
+  const MAX_VIEW_SYNC_ATTEMPTS = 4;
+  const MAX_RESET_ATTEMPTS = 3;
 
   const SCENARIO_LABELS = {
     straight: "直行道路",
@@ -70,7 +72,8 @@
   };
 
   const state = {
-    epoch: 0,
+    runEpoch: 0,
+    viewEpoch: 0,
     sessionId: null,
     runId: null,
     scenario: "straight",
@@ -84,17 +87,21 @@
     hasFrame: false,
     displayedRunId: "",
     displayedTick: -1,
-    displayedView: "chase",
+    displayedView: null,
     lastSnapshot: null,
+    seenCollisionKeys: new Set(),
     collisionCount: 0,
     lastCollisionTime: null,
     lidarDismissed: false,
     emaRttMs: 50,
     consecutiveAdvanceErrors: 0,
+    consecutiveConflicts: 0,
     frameTimestamps: [],
     pumpRunning: false,
     pendingReset: null,
+    activeReset: null,
     pendingViewSync: false,
+    viewSyncAttempts: 0,
     warmupRemaining: 0,
     cameraImgEl: null,
     lidarImgEl: null,
@@ -262,8 +269,8 @@
     };
     setItem(dom.subRoad, "道路", status.road);
     setItem(dom.subPhysics, "物理", status.physics);
-    setItem(dom.subCamera, "相机", status.camera);
-    setItem(dom.subLidar, "雷达", status.lidar);
+    setItem(dom.subCamera, "高斯相机", status.camera);
+    setItem(dom.subLidar, "几何扫描", status.lidar);
   }
 
   function getActiveIntent() {
@@ -378,6 +385,14 @@
     renderControlMeters();
   }
 
+  function updateDisplayedViewHUD() {
+    if (state.hasFrame && state.displayedView) {
+      dom.hudView.textContent = VIEW_LABELS[state.displayedView] || state.displayedView;
+    } else {
+      dom.hudView.textContent = "—";
+    }
+  }
+
   function updateScenarioViewUI() {
     for (const btn of dom.scenarioButtons) {
       const active = btn.dataset.scenario === state.scenario;
@@ -390,7 +405,7 @@
       btn.setAttribute("aria-pressed", String(active));
     }
     dom.hudScenario.textContent = SCENARIO_LABELS[state.scenario] || state.scenario;
-    dom.hudView.textContent = VIEW_LABELS[state.view] || state.view;
+    updateDisplayedViewHUD();
 
     if (state.scenario === "collision") {
       dom.scenarioHint.textContent =
@@ -406,7 +421,9 @@
     dom.btnPauseLabel.textContent = state.userPaused ? "继续" : "暂停";
     dom.iconPause.hidden = state.userPaused;
     dom.iconPlay.hidden = !state.userPaused;
-    if (state.userPaused) {
+    if (state.terminal) {
+      dom.hudFps.textContent = "已终止";
+    } else if (state.userPaused) {
       dom.hudFps.textContent = "已暂停";
     }
   }
@@ -431,31 +448,46 @@
   }
 
   function recordFrameDelivery() {
+    if (state.terminal) {
+      dom.hudFps.textContent = "已终止";
+      return;
+    }
+    if (state.userPaused) {
+      dom.hudFps.textContent = "已暂停";
+      return;
+    }
     state.frameTimestamps.push(performance.now());
     const fps = computeRealFps();
     dom.hudFps.textContent = fps !== null ? `${fps.toFixed(1)} FPS` : "计算中";
   }
 
-  function detectCollision(snapshot) {
-    const vehicle = snapshot && snapshot.vehicle ? snapshot.vehicle : {};
-    const contacts = vehicle.chassis_contacts;
-    let inContact = false;
-    if (typeof contacts === "number") {
-      inContact = contacts > 0;
-    } else if (typeof contacts === "boolean") {
-      inContact = contacts;
-    } else if (Array.isArray(contacts)) {
-      inContact = contacts.length > 0;
-    } else if (contacts && typeof contacts === "object") {
-      inContact = Boolean(contacts.count > 0 || contacts.active);
-    }
+  function getCollisionEventKey(ev) {
+    const timeKey = typeof ev.time_s === "number" ? ev.time_s.toFixed(4) : String(ev.time_s ?? "");
+    const otherKey = ev.other ?? "";
+    const actorKey = ev.actor_id ?? "";
+    const obsIdx = ev.contact && ev.contact.obstacle_index !== undefined ? ev.contact.obstacle_index : "";
+    return `${timeKey}|${otherKey}|${actorKey}|${obsIdx}`;
+  }
 
+  function detectCollision(snapshot) {
     const events = Array.isArray(snapshot && snapshot.events) ? snapshot.events : [];
     const collisionEvents = events.filter((ev) => ev && ev.type === "chassis_collision");
+    const newEvents = [];
+    const occCounts = new Map();
+    for (const ev of collisionEvents) {
+      const baseKey = getCollisionEventKey(ev);
+      const occ = (occCounts.get(baseKey) || 0) + 1;
+      occCounts.set(baseKey, occ);
+      const key = `${baseKey}#${occ}`;
+      if (!state.seenCollisionKeys.has(key)) {
+        state.seenCollisionKeys.add(key);
+        newEvents.push(ev);
+      }
+    }
     return {
-      inContact,
       collisionEvents,
-      hasCollision: inContact || collisionEvents.length > 0,
+      newEvents,
+      hasNewCollision: newEvents.length > 0,
     };
   }
 
@@ -473,12 +505,115 @@
     return null;
   }
 
-  function applySnapshotTelemetry(snapshot) {
+  function syncStatusPillFromSnapshot(snapshot) {
+    const snapStatus = (snapshot && snapshot.status) || {};
+    const terminalReason = snapStatus.terminal || null;
+    state.terminal = Boolean(terminalReason || snapStatus.ready === false);
+
+    if (state.terminal) {
+      if (terminalReason === "outside_contact_domain") {
+        setStatusPill("warn", "已驶出有效路面");
+      } else if (terminalReason === "physics_failure") {
+        setStatusPill("error", "物理异常终止");
+      } else if (terminalReason === "sensor_failure") {
+        setStatusPill("error", "传感器异常终止");
+      } else if (snapStatus.error) {
+        setStatusPill("error", "引擎异常终止");
+      } else {
+        setStatusPill("warn", "运行已终止");
+      }
+      dom.hudFps.textContent = "已终止";
+    } else if (!state.haltedOnError) {
+      setStatusPill("ready", "后端就绪");
+    }
+    return { snapStatus, terminalReason };
+  }
+
+  function updateLidarFromSnapshot(snapshot) {
+    const lidar = snapshot && snapshot.observations && snapshot.observations.lidar;
+    if (lidar && lidar.url && !state.lidarDismissed) {
+      dom.lidarPip.hidden = false;
+      if (!state.lidarImgEl) {
+        const img = document.createElement("img");
+        img.alt = "几何扫描 LiDAR 观测预览";
+        dom.lidarSlot.appendChild(img);
+        state.lidarImgEl = img;
+      }
+      if (state.lidarImgEl.dataset.srcUrl !== lidar.url) {
+        state.lidarImgEl.dataset.srcUrl = lidar.url;
+        state.lidarImgEl.src = lidar.url;
+      }
+    } else if (!lidar || !lidar.url) {
+      dom.lidarPip.hidden = true;
+    }
+  }
+
+  function recordAuthoritativeRunState(snapshot) {
+    if (!snapshot) return false;
+    const isNewRun = Boolean(snapshot.run_id && snapshot.run_id !== state.runId);
+    if (isNewRun) {
+      state.seenCollisionKeys.clear();
+      state.collisionCount = 0;
+      state.lastCollisionTime = null;
+    }
     state.lastSnapshot = snapshot;
     if (snapshot.session_id) state.sessionId = snapshot.session_id;
     if (snapshot.run_id) state.runId = snapshot.run_id;
     if (typeof snapshot.tick === "number") state.tick = snapshot.tick;
     if (typeof snapshot.time_s === "number") state.timeS = snapshot.time_s;
+    return isNewRun;
+  }
+
+  function formatTerminalBanner(terminalReason, snapStatus, timeVal) {
+    if (terminalReason === "outside_contact_domain") {
+      return {
+        tone: "warn",
+        msg: `车辆已驶出有效路面接触域，本次运行已终止（t=${timeVal.toFixed(2)}s）`,
+      };
+    }
+    if (terminalReason === "physics_failure") {
+      return {
+        tone: "danger",
+        msg: snapStatus.error
+          ? `物理引擎异常终止（physics_failure）：${snapStatus.error}`
+          : `物理引擎异常终止（physics_failure，t=${timeVal.toFixed(2)}s）`,
+      };
+    }
+    if (terminalReason === "sensor_failure") {
+      return {
+        tone: "danger",
+        msg: snapStatus.error
+          ? `传感器渲染异常终止（sensor_failure）：${snapStatus.error}`
+          : `传感器渲染异常终止（sensor_failure，t=${timeVal.toFixed(2)}s）`,
+      };
+    }
+    if (terminalReason) {
+      return {
+        tone: "danger",
+        msg: snapStatus.error
+          ? `运行已终止（${terminalReason}）：${snapStatus.error}`
+          : `运行已终止（${terminalReason}，t=${timeVal.toFixed(2)}s）`,
+      };
+    }
+    return {
+      tone: snapStatus.error ? "danger" : "warn",
+      msg: snapStatus.error ? `仿真引擎已停止：${snapStatus.error}` : `当前运行已停止（t=${timeVal.toFixed(2)}s）`,
+    };
+  }
+
+  function applySnapshotTelemetry(snapshot, options = {}) {
+    if (!snapshot) return;
+    if (
+      snapshot.run_id &&
+      state.runId &&
+      snapshot.run_id === state.runId &&
+      typeof snapshot.tick === "number" &&
+      snapshot.tick < state.tick
+    ) {
+      return;
+    }
+
+    recordAuthoritativeRunState(snapshot);
 
     dom.hudTick.textContent = `Tick ${state.tick}`;
     const timeVal = typeof snapshot.time_s === "number" ? snapshot.time_s : state.tick * TICK_SECONDS;
@@ -503,22 +638,14 @@
     }
 
     const collision = detectCollision(snapshot);
-    if (collision.hasCollision) {
-      const wasCollided = state.collisionCount > 0;
-      if (collision.collisionEvents.length > 0) {
-        const latest = collision.collisionEvents[collision.collisionEvents.length - 1];
-        state.lastCollisionTime = typeof latest.time_s === "number" ? latest.time_s : timeVal;
-        state.collisionCount = Math.max(state.collisionCount + (collision.inContact ? 0 : 1), collision.collisionEvents.length);
-      } else {
-        state.collisionCount += 1;
-        state.lastCollisionTime = timeVal;
-      }
+    if (collision.hasNewCollision) {
+      const latest = collision.newEvents[collision.newEvents.length - 1];
+      state.collisionCount += collision.newEvents.length;
+      state.lastCollisionTime = typeof latest.time_s === "number" ? latest.time_s : timeVal;
       dom.stage.dataset.collision = "true";
-      if (!wasCollided || collision.inContact) {
-        dom.stage.dataset.collisionFlash = "false";
-        void dom.stage.offsetWidth;
-        dom.stage.dataset.collisionFlash = "true";
-      }
+      dom.stage.dataset.collisionFlash = "false";
+      void dom.stage.offsetWidth;
+      dom.stage.dataset.collisionFlash = "true";
       dom.collisionBadge.dataset.state = "collided";
       const tLabel = state.lastCollisionTime !== null ? ` · t=${state.lastCollisionTime.toFixed(2)}s` : "";
       dom.collisionText.textContent = `底盘碰撞${tLabel}`;
@@ -530,19 +657,16 @@
       dom.collisionText.textContent = "底盘未碰撞";
     }
 
-    const snapStatus = snapshot.status || {};
-    state.terminal = Boolean(snapStatus.terminal);
+    const { snapStatus, terminalReason } = syncStatusPillFromSnapshot(snapshot);
 
     if (snapStatus.error) {
       setFeedback("error", `仿真错误: ${snapStatus.error}`);
     }
 
     if (state.terminal) {
-      const msg =
-        state.collisionCount > 0
-          ? `已触发碰撞并终止本次运行（t=${timeVal.toFixed(2)}s）`
-          : "当前运行已结束";
-      showBanner(state.collisionCount > 0 ? "danger" : "warn", msg, "重置场景", () => {
+      state.pendingViewSync = false;
+      const terminalInfo = formatTerminalBanner(terminalReason, snapStatus, timeVal);
+      showBanner(terminalInfo.tone, terminalInfo.msg, "重置场景", () => {
         triggerReset(state.scenario, state.view);
       });
     } else if (state.userPaused) {
@@ -551,21 +675,8 @@
       hideBanner();
     }
 
-    const lidar = snapshot.observations && snapshot.observations.lidar;
-    if (lidar && lidar.url && !state.lidarDismissed) {
-      dom.lidarPip.hidden = false;
-      if (!state.lidarImgEl) {
-        const img = document.createElement("img");
-        img.alt = "实车 LiDAR 点云渲染";
-        dom.lidarSlot.appendChild(img);
-        state.lidarImgEl = img;
-      }
-      if (state.lidarImgEl.dataset.srcUrl !== lidar.url) {
-        state.lidarImgEl.dataset.srcUrl = lidar.url;
-        state.lidarImgEl.src = lidar.url;
-      }
-    } else if (!lidar || !lidar.url) {
-      dom.lidarPip.hidden = true;
+    if (!options.deferLidar) {
+      updateLidarFromSnapshot(snapshot);
     }
 
     updateSessionButtons();
@@ -575,55 +686,69 @@
     return new Promise((resolve, reject) => {
       const img = new Image();
       let settled = false;
-      const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        reject(new Error(`图像加载超时: ${url}`));
-      }, timeoutMs);
-
-      img.onload = async () => {
-        if (settled) return;
-        try {
-          if (typeof img.decode === "function") {
-            await img.decode().catch(() => {});
-          }
-        } finally {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timer);
-            resolve(url);
-          }
-        }
-      };
-
-      img.onerror = () => {
+      const done = (fn, val) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        reject(new Error(`图像加载失败: ${url}`));
+        img.onload = null;
+        img.onerror = null;
+        fn(val);
+      };
+      const timer = setTimeout(() => done(reject, new Error(`图像加载超时: ${url}`)), timeoutMs);
+
+      img.onload = async () => {
+        if (typeof img.decode === "function") {
+          await img.decode().catch(() => {});
+        }
+        done(resolve, img);
       };
 
+      img.onerror = () => done(reject, new Error(`图像加载失败: ${url}`));
       img.src = url;
     });
   }
 
-  async function presentCameraFromSnapshot(snapshot, reqEpoch) {
+  async function presentCameraFromSnapshot(snapshot, reqRunEpoch, reqViewEpoch) {
     const cam = snapshot.observations && snapshot.observations.camera;
     if (!cam || !cam.url) {
       return false;
     }
     const url = cam.url;
+    const camView = cam.view || snapshot.view || state.view;
+
+    // 丢弃旧视角画面（除非尚无任何画面且运行已终止）
+    if (
+      (reqViewEpoch !== state.viewEpoch || camView !== state.view) &&
+      !(state.terminal && !state.hasFrame)
+    ) {
+      return false;
+    }
+
+    // 同一帧 URL 已在展示时，直接校准显示视角而不重加载或虚增 FPS
+    if (state.cameraImgEl && state.cameraImgEl.dataset.srcUrl === url && state.hasFrame) {
+      state.displayedView = camView;
+      updateDisplayedViewHUD();
+      return true;
+    }
+
+    let img;
     try {
-      await preloadImage(url);
+      img = await preloadImage(url);
     } catch (err) {
-      if (reqEpoch !== state.epoch) return false;
+      if (reqRunEpoch !== state.runEpoch) return false;
       setFeedback("warn", formatError(err));
       return false;
     }
 
-    // 丢弃过时帧：epoch、run_id 或 tick 落后时绝不覆盖新状态
-    if (reqEpoch !== state.epoch) return false;
+    // 丢弃过时帧：runEpoch、run_id、视角或 tick 落后时绝不覆盖新状态
+    if (reqRunEpoch !== state.runEpoch || state.pendingReset || state.activeReset) return false;
     if (snapshot.run_id && state.runId && snapshot.run_id !== state.runId) return false;
+    if (
+      (reqViewEpoch !== state.viewEpoch || camView !== state.view) &&
+      !(state.terminal && !state.hasFrame)
+    ) {
+      return false;
+    }
     if (
       snapshot.run_id === state.displayedRunId &&
       typeof snapshot.tick === "number" &&
@@ -632,14 +757,11 @@
       return false;
     }
 
-    if (!state.cameraImgEl) {
-      const img = document.createElement("img");
-      img.className = "camera-feed";
-      img.alt = "实车道路高斯渲染驾驶画面";
-      dom.cameraSlot.appendChild(img);
-      state.cameraImgEl = img;
-    }
-    state.cameraImgEl.src = url;
+    img.className = "camera-feed";
+    img.alt = "Street Gaussians 道路高斯渲染驾驶画面";
+    img.dataset.srcUrl = url;
+    dom.cameraSlot.replaceChildren(img);
+    state.cameraImgEl = img;
     dom.cameraSlot.hidden = false;
     dom.stagePlaceholder.hidden = true;
     stopWaitElapsed();
@@ -647,14 +769,174 @@
     state.warmupRemaining = 0;
     state.displayedRunId = snapshot.run_id || state.runId || "";
     state.displayedTick = typeof snapshot.tick === "number" ? snapshot.tick : state.tick;
-    state.displayedView = snapshot.view || state.view;
+    state.displayedView = camView;
+    updateDisplayedViewHUD();
     recordFrameDelivery();
     return true;
   }
 
+  function handleSessionLost(err) {
+    state.runEpoch += 1;
+    state.sessionId = null;
+    state.runId = null;
+    state.hasFrame = false;
+    state.displayedRunId = "";
+    state.displayedTick = -1;
+    state.displayedView = null;
+    state.pendingReset = null;
+    state.pendingViewSync = false;
+    state.seenCollisionKeys.clear();
+    state.collisionCount = 0;
+    state.lastCollisionTime = null;
+    updateDisplayedViewHUD();
+    updateSessionButtons();
+    setStatusPill("pending", "会话已失效，重连中");
+    setFeedback("warn", `会话失效 (${formatError(err)})，正在重新检查后端状态...`);
+    scheduleStatusCheck(600);
+  }
+
+  function haltPumpOnError(message, pillText = "推进中断") {
+    state.haltedOnError = true;
+    setStatusPill("error", pillText);
+    showBanner("danger", message, "继续重试", () => {
+      state.consecutiveAdvanceErrors = 0;
+      state.consecutiveConflicts = 0;
+      state.viewSyncAttempts = 0;
+      state.haltedOnError = false;
+      if (state.displayedView !== state.view && state.sessionId && !state.terminal) {
+        state.pendingViewSync = true;
+      }
+      hideBanner();
+      setStatusPill("ready", "后端就绪");
+      schedulePump();
+    });
+  }
+
+  async function finalizeResetSnapshot(snapshot, reqRunEpoch) {
+    applySnapshotTelemetry(snapshot, { deferLidar: true });
+    if (snapshot.view && snapshot.view !== state.view && !state.terminal) {
+      state.pendingViewSync = true;
+    }
+    const gotImg = await presentCameraFromSnapshot(snapshot, reqRunEpoch, state.viewEpoch);
+    if (!gotImg && reqRunEpoch === state.runEpoch && !state.pendingReset) {
+      state.warmupRemaining = WARMUP_MAX_STEPS;
+    }
+    if (reqRunEpoch === state.runEpoch && !state.pendingReset) {
+      updateLidarFromSnapshot(snapshot);
+    }
+    if (reqRunEpoch === state.runEpoch && !state.pendingReset && !state.userPaused && !state.terminal) {
+      hideBanner();
+    }
+  }
+
+  async function resyncAfterAdvanceFailure(err, reqRunEpoch, reqRunId, expectedTick) {
+    if (!state.sessionId || reqRunEpoch !== state.runEpoch || state.pendingReset || state.activeReset) return;
+    const isConflict = err.status === 409;
+
+    let latest = null;
+    try {
+      latest = await fetchJson(
+        `/api/sessions/${encodeURIComponent(state.sessionId)}`,
+        { method: "GET" },
+        15000
+      );
+    } catch (syncErr) {
+      if (reqRunEpoch !== state.runEpoch || state.pendingReset || state.activeReset) return;
+      if (syncErr.status === 404) {
+        handleSessionLost(syncErr);
+        return;
+      }
+      state.consecutiveAdvanceErrors += 1;
+      const errText = formatError(syncErr);
+      setFeedback("error", `同步会话失败 (${state.consecutiveAdvanceErrors}/${MAX_CONSECUTIVE_ADVANCE_ERRORS}): ${errText}`);
+      if (state.consecutiveAdvanceErrors >= MAX_CONSECUTIVE_ADVANCE_ERRORS) {
+        haltPumpOnError(`连续推进失败：${errText}`);
+      } else {
+        await sleepInterruptible(400);
+      }
+      return;
+    }
+
+    if (reqRunEpoch !== state.runEpoch || state.pendingReset || state.activeReset || !latest) return;
+
+    const progressed =
+      latest.tick !== expectedTick ||
+      (latest.run_id && latest.run_id !== reqRunId) ||
+      Boolean(latest.status && latest.status.terminal);
+
+    // 先以服务端权威快照更新状态，再决定是否还需推进；绝不重放旧踏板控制
+    applySnapshotTelemetry(latest, { deferLidar: true });
+
+    let viewSynced = false;
+    if (!state.terminal) {
+      const cam = latest.observations && latest.observations.camera;
+      const camView = (cam && cam.view) || latest.view;
+      const viewMatchesDesired = !camView || camView === state.view;
+      if (cam && cam.url && (viewMatchesDesired || !state.hasFrame)) {
+        const shown = await presentCameraFromSnapshot(latest, reqRunEpoch, state.viewEpoch);
+        if (reqRunEpoch !== state.runEpoch || state.pendingReset || state.activeReset) return;
+        if (shown && state.displayedView === state.view && latest.view === state.view) {
+          state.pendingViewSync = false;
+          state.viewSyncAttempts = 0;
+          viewSynced = true;
+        }
+      }
+      if (!viewSynced && (state.pendingViewSync || state.displayedView !== state.view || latest.view !== state.view)) {
+        if (state.userPaused) {
+          state.viewSyncAttempts += 1;
+          if (state.viewSyncAttempts >= MAX_VIEW_SYNC_ATTEMPTS) {
+            state.pendingViewSync = false;
+            setFeedback("warn", `暂停切换视角未收到目标画面（${VIEW_LABELS[state.view] || state.view}），可点击视角按钮重试或继续推进。`);
+          } else {
+            state.pendingViewSync = true;
+          }
+        } else {
+          state.pendingViewSync = true;
+        }
+      }
+    }
+
+    if (reqRunEpoch === state.runEpoch && !state.pendingReset && !state.activeReset) {
+      updateLidarFromSnapshot(latest);
+    }
+
+    if (isConflict) {
+      if (progressed) {
+        state.consecutiveAdvanceErrors = 0;
+        state.consecutiveConflicts = 0;
+        state.haltedOnError = false;
+        return;
+      }
+      state.consecutiveConflicts += 1;
+      if (state.consecutiveConflicts >= MAX_CONSECUTIVE_ADVANCE_ERRORS) {
+        haltPumpOnError(`状态同步冲突（当前 Tick ${state.tick}）`, "状态冲突中断");
+      } else {
+        await sleepInterruptible(200);
+      }
+      return;
+    }
+
+    if (progressed && (viewSynced || state.terminal || !state.pendingViewSync)) {
+      state.consecutiveAdvanceErrors = 0;
+      state.consecutiveConflicts = 0;
+      state.haltedOnError = false;
+      return;
+    }
+
+    state.consecutiveAdvanceErrors += 1;
+    const errText = formatError(err);
+    setFeedback("error", `推进失败 (${state.consecutiveAdvanceErrors}/${MAX_CONSECUTIVE_ADVANCE_ERRORS}): ${errText}`);
+    if (state.consecutiveAdvanceErrors >= MAX_CONSECUTIVE_ADVANCE_ERRORS) {
+      haltPumpOnError(`连续推进失败：${errText}`);
+    } else {
+      await sleepInterruptible(progressed ? 120 : 400);
+    }
+  }
+
   async function performAdvance({ forceOneStep, neutral }) {
     if (!state.sessionId) return;
-    const reqEpoch = state.epoch;
+    const reqRunEpoch = state.runEpoch;
+    const reqViewEpoch = state.viewEpoch;
     const reqRunId = state.runId;
     const reqView = state.view;
     const expectedTick = state.tick;
@@ -663,9 +945,22 @@
       ? { steering_rad: 0, throttle: 0, brake: 0 }
       : stepControlState();
 
+    // 暂停/同步视角时根据当前 tick 奇偶选择 1 或 2 步，确保跨过 100 ms 相机采样与投递边界
+    const needViewFrame = state.pendingViewSync && state.displayedView !== reqView;
     const adaptiveSteps = forceOneStep
-      ? 1
+      ? (needViewFrame && expectedTick % 2 === 1 ? 2 : 1)
       : clamp(Math.round(state.emaRttMs / 55), 1, 4);
+
+    const payload = {
+      steps: adaptiveSteps,
+      control,
+      view: reqView,
+      run_id: reqRunId,
+      expected_tick: expectedTick,
+    };
+    if (adaptiveSteps > 1) {
+      payload.observations = "latest";
+    }
 
     const t0 = performance.now();
     let snapshot = null;
@@ -674,81 +969,90 @@
         `/api/sessions/${encodeURIComponent(state.sessionId)}/advance`,
         {
           method: "POST",
-          body: JSON.stringify({
-            steps: adaptiveSteps,
-            control,
-            view: reqView,
-            run_id: reqRunId,
-            expected_tick: expectedTick,
-          }),
+          body: JSON.stringify(payload),
         },
         15000
       );
     } catch (err) {
-      if (reqEpoch !== state.epoch) return;
+      if (reqRunEpoch !== state.runEpoch || state.pendingReset || state.activeReset) return;
 
       if (err.status === 404) {
-        // 后端会话失效时清理状态并重建唯一会话
-        state.sessionId = null;
-        state.runId = null;
-        state.hasFrame = false;
-        updateSessionButtons();
-        setStatusPill("pending", "会话已失效，重连中");
-        setFeedback("warn", `会话失效 (${formatError(err)})，正在重新检查后端状态...`);
-        scheduleStatusCheck(600);
+        handleSessionLost(err);
         return;
       }
 
-      state.consecutiveAdvanceErrors += 1;
-      const errText = formatError(err);
-      setFeedback("error", `推进失败 (${state.consecutiveAdvanceErrors}/${MAX_CONSECUTIVE_ADVANCE_ERRORS}): ${errText}`);
-
-      if (state.consecutiveAdvanceErrors >= MAX_CONSECUTIVE_ADVANCE_ERRORS) {
-        state.haltedOnError = true;
-        setStatusPill("error", "推进中断");
-        showBanner("danger", `连续推进失败：${errText}`, "继续重试", () => {
-          state.consecutiveAdvanceErrors = 0;
-          state.haltedOnError = false;
-          hideBanner();
-          setStatusPill("ready", "后端就绪");
-          schedulePump();
-        });
-      } else {
-        await sleepInterruptible(400);
-      }
+      await resyncAfterAdvanceFailure(err, reqRunEpoch, reqRunId, expectedTick);
       return;
     }
 
     const rtt = performance.now() - t0;
     state.emaRttMs = state.emaRttMs * 0.7 + rtt * 0.3;
     state.consecutiveAdvanceErrors = 0;
-    if (state.haltedOnError) {
-      state.haltedOnError = false;
-      setStatusPill("ready", "后端就绪");
+    state.consecutiveConflicts = 0;
+    state.haltedOnError = false;
+
+    // 丢弃跨会话/跨轮次过时响应；同一运行内即使刚切换视角也须收取权威 tick
+    if (reqRunEpoch !== state.runEpoch || state.pendingReset || state.activeReset) return;
+    if (!snapshot || (snapshot.session_id && snapshot.session_id !== state.sessionId)) return;
+    if (snapshot.run_id && state.runId && snapshot.run_id !== state.runId) return;
+
+    applySnapshotTelemetry(snapshot, { deferLidar: true });
+    if (state.pendingReset || state.activeReset) return;
+
+    const cam = snapshot.observations && snapshot.observations.camera;
+    const camView = (cam && cam.view) || snapshot.view;
+    const viewMatchesDesired = reqViewEpoch === state.viewEpoch && (!camView || camView === state.view);
+
+    if (viewMatchesDesired || (state.terminal && !state.hasFrame)) {
+      const shown = await presentCameraFromSnapshot(snapshot, reqRunEpoch, reqViewEpoch);
+      if (reqRunEpoch !== state.runEpoch || state.pendingReset || state.activeReset) return;
+      if (shown && state.displayedView === state.view && snapshot.view === state.view) {
+        state.pendingViewSync = false;
+        state.viewSyncAttempts = 0;
+      } else if (!state.terminal && (state.pendingViewSync || state.displayedView !== state.view || snapshot.view !== state.view)) {
+        if (state.userPaused) {
+          state.viewSyncAttempts += 1;
+          if (state.viewSyncAttempts >= MAX_VIEW_SYNC_ATTEMPTS) {
+            state.pendingViewSync = false;
+            setFeedback("warn", `暂停切换视角未收到目标画面（${VIEW_LABELS[state.view] || state.view}），可点击视角按钮重试或继续推进。`);
+          } else {
+            state.pendingViewSync = true;
+          }
+        } else {
+          state.pendingViewSync = true;
+        }
+      }
+    } else if (!state.terminal) {
+      // 旧视角渲染帧不覆盖当前目标视角，交由下一轮推进对齐目标视角真实画面
+      state.pendingViewSync = true;
     }
 
-    // 丢弃并发期间过时响应
-    if (reqEpoch !== state.epoch) return;
-    if (!snapshot) return;
-
-    applySnapshotTelemetry(snapshot);
-    await presentCameraFromSnapshot(snapshot, reqEpoch);
+    if (reqRunEpoch === state.runEpoch && !state.pendingReset && !state.activeReset) {
+      updateLidarFromSnapshot(snapshot);
+    }
   }
 
   async function performReset(req) {
     if (!state.sessionId) return;
-    const reqEpoch = req.epoch;
+    req.baseRunId = state.runId;
 
     state.hasFrame = false;
+    state.displayedRunId = "";
+    state.displayedTick = -1;
+    state.displayedView = null;
     state.warmupRemaining = 0;
     state.terminal = false;
     state.haltedOnError = false;
     state.consecutiveAdvanceErrors = 0;
+    state.consecutiveConflicts = 0;
+    state.viewSyncAttempts = 0;
+    state.seenCollisionKeys.clear();
     state.collisionCount = 0;
     state.lastCollisionTime = null;
     state.frameTimestamps = [];
-    state.displayedTick = -1;
     clearAllInputs();
+    updateDisplayedViewHUD();
+    updateSessionButtons();
 
     dom.stage.dataset.collision = "false";
     dom.stage.dataset.collisionFlash = "false";
@@ -767,40 +1071,117 @@
           body: JSON.stringify({
             scenario: req.scenario,
             view: req.view,
-            run_id: state.runId,
+            run_id: req.baseRunId,
           }),
         },
         30000
       );
     } catch (err) {
-      if (reqEpoch !== state.epoch) return;
+      if (!state.sessionId) return;
+      if (err.status === 404) {
+        handleSessionLost(err);
+        return;
+      }
+
+      // 409 或失去 ACK：先做权威 GET，更新 run_id/tick 后按最新意图决定是否还需重置
+      let latest = null;
+      try {
+        latest = await fetchJson(
+          `/api/sessions/${encodeURIComponent(state.sessionId)}`,
+          { method: "GET" },
+          15000
+        );
+      } catch (syncErr) {
+        if (!state.sessionId) return;
+        if (syncErr.status === 404) {
+          handleSessionLost(syncErr);
+          return;
+        }
+        if (state.pendingReset || req.runEpoch !== state.runEpoch) {
+          return;
+        }
+        const nextAttempt = (req.attempt || 0) + 1;
+        if (nextAttempt < MAX_RESET_ATTEMPTS) {
+          await sleepInterruptible(300);
+          if (!state.sessionId || state.pendingReset || req.runEpoch !== state.runEpoch) return;
+          state.pendingReset = {
+            scenario: state.scenario,
+            view: state.view,
+            runEpoch: state.runEpoch,
+            attempt: nextAttempt,
+          };
+          return;
+        }
+        const errText = formatError(syncErr);
+        setFeedback("error", `重置失败: ${errText}`);
+        showBanner("danger", `重置失败: ${errText}`, "重试重置", () => {
+          triggerReset(state.scenario, state.view);
+        });
+        return;
+      }
+
+      if (!state.sessionId || !latest) return;
+      recordAuthoritativeRunState(latest);
+
+      // 若在途期间已有新目标排队，交由下一轮 pump 使用最新 run_id 执行，不渲染旧画面
+      if (state.pendingReset || req.runEpoch !== state.runEpoch) {
+        return;
+      }
+
+      const latestTerminal = Boolean(latest.status && (latest.status.terminal || latest.status.ready === false));
+      const resetAlreadySucceeded =
+        Boolean(latest.run_id && latest.run_id !== req.baseRunId) &&
+        latest.tick === 0 &&
+        latest.scenario === state.scenario &&
+        !latestTerminal;
+
+      if (resetAlreadySucceeded) {
+        await finalizeResetSnapshot(latest, req.runEpoch);
+        return;
+      }
+
+      const nextAttempt = (req.attempt || 0) + 1;
+      if (nextAttempt < MAX_RESET_ATTEMPTS) {
+        await sleepInterruptible(200);
+        if (!state.sessionId || state.pendingReset || req.runEpoch !== state.runEpoch) return;
+        state.pendingReset = {
+          scenario: state.scenario,
+          view: state.view,
+          runEpoch: state.runEpoch,
+          attempt: nextAttempt,
+        };
+        return;
+      }
+
       const errText = formatError(err);
       setFeedback("error", `重置失败: ${errText}`);
       showBanner("danger", `重置失败: ${errText}`, "重试重置", () => {
         triggerReset(state.scenario, state.view);
       });
-      if (err.status === 404) {
-        state.sessionId = null;
-        updateSessionButtons();
-        scheduleStatusCheck(500);
-      }
       return;
     }
 
-    if (reqEpoch !== state.epoch || !snapshot) return;
+    if (!state.sessionId || !snapshot) return;
 
-    state.scenario = snapshot.scenario || req.scenario;
-    state.view = snapshot.view || req.view;
-    updateScenarioViewUI();
-    applySnapshotTelemetry(snapshot);
+    // 无论随后是否被更新的重置覆盖，都先记录本次成功 ACK 的权威 run_id/tick
+    recordAuthoritativeRunState(snapshot);
 
-    const gotImg = await presentCameraFromSnapshot(snapshot, reqEpoch);
-    if (!gotImg && reqEpoch === state.epoch) {
-      state.warmupRemaining = WARMUP_MAX_STEPS;
+    // 若用户已在途点击了 B 或发起了更新重置，丢弃陈旧画面与旧场景，立即执行最新目标
+    if (state.pendingReset || req.runEpoch !== state.runEpoch) {
+      return;
     }
-    if (reqEpoch === state.epoch && !state.userPaused && !state.terminal) {
-      hideBanner();
+
+    if (snapshot.scenario && snapshot.scenario !== state.scenario) {
+      state.pendingReset = {
+        scenario: state.scenario,
+        view: state.view,
+        runEpoch: state.runEpoch,
+        attempt: 0,
+      };
+      return;
     }
+
+    await finalizeResetSnapshot(snapshot, req.runEpoch);
   }
 
   async function pumpLoop() {
@@ -811,17 +1192,28 @@
         if (state.pendingReset) {
           const req = state.pendingReset;
           state.pendingReset = null;
-          await performReset(req);
+          state.activeReset = req;
+          try {
+            await performReset(req);
+          } finally {
+            if (state.activeReset === req) {
+              state.activeReset = null;
+            }
+          }
           continue;
         }
         if (!state.sessionId) break;
 
         if (state.pendingViewSync) {
-          state.pendingViewSync = false;
-          if (!state.terminal) {
-            await performAdvance({ forceOneStep: true, neutral: state.userPaused });
+          if (state.terminal) {
+            state.pendingViewSync = false;
             continue;
           }
+          if (state.haltedOnError) {
+            break;
+          }
+          await performAdvance({ forceOneStep: true, neutral: state.userPaused });
+          continue;
         }
 
         if (state.warmupRemaining > 0 && !state.hasFrame && !state.terminal && !state.haltedOnError) {
@@ -857,7 +1249,7 @@
       state.pumpRunning = false;
       const needMore =
         Boolean(state.pendingReset) ||
-        (Boolean(state.sessionId) && state.pendingViewSync && !state.terminal) ||
+        (Boolean(state.sessionId) && state.pendingViewSync && !state.terminal && !state.haltedOnError) ||
         (Boolean(state.sessionId) &&
           state.warmupRemaining > 0 &&
           !state.hasFrame &&
@@ -883,37 +1275,80 @@
   }
 
   function triggerReset(nextScenario, nextView) {
-    state.epoch += 1;
-    state.scenario = nextScenario;
-    state.view = nextView;
+    const targetScenario = nextScenario || state.scenario;
+    const targetView = nextView || state.view;
+    state.scenario = targetScenario;
+    state.view = targetView;
+    state.viewSyncAttempts = 0;
     updateScenarioViewUI();
 
     if (!state.sessionId) {
+      state.runEpoch += 1;
+      state.viewEpoch += 1;
       if (!state.creatingSession) {
         scheduleStatusCheck(0);
       }
       return;
     }
 
+    // 在途连按 R 或重复点击同目标 reset 时合并到当前在途重置，确保合理终止
+    if (
+      state.activeReset &&
+      !state.pendingReset &&
+      state.activeReset.scenario === targetScenario &&
+      state.activeReset.view === targetView
+    ) {
+      return;
+    }
+
+    // 若排队目标被切回与在途 reset 相同的目标，取消多余排队并接管当前在途 reset
+    if (
+      state.activeReset &&
+      state.pendingReset &&
+      state.activeReset.scenario === targetScenario &&
+      state.activeReset.view === targetView
+    ) {
+      state.pendingReset = null;
+      state.viewEpoch += 1;
+      state.pendingViewSync = false;
+      state.activeReset.runEpoch = state.runEpoch;
+      return;
+    }
+
+    state.runEpoch += 1;
+    state.viewEpoch += 1;
     state.pendingViewSync = false;
     state.pendingReset = {
-      scenario: nextScenario,
-      view: nextView,
-      epoch: state.epoch,
+      scenario: targetScenario,
+      view: targetView,
+      runEpoch: state.runEpoch,
+      attempt: 0,
     };
     schedulePump();
   }
 
   function triggerViewSwitch(nextView) {
-    if (nextView === state.view) return;
-    state.epoch += 1;
+    if (
+      nextView === state.view &&
+      (state.displayedView === nextView || state.pendingViewSync || state.pendingReset || state.activeReset || !state.hasFrame)
+    ) {
+      return;
+    }
+    if (state.terminal) {
+      setFeedback("warn", "当前运行已终止，请点击“重置”后再切换视角。");
+      return;
+    }
+    state.viewEpoch += 1;
     state.view = nextView;
+    state.viewSyncAttempts = 0;
+    state.consecutiveAdvanceErrors = 0;
+    state.consecutiveConflicts = 0;
+    state.haltedOnError = false;
     updateScenarioViewUI();
 
     if (!state.sessionId) return;
     if (state.pendingReset) {
       state.pendingReset.view = nextView;
-      state.pendingReset.epoch = state.epoch;
     } else {
       state.pendingViewSync = true;
     }
@@ -923,8 +1358,9 @@
   async function createSingleSession() {
     if (state.sessionId || state.creatingSession) return;
     state.creatingSession = true;
-    const reqEpoch = ++state.epoch;
-    startWaitElapsed("正在创建实车驾驶会话", `初始化${SCENARIO_LABELS[state.scenario]}场景与相机渲染`);
+    const reqRunEpoch = ++state.runEpoch;
+    const reqViewEpoch = ++state.viewEpoch;
+    startWaitElapsed("正在创建实车驾驶会话", `初始化${SCENARIO_LABELS[state.scenario]}场景与 Street Gaussians 相机渲染`);
     dom.btnRetryInit.hidden = true;
     setStatusPill("pending", "创建会话中");
 
@@ -971,9 +1407,8 @@
 
     state.sessionId = snapshot.session_id;
     state.runId = snapshot.run_id || "";
-    setStatusPill("ready", "后端就绪");
     setFeedback("neutral", "");
-    applySnapshotTelemetry(snapshot);
+    applySnapshotTelemetry(snapshot, { deferLidar: true });
 
     // 若用户在创建会话期间切换了场景或视角，立即排队重置对齐
     if (
@@ -984,9 +1419,12 @@
       return;
     }
 
-    const gotImg = await presentCameraFromSnapshot(snapshot, reqEpoch);
-    if (!gotImg && reqEpoch === state.epoch) {
+    const gotImg = await presentCameraFromSnapshot(snapshot, reqRunEpoch, reqViewEpoch);
+    if (!gotImg && reqRunEpoch === state.runEpoch) {
       state.warmupRemaining = WARMUP_MAX_STEPS;
+    }
+    if (reqRunEpoch === state.runEpoch) {
+      updateLidarFromSnapshot(snapshot);
     }
     schedulePump();
   }
@@ -1089,6 +1527,10 @@
       showBanner("warn", "仿真已暂停，按 Space 或点击“继续”恢复推进");
     } else {
       state.frameTimestamps = [];
+      if (state.displayedView !== state.view && !state.pendingReset && !state.activeReset) {
+        state.viewSyncAttempts = 0;
+        state.pendingViewSync = true;
+      }
       hideBanner();
       schedulePump();
     }
@@ -1115,7 +1557,7 @@
       btn.addEventListener("click", () => {
         btn.blur();
         const nextView = btn.dataset.view;
-        if (nextView && nextView !== state.view) {
+        if (nextView) {
           triggerViewSwitch(nextView);
         }
       });

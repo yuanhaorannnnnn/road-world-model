@@ -18,6 +18,7 @@
           <path d="M2 17h20" />
         </svg>
         <h1 class="brand-title">实车道路世界模型驾驶台</h1>
+        <span class="brand-spec">Street Gaussians · 几何 LiDAR 预览</span>
         <div id="backend-status-pill" class="status-pill" data-tone="pending" role="status" aria-live="polite">
           <span class="status-dot" aria-hidden="true"></span>
           <span id="backend-status-text">检测后端状态</span>
@@ -86,18 +87,18 @@
     <!-- 主驾驶画面区 -->
     <main class="stage" id="stage" data-collision="false">
       <div class="viewport-frame">
-        <div id="camera-slot" class="camera-slot" hidden aria-label="实车道路高斯渲染驾驶画面"></div>
+        <div id="camera-slot" class="camera-slot" hidden aria-label="Street Gaussians 道路高斯渲染驾驶画面"></div>
 
         <!-- 画面占位/加载/异常状态层（仅无有效画面或加载/报错时显示） -->
         <div id="stage-placeholder" class="stage-placeholder" role="status" aria-live="polite">
           <div class="placeholder-panel">
             <div id="placeholder-title" class="placeholder-title">正在连接实车渲染后端</div>
-            <p id="placeholder-detail" class="placeholder-detail">正在检查 /api/status 道路、物理与相机服务状态...</p>
+            <p id="placeholder-detail" class="placeholder-detail">正在检查 /api/status 道路网格、PhysX 物理、Street Gaussians 相机与几何扫描服务状态...</p>
             <div id="subsystem-grid" class="subsystem-grid" hidden>
               <span class="subsys-item" id="sub-road">道路: —</span>
               <span class="subsys-item" id="sub-physics">物理: —</span>
-              <span class="subsys-item" id="sub-camera">相机: —</span>
-              <span class="subsys-item" id="sub-lidar">雷达: —</span>
+              <span class="subsys-item" id="sub-camera">高斯相机: —</span>
+              <span class="subsys-item" id="sub-lidar">几何扫描: —</span>
             </div>
             <div class="placeholder-actions">
               <button type="button" id="btn-retry-init" class="tool-btn tool-btn-accent" hidden>重新连接</button>
@@ -129,11 +130,11 @@
           <button type="button" id="stage-banner-action" class="banner-action-btn" hidden></button>
         </div>
 
-        <!-- 可选真实 LiDAR 画面缩略窗（仅当后端返回 lidar.url 时显示） -->
-        <aside id="lidar-pip" class="lidar-pip" hidden aria-label="实车 LiDAR 观测">
+        <!-- 可选面元几何扫描 LiDAR 缩略窗（仅当后端返回 lidar.url 时显示） -->
+        <aside id="lidar-pip" class="lidar-pip" hidden aria-label="几何扫描 LiDAR 观测">
           <div class="lidar-pip-head">
-            <span>LiDAR 观测</span>
-            <button type="button" id="btn-lidar-close" class="lidar-close" aria-label="收起 LiDAR 画面">×</button>
+            <span title="基于实采点云重建面元的几何扫描预览，非硬件标定真值">几何扫描 LiDAR</span>
+            <button type="button" id="btn-lidar-close" class="lidar-close" aria-label="收起几何扫描 LiDAR 画面">×</button>
           </div>
           <div id="lidar-slot" class="lidar-slot"></div>
         </aside>
@@ -233,6 +234,9 @@
         </div>
         <p id="scenario-hint" class="guide-line">
           当前为直行道路场景；按住 W/↑ 加速行驶，切换“碰撞测试”可验证障碍碰撞。
+        </p>
+        <p class="provenance-line">
+          视觉：Street Gaussians (Waymo 002) · 几何与碰撞：实采点云拟合路面 · 物理：PhysX 5
         </p>
         <p id="feedback-line" class="feedback-line" data-tone="neutral" role="status" aria-live="polite" hidden></p>
       </section>

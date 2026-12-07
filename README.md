@@ -1,0 +1,73 @@
+# Road World Model（Waymo 002 闭环驾驶原型）
+
+基于本地 **Waymo 002** 转换数据构建的闭环道路驾驶原型。
+
+## 快速开车
+
+- **直接访问驾驶台**：[http://127.0.0.1:8927/](http://127.0.0.1:8927/)
+- **未启动服务时**：在仓库目录执行 `./drive.sh`（默认 `.deps/camera-env/bin/python`，可用 `ROADWORLD_PYTHON` 覆盖），保持终端打开。
+  ```bash
+  cd /media/yhr/2T/road-world-model
+  ./drive.sh
+  ```
+  若页面停在启动提示，可在另一终端检查所有引擎是否就绪。正常输出为 `True None`。
+  ```bash
+  curl -fsS http://127.0.0.1:8927/api/status | python3 -c 'import json,sys; s=json.load(sys.stdin); print(s["ready"], s["error"])'
+  ```
+- **键位与驾驶规则**：
+  - `W` / `↑` 油门，`S` / `↓` 制动，`A` / `D` 或 `←` / `→` 转向（Web UI 请求上限 `±0.5 rad`），`Space` 暂停/继续，`R` 重置，`V` 切换视角（`chase` 跟拍 / `cockpit` 车载）；窄屏可开启触屏踏板。
+  - **按键前若已暂停，需先按 `Space` 或点“继续”**。暂停状态下切视角会通常推进 1–2 步中性输入（`0` 转角/油门/制动）的控制步，取得目标视角新曝光帧后继续保持暂停，并非零步同时看两视角。
+- **场景与碰撞对照**：
+  - **直行道路**（`straight`）：前方代理车以 `2 m/s` 沿参考车道前行。
+  - **碰撞测试**（`collision`）：前车静止在前方 `9.0 m`；持续加速可触发 PhysX 刚体底盘碰撞告警，提前踩制动可刹停。驶出有效路面报 `outside_contact_domain` 终止，按 `R` 重置。
+
+## 系统组成与时序
+
+- **视觉渲染**：`Street Gaussians` 现成 Waymo `002` 权重（`iteration_50000.pth`）+ `gsplat` CUDA 真位姿渲染背景与天空；**方案原定的 StreetCrafter 偏轨蒸馏未实施**。闭环禁用录制交通流回放，页内前车与跟拍主车均为程序化网格实体叠加合成。
+- **动力学与接触**：`NVIDIA PhysX 5 Vehicle2` 参考车与实采点云拟合的路面/路缘网格接触，支持刚体障碍物底盘碰撞事件；前车按场景走运动学代理。
+- **几何 LiDAR**：在 `visible_surface.npz`（250,321 个体素拟合面元）与前车代理网格上做 BVH 射线求交，属于**未设备标定的几何预览**（`hardware_calibrated: false`）。
+- **虚拟时序**：`100 Hz` 物理（`0.01 s`）、`0.05 s` 即 `20 Hz` 控制（含 `30 ms` 执行器延迟）、`10 Hz` 相机（20 ms 曝光 + 20 ms 延迟）与 LiDAR 扫描（30 ms 延迟）；**均为虚拟仿真时间，不承诺墙钟实时性**。
+- **轨迹窗口**：导出 `roadworld.trace.v1` JSON 仅保留最近约 **60 仿真秒**有限窗口，超过该窗口会丢弃早期帧与指令，是否完整以返回中的 `retention` / `trace_retention` 字段为准，勿声称完整记录全过程。
+
+## 环境、编译与本地路径
+
+- **本地路径与校验范围**（`assets/waymo002-v1/manifest.json` 仅校验**默认 checkpoint 与 `derived_sha256` 派生文件**的 SHA-256，不校验环境或所有输入源文件）：
+  - 默认道路资产包：`assets/waymo002-v1/`
+  - 默认视觉权重：`/media/yhr/2T/street_gaussians/output/waymo_full_exp/waymo_train_002/trained_model/iteration_50000.pth`
+  - 转换源目录：`/media/yhr/2T/street_gaussians/data/waymo/training/002/`（Street Gaussians 转换数据，仅标注对应段 ID `segment-1005081002024129653_5313_150_5333_150_with_camera_labels`；**原始 TFRecord 不可用，勿把转换目录当已核验原始 TFRecord**）
+- **Conda 环境**（基于 `environment.yml`）：
+  ```bash
+  conda env create -f environment.yml -p .deps/camera-env
+  ```
+- **编译原生 PhysX**（`107.3-physx-5.6.1`，需 `cmake`、`ninja`、`clang-18`/`clang++-18`，产物 `.deps/roadworld-physx-build/libroadworld_physx.so`，可用 `ROADWORLD_PHYSX_LIB` 覆盖）：
+  ```bash
+  ./tools/build_physx.sh
+  ```
+- **重建道路资产包**（可选，仓库内 `assets/waymo002-v1` 已就绪）：
+  ```bash
+  ./.deps/camera-env/bin/python tools/build_scene.py \
+    --source /media/yhr/2T/street_gaussians/data/waymo/training/002 \
+    --training /media/yhr/2T/street_gaussians/output/waymo_full_exp/waymo_train_002 \
+    --output assets/waymo002-v1
+  ```
+
+## 验收命令与独立真值边界
+
+`./drive.sh` 默认读取 `.runtime/cpuset`（或 `ROADWORLD_CPUSET`）绑核；在本机直接运行 `pytest` 与 `tools/verify_drive.py` 时，配合 `.runtime/cpuset` 的 CPU 亲和（例如本机为 `taskset -c 16-23`，仅适用于当前主机）：
+
+```bash
+cd /media/yhr/2T/road-world-model
+taskset -c 16-23 ./.deps/camera-env/bin/python -m pytest
+./.deps/camera-env/bin/python tools/lidar_verify.py assets/waymo002-v1
+./.deps/camera-env/bin/python -m tools.camera_smoke \
+  --scene assets/waymo002-v1 \
+  --checkpoint /media/yhr/2T/street_gaussians/output/waymo_full_exp/waymo_train_002/trained_model/iteration_50000.pth \
+  --output .deps/camera-smoke
+# 以下 HTTP 闭环验收需先启动 ./drive.sh
+taskset -c 16-23 ./.deps/camera-env/bin/python tools/verify_drive.py --url http://127.0.0.1:8927
+```
+
+**已知边界**：
+- **偏轨画质**：模型训练帧为 `[0, 198]`，已做的渲染诊断覆盖原采集轨迹附近。大角度偏航和车外跟拍可能出现空洞或模糊，尚缺独立偏轨实采验证。
+- **几何拟合与传感器近似**：接触网格（`X∈[4.0, 96.0] m, Y∈[-3.05, 8.25] m`，`x>55 m` 右侧路肩已剔除）与 LiDAR 面元均由实采点云拟合；`lidar_verify.py` 仅作同行程留出帧 `[10..70]` 对比，逐束时刻使用虚拟扫描配置，缺少原始逐束时间、反射强度与实车空回波真值（未命中仅返回 `unknown_coverage`）。
+- **动力学未实车标定**：路面摩擦系数（`null`）与 PhysX 参考车动力学参数均为仿真设定，前车按场景走运动学代理，不等同实车碰撞或实车力学标定结果。

@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 
 import numpy as np
 from PIL import Image
+from scipy.spatial.transform import Rotation
 
 
 class Service:
@@ -121,17 +122,23 @@ def trace_check(drive, last_camera):
     frames = trace["frames"]
     np.testing.assert_allclose([frame["time_s"] for frame in frames], np.arange(1, 1 + len(frames)) * 0.05)
     assert last_camera["url"] in [stamp["url"] for stamp in trace["observations"] if stamp["device"] == "camera"]
-    stamp_index = int(last_camera["pose_time_s"] / 0.05)
-    first = trace["initial"]["vehicle"] if stamp_index == 0 else frames[stamp_index - 1]["vehicle"]
-    next_pose = frames[stamp_index]["vehicle"]
-    start = np.asarray(first["position"])
-    span = np.asarray(next_pose["position"]) - start
-    ratio = (last_camera["pose_time_s"] - stamp_index * 0.05) / 0.05
-    np.testing.assert_allclose(np.asarray(last_camera["world_from_ego"])[:3, 3], start + span * ratio, atol=0.015)
+    sample = next(stamp for stamp in trace["physics_samples"]
+                  if math.isclose(stamp["time_s"], last_camera["pose_time_s"], rel_tol=0, abs_tol=1e-8))
+    for actor, transform in (("vehicle", "world_from_ego"), ("actor", "world_from_front_actor")):
+        pose = sample[actor]
+        matrix = np.asarray(last_camera[transform])
+        np.testing.assert_allclose(matrix[:3, 3], pose["position"], rtol=0, atol=1e-5)
+        np.testing.assert_allclose(matrix[:3, :3], Rotation.from_quat(pose["orientation"]).as_matrix(),
+                                   rtol=0, atol=1e-5)
     for command in trace["actuation"]:
         time = command["effective_time_s"]
-        assert command["generated_time_s"] <= command["available_time_s"] <= time
-        assert 0.0299 <= time - command["available_time_s"] <= 0.0401
+        available = command["available_time_s"]
+        assert command["generated_time_s"] <= available
+        if command["result"] == "applied":
+            assert 0.0299 <= time - available <= 0.0401
+        else:
+            assert command["result"] in {"queued", "discarded_stale", "superseded_same_step"}
+            assert time is None
     for frame in frames:
         check_bus(frame)
     return trace
@@ -168,7 +175,7 @@ def branch_check(service, directory, summary):
         cockpit, _ = camera(branch, directory, "branch-cockpit")
         branch.advance(2, view="chase")
         chase, _ = camera(branch, directory, "branch-chase-restored")
-        assert same["sequence"] < cockpit["sequence"] < chase["sequence"]
+        assert turned["sequence"] < cockpit["sequence"] < chase["sequence"]
         summary["view_toggle"] = {"cockpit": cockpit, "chase": chase}
 
         old = branch.state["run_id"]

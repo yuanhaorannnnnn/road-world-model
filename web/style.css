@@ -92,8 +92,9 @@ button:focus-visible {
 .topbar-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
 .brand-mark {
@@ -108,6 +109,16 @@ button:focus-visible {
   font-size: 0.95rem;
   font-weight: 600;
   letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.brand-spec {
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
   white-space: nowrap;
 }
 
@@ -145,6 +156,15 @@ button:focus-visible {
   border-color: rgba(245, 158, 11, 0.32);
 }
 .status-pill[data-tone="pending"] .status-dot {
+  background: var(--accent-warn);
+}
+
+.status-pill[data-tone="warn"] {
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.48);
+  background: var(--accent-warn-dim);
+}
+.status-pill[data-tone="warn"] .status-dot {
   background: var(--accent-warn);
 }
 
@@ -489,8 +509,10 @@ button:focus-visible {
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  max-width: min(92%, 620px);
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  max-width: min(calc(100% - 440px), 560px);
   padding: 6px 12px;
   border-radius: var(--radius-md);
   background: var(--bg-overlay);
@@ -835,6 +857,12 @@ kbd {
   color: var(--ink-secondary);
 }
 
+.provenance-line {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+
 .feedback-line {
   margin: 0;
   font-size: 0.78rem;
@@ -871,6 +899,18 @@ kbd {
   }
 }
 
+@media (max-width: 900px) and (min-width: 721px) {
+  .lidar-pip {
+    width: 168px;
+    top: 52px;
+    right: 12px;
+  }
+
+  .stage-banner {
+    max-width: calc(100% - 380px);
+  }
+}
+
 @media (max-width: 720px) {
   .app-shell {
     height: auto;
@@ -890,25 +930,72 @@ kbd {
   }
 
   .stage {
-    min-height: 52dvh;
+    min-height: 280px;
   }
 
-  /* 窄屏下把虚拟按键紧贴在画面外下缘，不遮挡路面 */
+  /* 窄屏下按 HUD -> 状态条 -> 主相机帧 -> 驾控踏板 -> 几何扫描小图 垂直排布，互不遮挡 */
   .viewport-frame {
     flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    overflow: visible;
+  }
+
+  .hud-overlay-top {
+    order: 1;
+    position: static;
+    width: 100%;
+    padding: 8px 12px 6px;
+    background: var(--bg-stage);
+    pointer-events: auto;
+  }
+
+  .stage-banner {
+    order: 2;
+    position: static;
+    transform: none;
+    width: calc(100% - 24px);
+    max-width: none;
+    margin: 0 12px 8px;
+    justify-content: space-between;
+  }
+
+  .camera-slot {
+    order: 3;
+    width: 100%;
+    height: auto;
+    flex: 0 0 auto;
+    background: #000;
   }
 
   .camera-feed {
-    min-height: 44dvh;
-    max-height: 56dvh;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    max-height: 52dvh;
   }
 
   .touch-controls {
+    order: 4;
     position: static;
     width: 100%;
     padding: 10px 12px;
     background: #0d1014;
     border-top: 1px solid var(--border-hairline);
+  }
+
+  .lidar-pip {
+    order: 5;
+    position: static;
+    width: calc(100% - 24px);
+    max-width: 340px;
+    margin: 8px 12px 10px;
+    align-self: center;
+  }
+
+  .lidar-slot img {
+    max-height: 112px;
+    background: #101921;
   }
 
   .drive-pad {
@@ -942,6 +1029,16 @@ kbd {
 @media (pointer: coarse) and (min-width: 721px) and (max-height: 560px) {
   .topbar {
     padding: 5px 12px;
+  }
+
+  .lidar-pip {
+    width: 148px;
+    top: 44px;
+    right: 10px;
+  }
+
+  .lidar-slot img {
+    max-height: 96px;
   }
 
   .console-deck {
