@@ -758,7 +758,7 @@
     }
 
     img.className = "camera-feed";
-    img.alt = "Street Gaussians 道路高斯渲染驾驶画面";
+    img.alt = "StreetCrafter 道路高斯逐帧渲染驾驶画面";
     img.dataset.srcUrl = url;
     dom.cameraSlot.replaceChildren(img);
     state.cameraImgEl = img;
@@ -1360,7 +1360,7 @@
     state.creatingSession = true;
     const reqRunEpoch = ++state.runEpoch;
     const reqViewEpoch = ++state.viewEpoch;
-    startWaitElapsed("正在创建实车驾驶会话", `初始化${SCENARIO_LABELS[state.scenario]}场景与 Street Gaussians 相机渲染`);
+    startWaitElapsed("正在创建实车驾驶会话", `初始化${SCENARIO_LABELS[state.scenario]}场景与 StreetCrafter 逐帧相机渲染`);
     dom.btnRetryInit.hidden = true;
     setStatusPill("pending", "创建会话中");
 
@@ -1475,7 +1475,7 @@
       dom.placeholderTitle.textContent = "后端暂无可用场景或正在初始化";
       dom.placeholderDetail.textContent =
         (status && status.error) ||
-        "道路、物理引擎或高斯相机尚未全部就绪，系统正自动等待后端准备完成。";
+        "道路、物理引擎或 StreetCrafter 相机尚未全部就绪，系统正自动等待后端准备完成。";
       dom.btnRetryInit.hidden = false;
       dom.btnRetryInit.textContent = "立即重检";
       dom.btnRetryInit.onclick = () => checkBackendStatus();

@@ -1,4 +1,4 @@
-"""Read Waymo 002 captured motion for an isolated camera diagnostic."""
+"""Convert legacy Waymo track slots for SC's optional recorded-motion diagnostic."""
 
 from dataclasses import dataclass
 import json
@@ -13,82 +13,84 @@ class _Track:
     times: np.ndarray
     positions: np.ndarray
     rotations: Slerp
-    frame_numbers: np.ndarray
-    model: tuple
 
 
-class CapturedActors:
-    def __init__(self, source, models, correction):
+class CaptureTimeline:
+    """Supply sampled world poses to SC's ActorPose; SC places and shades the Gaussians."""
+
+    def __init__(self, source, actor_keys, correction):
         raw = json.loads((source / "timestamps.json").read_text())
         frame_names = sorted(raw["FRAME"])
         time_offset = min(raw["FRAME"][frame_names[0]], raw["FRONT"][frame_names[0]])
-        times = np.array([raw["FRAME"][frame] - time_offset for frame in frame_names])
-        ego = np.stack([np.loadtxt(source / "ego_pose" / f"{frame}.txt") for frame in frame_names])
+        self.times = np.array([raw["FRAME"][name] - time_offset for name in frame_names])
+        self.frames = np.arange(len(self.times))
+        ego = np.stack([np.loadtxt(source / "ego_pose" / f"{name}.txt") for name in frame_names])
         ego[:, :3, 3] -= ego[:, :3, 3].mean(axis=0)
         visible = json.loads((source / "track" / "track_camera_vis.json").read_text())
 
-        # The checkpoint stores refinements in per-frame visible-track row order.
+        # The source checkpoint's refinements use the per-frame visible-track row.
+        known = {int(name[4:]) for name in actor_keys}
         rows = [[] for _ in frame_names]
-        track_info = (source / "track" / "track_info.txt").read_text().splitlines()[1:]
-        for row in track_info:
-            fields = row.split()
-            frame, actor = map(int, fields[:2])
-            if actor in models and 0 in visible[str(actor)][str(frame)]:
-                center_and_heading = np.array(fields[7:11], dtype=float)
-                rows[frame].append((actor, center_and_heading))
+        descriptions = {}
+        with (source / "track" / "track_info.txt").open() as f:
+            next(f)
+            for row in f:
+                fields = row.split()
+                frame, actor = map(int, fields[:2])
+                if actor in known and 0 in visible[str(actor)][str(frame)]:
+                    rows[frame].append((actor, np.array(fields[7:11], float)))
+                    descriptions[actor] = (fields[2], *map(float, fields[4:7]))
 
         offsets = correction["opt_trans"].numpy()
         half_angles = correction["opt_rots"].numpy()[..., 0]
         if offsets.shape[:2] != (len(rows), max(map(len, rows))):
-            raise ValueError("capture tracks do not match trained actor refinement layout")
-        tracks = {actor: [] for actor in models}
+            raise ValueError("Captured tracks do not match the checkpoint refinement layout")
+        samples = {actor: [] for actor in sorted(known)}
         for frame, entries in enumerate(rows):
             for slot, (actor, box) in enumerate(entries):
-                center = ego[frame, :3, :3] @ (box[:3] + offsets[frame, slot])
-                center += ego[frame, :3, 3]
-                heading = box[3] + 2 * half_angles[frame, slot]
-                orientation = ego[frame, :3, :3] @ Rotation.from_euler("z", heading).as_matrix()
-                tracks[actor].append((frame, center, orientation))
+                center = ego[frame, :3, :3] @ (box[:3] + offsets[frame, slot]) + ego[frame, :3, 3]
+                yaw = box[3] + 2 * half_angles[frame, slot]
+                rotation = ego[frame, :3, :3] @ Rotation.from_euler("z", yaw).as_matrix()
+                samples[actor].append((frame, center, rotation))
 
         self.tracks = {}
-        for actor, entries in tracks.items():
+        info = {}
+        labels = {"vehicle": 0, "pedestrian": 1, "cyclist": 2, "sign": 3, "misc": -1}
+        for stable_slot, (actor, entries) in enumerate(samples.items()):
             if len(entries) < 2:
-                raise ValueError(f"trained actor {actor} requires two captured poses")
-            frame_numbers = np.array([frame for frame, _, _ in entries])
-            track_times = times[frame_numbers]
-            centers = np.stack([center for _, center, _ in entries])
-            orientations = Rotation.from_matrix(np.stack([rot for _, _, rot in entries]))
-            self.tracks[actor] = _Track(
-                track_times, centers, Slerp(track_times, orientations), frame_numbers, models[actor]
-            )
+                raise ValueError(f"Trained actor {actor} requires two captured poses")
+            frames = [frame for frame, _, _ in entries]
+            times = self.times[frames]
+            positions = np.stack([center for _, center, _ in entries])
+            rotations = Rotation.from_matrix(np.stack([rotation for _, _, rotation in entries]))
+            self.tracks[actor] = _Track(times, positions, Slerp(times, rotations))
+            kind, height, width, length = descriptions[actor]
+            info[actor] = {
+                "id": stable_slot, "object_id": actor, "class": kind,
+                "class_label": labels[kind], "deformable": kind == "pedestrian",
+                "height": height, "width": width, "length": length,
+                "start_frame": frames[0], "end_frame": frames[-1],
+            }
 
-    def at(self, capture_time):
-        parts = {}
-        for actor, track in self.tracks.items():
-            if not track.times[0] <= capture_time <= track.times[-1]:
+        # Only this diagnostic's current sample is held in SC's native tracklet layout.
+        self.metadata = {"camera_tracklets": np.zeros((1, 1, len(info), 8), np.float32),
+                         "camera_timestamps": {}, "obj_meta": info}
+
+    def sample(self, camera_meta, actor_pose):
+        t = camera_meta["timestamp"]
+        camera_meta["frame"] = float(np.interp(t, self.times, self.frames))
+        active, excluded = [], []
+        for slot, (actor, track) in enumerate(self.tracks.items()):
+            if t < track.times[0] or t > track.times[-1]:
+                excluded.append(f"obj_{actor:03d}")
                 continue
-            xyz, quats, scales, opacities, dc, rest = track.model
-            left = max(0, np.searchsorted(track.times, capture_time) - 1)
-            right = left + 1
-            blend = (capture_time - track.times[left]) / (track.times[right] - track.times[left])
-            center = (1 - blend) * track.positions[left] + blend * track.positions[right]
-            frame_number = (1 - blend) * track.frame_numbers[left] + blend * track.frame_numbers[right]
-            rotation = track.rotations(capture_time)
-            matrix = xyz.new_tensor(rotation.as_matrix())
-            center = xyz.new_tensor(center)
-            xyzw = rotation.as_quat()
-            w, x, y, z = xyz.new_tensor(xyzw[[3, 0, 1, 2]])
-            r, a, b, c = quats.unbind(-1)
-            placed_quats = torch.stack((
-                w * r - x * a - y * b - z * c,
-                w * a + x * r + y * c - z * b,
-                w * b - x * c + y * r + z * a,
-                w * c + x * b - y * a + z * r,
-            ), dim=-1)
-            fraction = (frame_number - track.frame_numbers[0]) / np.ptp(track.frame_numbers)
-            band = torch.arange(dc.shape[1], device=dc.device, dtype=dc.dtype)
-            phase = np.pi * fraction
-            basis = torch.where(band % 2 == 0, (band * phase).cos(), ((band + 1) * phase).sin())
-            harmonics = torch.cat(((dc * basis[None, :, None]).sum(dim=1, keepdim=True), rest), dim=1)
-            parts[actor] = (xyz @ matrix.T + center, placed_quats, scales, opacities, harmonics)
-        return parts
+            right = min(np.searchsorted(track.times, t, side="right"), len(track.times) - 1)
+            left = right - 1
+            fraction = (t - track.times[left]) / (track.times[right] - track.times[left])
+            position = (1 - fraction) * track.positions[left] + fraction * track.positions[right]
+            quat = np.roll(track.rotations(t).as_quat(), 1)  # scipy xyzw -> SC wxyz
+            actor_pose.input_trans[0, 0, slot] = torch.as_tensor(position, device=actor_pose.input_trans.device)
+            actor_pose.input_rots[0, 0, slot] = torch.as_tensor(quat, device=actor_pose.input_rots.device)
+            actor_pose.valid_mask[0, 0, slot] = 1
+            active.append(actor)
+        return tuple(active), excluded

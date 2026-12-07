@@ -9,6 +9,7 @@ from time import perf_counter
 import numpy as np
 
 from roadworld.camera import GaussianCamera
+from roadworld.runtime import chase_camera
 
 
 def compare(first, second):
@@ -46,12 +47,14 @@ def main():
     tilted_pose = front_pose.copy()
     tilted_pose[1, 3] -= 0.8
     tilted_pose[2, 3] += 0.15
+    ego_pose = front_pose @ np.linalg.inv(camera_config["ego_from_camera"])
     repeat = camera.draw(None, sample_time, world_from_camera=front_pose)
     args.output.mkdir(parents=True, exist_ok=True)
     frames = {}
     for name, pose, tick in (
         ("front", front_pose, sample_time),
         ("right-shift", tilted_pose, sample_time),
+        ("chase", chase_camera(ego_pose), sample_time),
         ("later", front_pose, sample_time + 1.5),
     ):
         start = perf_counter()
@@ -60,6 +63,10 @@ def main():
         jpeg = result.jpeg()
         (args.output / f"{name}.jpg").write_bytes(jpeg)
         assert np.array_equal(pose, result.world_from_camera)
+        assert result.rgb.shape == (height, width, 3) and result.rgb.dtype == np.uint8
+        assert result.alpha.shape == result.depth_z_m.shape == (height, width)
+        assert np.all((result.alpha >= 0) & (result.alpha <= 1.0001))
+        assert np.all(result.depth_z_m[np.isfinite(result.depth_z_m)] > 0)
         assert 0.5 < np.isfinite(result.depth_z_m).mean() <= 1
         assert result.rgb.std() > 10
         frames[name] = (result, {
@@ -84,10 +91,10 @@ def main():
     stats = {
         "checkpoint_sha256": sha256(args.checkpoint.read_bytes()).hexdigest(),
         "gpu": camera.torch.cuda.get_device_name(),
-        "renderer": "gsplat",
+        "renderer": camera.renderer_name,
         "width": width,
         "height": height,
-        "gaussians_background": len(camera.background[0]),
+        "gaussians_background": camera.background_count,
         "front_vs_right_shift": pose_delta,
         "front_vs_later": time_delta,
         "frames": {name: data for name, (_, data) in frames.items()},

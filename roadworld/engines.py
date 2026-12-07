@@ -149,7 +149,8 @@ def _prepare_camera(package, manifest, checkpoint, config_file, width, body_offs
         }
 
     status = {
-        "ready": True, "backend": "Street Gaussians / gsplat CUDA", "checkpoint": str(checkpoint),
+        "ready": True, "backend": camera.renderer_name, "checkpoint": str(checkpoint),
+        "checkpoint_format": camera.checkpoint_format, "rasterize_mode": camera.rasterize_mode,
         "checkpoint_sha256": digest,
         "checkpoint_matches_road_manifest": digest == expected,
         "recorded_actors": "disabled", "device_id": device_id, "width": camera.width, "height": camera.height,

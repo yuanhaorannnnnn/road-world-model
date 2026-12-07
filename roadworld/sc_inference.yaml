@@ -1,0 +1,15 @@
+# Runtime inputs come from the road package and PhysX, not an SC training dataset.
+mode: novel_view
+gpus: [-1]
+data:
+  white_background: false
+model:
+  nsg:
+    include_bkgd: true
+    include_obj: false
+    include_sky: false
+    include_cube_map: true
+    opt_track: false
+render:
+  use_gsplat: true
+  antialiasing: false

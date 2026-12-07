@@ -1,4 +1,4 @@
-name: roadworld
+name: roadworld-sc
 channels:
   - pytorch
   - nvidia
@@ -12,9 +12,10 @@ dependencies:
   - numpy=1.26
   - scipy=1.15
   - pillow
+  - ninja
   - pip
   - pip:
       - numba==0.61.2
       - pygments==2.19.2
       - pytest==8.4.2
-      - "gsplat @ https://github.com/nerfstudio-project/gsplat/releases/download/v1.5.3/gsplat-1.5.3%2Bpt24cu118-cp310-cp310-linux_x86_64.whl#sha256=5c32739655d55a7d14d7d8c8e1e7fe4db4d5bc5b786cee148a11cca94456f108"
+      - "gsplat @ https://github.com/nerfstudio-project/gsplat/releases/download/v1.4.0/gsplat-1.4.0%2Bpt24cu118-cp310-cp310-linux_x86_64.whl#sha256=53e6f5add5ec8e6f65f5385b88c91ace29a4306d65a51cd41ad568b3d0373273"

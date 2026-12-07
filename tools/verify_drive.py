@@ -8,6 +8,7 @@ from io import BytesIO
 import json
 import math
 from pathlib import Path
+from time import sleep
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -37,12 +38,29 @@ class Service:
             return json.loads(data) if data and response.headers.get_content_type() == "application/json" else data
 
 
+    def delete_session(self, path):
+        # A trace response can finish downloading just before its handler releases the session.
+        request = Request(self.base_url + path, method="DELETE")
+        for attempt in range(5):
+            try:
+                with urlopen(request, timeout=10) as response:
+                    assert response.status == 204
+                    return
+            except HTTPError as error:
+                error.close()
+                if error.code == 404:
+                    return
+                if error.code != 409 or attempt == 4:
+                    raise
+            sleep(0.1)
+
+
 class Drive:
     def __init__(self, service, stack, scenario):
         self.service = service
         self.state = service.request("/api/sessions", method="POST", body={"scenario": scenario}, status=201)
         self.path = "/api/sessions/" + self.state["session_id"]
-        stack.callback(service.request, self.path, method="DELETE", status=(204, 404))
+        stack.callback(service.delete_session, self.path)
 
     def advance(self, steps, **options):
         tick = self.state["tick"]
@@ -248,6 +266,9 @@ def main():
     try:
         summary["status"] = service.request("/api/status")
         assert summary["status"]["ready"], summary["status"]
+        camera_status = summary["status"]["camera"]
+        assert camera_status["backend"] == "street_gaussian.models.street_gaussian_renderer.StreetGaussianRenderer"
+        assert camera_status["recorded_actors"] == "disabled"
         branch_check(service, args.out, summary)
         collision_check(service, args.out, summary)
         summary["passed"] = True
