@@ -160,6 +160,7 @@ class GaussianCamera:
                 far_plane=1000.0,
                 sh_degree=self.sh_degree,
                 render_mode="RGB+ED",
+                rasterize_mode="classic",
                 packed=False,
             )
             alpha = alpha[0, ..., 0]
