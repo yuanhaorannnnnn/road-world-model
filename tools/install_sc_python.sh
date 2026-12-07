@@ -14,5 +14,18 @@ export PYTHONNOUSERSITE=1
 
 # EasyVolcap also declares training and viewer dependencies. Its SC imports
 # only use the console, timer and math utilities, whose dependencies are above.
-"$python_bin" -m pip install --no-deps --force-reinstall \
-    'easyvolcap @ git+https://github.com/yunzhiy/EasyVolcap.git@e72da764ed7e88d0e4ab61e8d9071d465a951a4b'
+revision=e72da764ed7e88d0e4ab61e8d9071d465a951a4b
+if ! "$python_bin" - "$revision" <<'PYREV'
+import json
+import sys
+from importlib.metadata import PackageNotFoundError, distribution
+
+try:
+    source = json.loads(distribution("easyvolcap").read_text("direct_url.json") or "{}")
+except PackageNotFoundError:
+    source = {}
+sys.exit(source.get("vcs_info", {}).get("commit_id") != sys.argv[1])
+PYREV
+then
+    "$python_bin" -m pip install --no-deps --force-reinstall "easyvolcap @ git+https://github.com/yunzhiy/EasyVolcap.git@$revision"
+fi
