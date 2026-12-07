@@ -97,6 +97,8 @@ async def run_case(browser, origin, name):
     try:
         await page.goto(origin)
         await page.wait_for_function("document.querySelector('#camera-slot img')?.naturalWidth > 0")
+        await page.locator('#btn-start-task').click()
+        await page.locator('#start-without-recording').click()
         await page.locator('#btn-pause').click()
         initial = await displayed(page)
         session_path, original_run, _ = image_key(initial['url'])
@@ -115,6 +117,8 @@ async def run_case(browser, origin, name):
 
         action = 'advance' if ack.drop else 'reset'
         await page.route(f'**{session_path}/{action}', ack.intercept)
+        if not ack.drop:
+            await page.locator("#scenario-menu summary").click()
         first_target = '[data-view="cockpit"]' if ack.drop else '[data-scenario="collision"]'
         await page.locator(first_target).click()
         await asyncio.wait_for(ack.committed.wait(), 10)
@@ -127,6 +131,7 @@ async def run_case(browser, origin, name):
             await page.locator('[data-view="cockpit"]').click()
             scenario, view = 'collision', 'cockpit'
         else:
+            await page.locator("#scenario-menu summary").click()
             await page.locator('[data-scenario="straight"]').click()
             scenario, view = 'straight', 'chase'
         ack.release.set()

@@ -40,7 +40,10 @@
 .banner-action-btn[hidden],
 .lidar-pip[hidden],
 .touch-controls[hidden],
-.feedback-line[hidden] {
+.feedback-line[hidden],
+.btn-icon[hidden],
+.tool-btn[hidden],
+#task-start-menu[hidden] {
   display: none;
 }
 
@@ -146,6 +149,8 @@ button:focus-visible {
 
 /* ---------------- 顶部控制栏 ---------------- */
 .topbar {
+  position: relative;
+  z-index: 8;
   justify-content: space-between;
   gap: 12px 18px;
   padding: 8px 16px;
@@ -270,7 +275,8 @@ button:focus-visible {
 }
 
 .seg-btn:disabled,
-.tool-btn:disabled {
+.tool-btn:disabled,
+.tool-btn[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -313,8 +319,54 @@ button:focus-visible {
 }
 
 .btn-icon {
-  width: 14px;
-  height: 14px;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.scenario-menu {
+  position: relative;
+}
+
+.scenario-menu summary {
+  list-style: none;
+}
+
+.scenario-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.scenario-menu[open] summary .btn-icon {
+  transform: rotate(180deg);
+}
+
+.scenario-options {
+  position: absolute;
+  inset: calc(100% + 6px) auto auto 0;
+  display: grid;
+  min-width: min(235px, calc(100vw - 24px));
+  gap: 4px;
+  padding: 5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 26px rgb(0 0 0 / .32);
+}
+
+.scenario-options .seg-btn {
+  text-align: left;
+  white-space: normal;
+}
+
+.scenario-options strong,
+.scenario-options span {
+  display: block;
+}
+
+.scenario-options span {
+  margin-top: 2px;
+  color: var(--ink-secondary);
+  font-size: .76rem;
 }
 
 /* ---------------- 主视野渲染区 ---------------- */
@@ -995,4 +1047,5 @@ kbd {
   text-decoration: none;
 }
 
-#recording-download[hidden] { display: none; }
+
+#gear-indicator[data-reverse="true"] { color: var(--accent-warn); }

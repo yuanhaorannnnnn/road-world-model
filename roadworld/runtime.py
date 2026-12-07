@@ -181,6 +181,9 @@ class Session:
             self._finish_recording("session_closed")
             self.physics.close()
             self.closed = True
+            recording = self.recording
+        if recording:
+            recording.wait()
 
     def _start(self, scenario, view, state=None):
         self.run_id = uuid4().hex
@@ -227,9 +230,11 @@ class Session:
                 raise RequestError("camera recording is unavailable", 503)
             view = choice(payload.get("view", self.view), "view", VIEWS)
             if self.recording and self.recording.active:
-                if view != self.recording.data["view"]:
+                if view != self.recording.view:
                     raise RequestError("the recording camera is fixed for this run", 409)
                 return self.snapshot()
+            if self.recording and self.recording.snapshot()["status"] == "saving":
+                raise RequestError("the previous recording is still being saved", 409)
             try:
                 self.recording = CameraRecording(
                     self.recording_root, session_id=self.session_id, run_id=self.run_id,
@@ -241,12 +246,9 @@ class Session:
             self.view = view
             return self.snapshot()
 
-    def _finish_recording(self, reason, *, failed=False):
+    def _finish_recording(self, reason):
         if self.recording:
-            try:
-                self.recording.finish(self.elapsed_ms / 1000, reason, failed=failed)
-            except OSError:
-                LOG.exception("Could not finalize camera recording")
+            self.recording.finish(self.elapsed_ms / 1000, reason)
 
     def finish(self, payload):
         fields(payload, ("run_id",))
@@ -420,12 +422,8 @@ class Session:
             "url": f"/api/sessions/{self.session_id}/{kind}?sequence={sequence}&run_id={self.run_id}",
             **metadata,
         }
-        if kind == "camera" and self.recording and self.recording.active:
-            try:
-                self.recording.append(stamp, data)
-            except OSError:
-                LOG.exception("Could not write camera recording frame")
-                self._finish_recording("frame_write_failed", failed=True)
+        if kind == "camera" and self.recording:
+            self.recording.append(stamp, data)
         if kind == "lidar":
             stamp["preview_url"] = stamp["url"] + "&format=png"
         entry = {"device": kind, "delivered": False, **stamp}
@@ -514,7 +512,7 @@ class Session:
             if self.terminal:
                 raise RequestError(f"run is stopped: {self.terminal}", 409)
             view = choice(payload.get("view", self.view), "view", VIEWS)
-            if self.recording and self.recording.active and view != self.recording.data["view"]:
+            if self.recording and self.recording.active and view != self.recording.view:
                 raise RequestError("the recording camera is fixed for this run", 409)
             observations = choice(payload.get("observations", "all"), "observations", ("all", "latest"))
             batch_horizon_ms = self.elapsed_ms + steps * CONTROL_MS if observations == "latest" else None

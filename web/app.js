@@ -44,7 +44,8 @@
     scenario: "straight",
     view: "cockpit",
     gear: "forward",
-    paused: false,
+    paused: true,
+    taskStarted: false,
     resetSeq: 0,
     viewSeq: 0,
     lidarDismissed: false,
@@ -66,6 +67,7 @@
     syncExhausted: false,
     inFlightReset: null,
     taskAction: null,
+    savePoll: null,
     emaRttMs: 50,
     control: { steering_rad: 0, throttle: 0, brake: 0 },
     lastSampleAt: performance.now(),
@@ -285,32 +287,40 @@
     el("scenario-hint").textContent =
       desired.scenario === "collision"
         ? "碰撞测试就绪：按住 W / ↑（或触屏“油门”）加速前冲，撞击前方目标后触发真实底盘碰撞反馈。"
-        : "当前为直行道路场景：W/↑ 加速、S/↓ 制动、A/D 转向；切换上方“碰撞测试”可验证障碍碰撞。";
+        : "当前为直行道路场景：W/↑ 加速、S/↓ 制动、A/D 转向；可在「场景」菜单切换碰撞测试。";
 
     const terminal = isTerminal();
     const active = hasSession();
     el("btn-pause").setAttribute("aria-pressed", String(desired.paused));
     el("btn-pause-label").textContent = desired.paused ? "继续" : "暂停";
-    el("icon-pause").hidden = desired.paused;
-    el("icon-play").hidden = !desired.paused;
+    el("icon-pause").toggleAttribute("hidden", desired.paused);
+    el("icon-play").toggleAttribute("hidden", !desired.paused);
     el("btn-reset").disabled = !active;
     el("btn-trace").disabled = !active;
     const recording = auth.snap?.recording;
     const recordingActive = recording?.status === "recording";
     for (const btn of viewButtons) btn.disabled = recordingActive || loop.taskAction?.action === "recording";
-    const gearBtn = el("btn-gear");
     const reverseWanted = desired.gear === "reverse";
     const reverseActual = auth.snap?.vehicle?.bus?.gear === "reverse";
-    gearBtn.disabled = !active || terminal || !auth.snap?.capabilities?.reverse;
-    gearBtn.setAttribute("aria-pressed", String(reverseWanted));
-    gearBtn.textContent = reverseWanted ? "R 倒车" : "D 前进";
-    if (reverseWanted !== reverseActual) gearBtn.textContent += " · 换挡中";
+    const gearIndicator = el("gear-indicator");
+    gearIndicator.dataset.reverse = String(reverseActual);
+    gearIndicator.textContent = reverseWanted === reverseActual ? (reverseActual ? "R 倒车" : "D 前进")
+      : (reverseWanted ? "换 R 中" : "换 D 中");
 
-    const taskControlsDisabled = !active || terminal || !auth.snap?.capabilities?.recording || Boolean(loop.taskAction);
-    el("btn-record").disabled = taskControlsDisabled || recordingActive;
-    el("btn-record").textContent = recordingActive ? "录制中" : "开始录制";
+    const saving = recording?.status === "saving";
+    const start = el("btn-start-task");
+    el("task-start-menu").hidden = desired.taskStarted;
+    const startDisabled = !active || !hasFrame() || terminal || needsReset() ||
+      Boolean(loop.inFlightReset || loop.taskAction);
+    start.setAttribute("aria-disabled", String(startDisabled));
+    el("start-without-recording").disabled = startDisabled;
+    el("start-with-recording").disabled = startDisabled || saving || !auth.snap?.capabilities?.recording;
+    el("start-camera-label").textContent = saving ? "上次录制正在保存" : VIEW_LABELS[desired.view];
+    const taskControlsDisabled = !active || !desired.taskStarted || terminal ||
+      !auth.snap?.capabilities?.recording || Boolean(loop.taskAction);
     el("btn-finish").disabled = taskControlsDisabled;
-    el("btn-finish").textContent = recordingActive ? "结束并保存" : "结束任务";
+    el("btn-finish").hidden = !desired.taskStarted || terminal;
+    el("btn-finish-label").textContent = recordingActive ? "结束并保存" : "结束任务";
     const saved = recording?.status === "saved";
     const download = el("recording-download");
     download.hidden = !saved;
@@ -318,13 +328,19 @@
     else download.removeAttribute("href");
     const summary = el("recording-status");
     summary.hidden = !recording;
+    const previous = recording && recording.run_id !== auth.snap.run_id ? "上次录制 · " : "";
+    const incomplete = recording?.reason === "write_queue_full" ? "写入跟不上，录制未完整保存" : "录制未完整保存";
     summary.textContent = !recording ? "" : recordingActive ? `正在录制 ${VIEW_LABELS[recording.view]}`
-      : `${saved ? "已保存" : "录制未完整保存"} · ${recording.frame_count} 帧 · ${recording.directory}`;
+      : saving ? `${previous}正在保存相机数据…` :
+        `${previous}${saved ? "已保存" : incomplete} · ${recording.frame_count} 帧 · ${recording.directory}`;
+    if (saving) pollRecording();
 
-    el("btn-pause").disabled = !active || terminal;
+    el("btn-pause").disabled = !active || !desired.taskStarted || terminal;
+    el("btn-pause").hidden = !desired.taskStarted || terminal;
     el("touch-controls").hidden = !desired.touchVisible;
     el("btn-touch-toggle").setAttribute("aria-pressed", String(desired.touchVisible));
     if (terminal) el("hud-fps").textContent = "已终止";
+    else if (!desired.taskStarted) el("hud-fps").textContent = "待开始";
     else if (desired.paused) el("hud-fps").textContent = "已暂停";
 
     const snap = auth.snap;
@@ -364,7 +380,8 @@
     }
 
     setPill("ready", "后端就绪");
-    if (desired.paused) setBanner("warn", desired.pauseBannerText || "仿真已暂停，按 Space 或点击“继续”恢复推进");
+    if (!desired.taskStarted) setBanner(null, "");
+    else if (desired.paused) setBanner("warn", desired.pauseBannerText || "仿真已暂停，按 Space 或点击“继续”恢复推进");
     else if (!snapStatus.error) setBanner(null, "");
   }
 
@@ -385,7 +402,7 @@
     while (shown.fpsStamps.length > 0 && now - shown.fpsStamps[0] > FPS_WINDOW_MS) shown.fpsStamps.shift();
     const len = shown.fpsStamps.length;
     const spanMs = len >= 2 ? shown.fpsStamps[len - 1] - shown.fpsStamps[0] : 0;
-    el("hud-fps").textContent = spanMs > 0 ? `${(((len - 1) * 1000) / spanMs).toFixed(1)} FPS` : "计算中";
+    el("hud-fps").textContent = spanMs > 0 ? `画面 ${(((len - 1) * 1000) / spanMs).toFixed(1)} FPS` : "计算中";
   }
 
   // 收取权威快照（重置期间仍收下新 run_id），仅在未过期时投射事件与 UI
@@ -401,6 +418,11 @@
     if (snapshot.run_id && snapshot.run_id !== curSnap?.run_id) {
       auth.seenCollisions.clear();
       auth.collisionCount = 0;
+    }
+    const priorRecording = curSnap?.recording;
+    if (priorRecording && snapshot.recording?.id === priorRecording.id &&
+      ["saved", "failed"].includes(priorRecording.status) && snapshot.recording.status === "saving") {
+      snapshot.recording = priorRecording;
     }
     auth.snap = snapshot;
     if (!project) return true;
@@ -491,6 +513,8 @@
 
   function loseSession(err) {
     auth.snap = null;
+    desired.taskStarted = false;
+    desired.paused = true;
     desired.gear = "forward";
     loop.taskAction = null;
     auth.ackedResetSeq = desired.resetSeq;
@@ -783,6 +807,8 @@
     const targetView = nextView || desired.view;
     desired.scenario = targetScenario;
     desired.view = targetView;
+    desired.taskStarted = false;
+    desired.paused = true;
     desired.pauseBannerText = "";
     desired.gear = "forward";
     loop.syncAttempts = 0;
@@ -814,8 +840,18 @@
     wakeLoop();
   }
 
+  function startTask() {
+    if (!hasSession() || !hasFrame() || isTerminal() || needsReset() || loop.inFlightReset) return;
+    clearAllInputs();
+    desired.taskStarted = true;
+    desired.paused = false;
+    shown.fpsStamps = [];
+    projectUI();
+    wakeLoop();
+  }
+
   function togglePause() {
-    if (!hasSession() || isTerminal()) return;
+    if (!hasSession() || !desired.taskStarted || isTerminal()) return;
     desired.paused = !desired.paused;
     desired.pauseBannerText = "";
     if (!desired.paused) {
@@ -828,15 +864,34 @@
   }
 
   function toggleGear() {
-    if (!hasSession() || isTerminal() || !auth.snap.capabilities?.reverse) return;
+    if (!hasSession() || !desired.taskStarted || isTerminal() || !auth.snap.capabilities?.reverse) return;
     clearAllInputs();
     desired.gear = desired.gear === "reverse" ? "forward" : "reverse";
     projectUI();
     wakeLoop();
   }
 
+  function pollRecording() {
+    if (loop.savePoll !== null) return;
+    const { session_id: sessionId, recording } = auth.snap;
+    loop.savePoll = setTimeout(async () => {
+      try {
+        if (auth.snap?.session_id !== sessionId || auth.snap.recording?.id !== recording.id) return;
+        const response = await requestSession();
+        if (auth.snap?.session_id === sessionId && auth.snap.recording?.id === recording.id &&
+          response.recording?.id === recording.id) auth.snap.recording = response.recording;
+      } catch {
+        // A temporary connection error must not turn an active save into a failed one.
+      } finally {
+        loop.savePoll = null;
+        projectUI();
+      }
+    }, 350);
+  }
+
   function queueTaskAction(action) {
     if (!hasSession() || isTerminal() || !auth.snap.capabilities?.recording || loop.taskAction) return;
+    if (action === "finish" ? !desired.taskStarted : el("start-with-recording").disabled) return;
     loop.taskAction = { action, runId: auth.snap.run_id, view: desired.view };
     projectUI();
     wakeLoop();
@@ -847,11 +902,18 @@
     try {
       const body = { run_id: runId };
       if (action === "recording") body.view = view;
-      acceptSnapshot(await requestSession(`/${action}`, body));
+      const snapshot = await requestSession(`/${action}`, body);
+      acceptSnapshot(snapshot);
+      if (action === "recording" && snapshot.recording?.status === "recording" && !needsReset()) startTask();
     } catch (error) {
       const latest = await requestSession().catch(() => null);
       if (latest) acceptSnapshot(latest);
-      setFeedback("warn", `任务操作未确认：${formatError(error)}`);
+      if (latest?.run_id === runId && action === "recording" &&
+        latest.recording?.status === "recording" && !needsReset()) {
+        startTask();
+      } else if (action !== "finish" || !latest?.status?.terminal) {
+        setFeedback("warn", `任务操作未确认：${formatError(error)}`);
+      }
     } finally {
       loop.taskAction = null;
       projectUI();
@@ -894,7 +956,12 @@
     };
 
     for (const [buttons, attr, handler] of [
-      [scenarioButtons, "scenario", (s) => s !== desired.scenario && requestReset(s, desired.view)],
+      [scenarioButtons, "scenario", (s) => {
+        const menu = el("scenario-menu");
+        menu.open = false;
+        menu.querySelector("summary").focus();
+        if (s !== desired.scenario) requestReset(s, desired.view);
+      }],
       [viewButtons, "view", requestView],
     ]) {
       for (const btn of buttons) onClick(btn, () => btn.dataset[attr] && handler(btn.dataset[attr]));
@@ -903,12 +970,27 @@
       ["btn-pause", togglePause],
       ["btn-reset", () => requestReset(desired.scenario, desired.view)],
       ["btn-trace", () => void exportTraceJson()],
-      ["btn-gear", toggleGear],
-      ["btn-record", () => queueTaskAction("recording")],
+      ["start-without-recording", () => { el("task-start-menu").open = false; startTask(); }],
+      ["start-with-recording", () => { el("task-start-menu").open = false; queueTaskAction("recording"); }],
       ["btn-finish", () => queueTaskAction("finish")],
       ["btn-touch-toggle", () => { desired.touchVisible = !desired.touchVisible; projectUI(); }],
     ]) {
       onClick(el(id), fn);
+    }
+    for (const menu of [el("scenario-menu"), el("task-start-menu")]) {
+      const trigger = menu.querySelector("summary");
+      trigger.addEventListener("click", (event) => {
+        if (trigger.getAttribute("aria-disabled") === "true") event.preventDefault();
+      });
+      document.addEventListener("click", (event) => {
+        if (menu.open && !menu.contains(event.target)) menu.open = false;
+      });
+      menu.addEventListener("keydown", (event) => {
+        if (event.code === "Escape" && menu.open) {
+          menu.open = false;
+          trigger.focus();
+        }
+      });
     }
     el("btn-lidar-close").addEventListener("click", () => { desired.lidarDismissed = true; el("lidar-pip").hidden = true; });
 

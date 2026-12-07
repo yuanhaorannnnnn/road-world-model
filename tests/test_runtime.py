@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +11,7 @@ import numpy as np
 
 from roadworld.api import Application, accepts_lidar_image
 from roadworld.engines import open_engines
+from roadworld.recording import CameraRecording
 from roadworld.runtime import BRANCH_TICK, Engines, RequestError, Session
 
 
@@ -95,7 +97,8 @@ class RuntimeTest(unittest.TestCase):
                 session.advance({"view": "chase"})
             session.advance({"steps": 40, "observations": "latest"})
             reset = session.reset({"run_id": run_id})
-            recording = reset["recording"]
+            session.recording.wait()
+            recording = session.snapshot()["recording"]
             self.assertEqual(("saved", "reset", 20), (recording["status"], recording["reason"], recording["frame_count"]))
             data = Path(recording["directory"])
             frames = [json.loads(line) for line in (data / "frames.jsonl").read_text().splitlines()]
@@ -106,10 +109,45 @@ class RuntimeTest(unittest.TestCase):
             self.assertNotEqual(active["id"], second["id"])
             finished = session.finish({"run_id": reset["run_id"]})
             self.assertEqual("task_finished", finished["status"]["terminal"])
-            self.assertEqual("saved", finished["recording"]["status"])
-            self.assertEqual(finished, session.finish({"run_id": reset["run_id"]}))
+            session.recording.wait()
+            saved = session.snapshot()
+            self.assertEqual("saved", saved["recording"]["status"])
+            self.assertEqual(saved, session.finish({"run_id": reset["run_id"]}))
             with self.assertRaises(RequestError):
                 session.advance({})
+
+    def test_recording_does_not_wait_for_slow_disk_and_drains_before_download(self):
+        writing = Event()
+        release = Event()
+        write_frame = CameraRecording._write_frame
+
+        def delayed_write(recording, stamp, jpeg):
+            writing.set()
+            if not release.wait(5):
+                raise OSError("test writer was never released")
+            write_frame(recording, stamp, jpeg)
+
+        with TemporaryDirectory() as directory, patch.object(CameraRecording, "_write_frame", delayed_write):
+            session = Session(self.engines, recording_root=Path(directory))
+            try:
+                session.start_recording({})
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as worker:
+                    batch = worker.submit(session.advance, {"steps": 20, "observations": "latest"})
+                    try:
+                        self.assertTrue(writing.wait(1))
+                        self.assertEqual(20, batch.result(timeout=1)["tick"])
+                        saving = session.finish({})["recording"]
+                        self.assertEqual("saving", saving["status"])
+                        self.assertNotIn("download_url", saving)
+                    finally:
+                        release.set()
+                session.recording.wait()
+                saved = session.snapshot()["recording"]
+                self.assertEqual(("saved", 10), (saved["status"], saved["frame_count"]))
+                self.assertIn("download_url", saved)
+            finally:
+                release.set()
+                session.close()
 
     def test_stale_revision_and_parallel_control(self):
         run = self.session.snapshot()["run_id"]

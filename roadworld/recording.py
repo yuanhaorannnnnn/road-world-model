@@ -2,16 +2,23 @@
 
 from datetime import datetime, timezone
 import json
+import logging
 from pathlib import Path
+from queue import Empty, Full, Queue
 from tempfile import TemporaryFile
+from threading import Event, Lock, Thread
 from uuid import uuid4
 from zipfile import ZipFile
+
+
+LOG = logging.getLogger(__name__)
+MAX_PENDING_FRAMES = 32
 
 
 class CameraRecording:
     def __init__(self, root, *, session_id, run_id, scenario, view, start_time_s, road_id):
         self.ident = uuid4().hex
-        self.path = Path(root) / self.ident
+        self.path = Path(root).resolve() / self.ident
         self.path.mkdir(parents=True)
         self.data = {
             "schema": "roadworld.camera-recording.v1",
@@ -21,18 +28,49 @@ class CameraRecording:
             "start_time_s": start_time_s, "frame_count": 0, "status": "recording",
         }
         (self.path / "frames.jsonl").touch()
-        self._manifest()
+        self._write_manifest(self.data)
+        self._lock = Lock()
+        self._pending = Queue(maxsize=MAX_PENDING_FRAMES)
+        self._closing = Event()
+        self._writer = Thread(target=self._write_frames, name=f"camera-recording-{self.ident[:8]}", daemon=True)
+        self._writer.start()
 
-    def _manifest(self):
+    def _write_manifest(self, data):
         temporary = self.path / "manifest.tmp"
-        temporary.write_text(json.dumps(self.data, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
+        temporary.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
         temporary.replace(self.path / "manifest.json")
 
     @property
     def active(self):
-        return self.data["status"] == "recording"
+        with self._lock:
+            return self.data["status"] == "recording"
+
+    @property
+    def view(self):
+        return self.data["view"]
 
     def append(self, stamp, jpeg):
+        with self._lock:
+            if self.data["status"] != "recording":
+                return
+            try:
+                self._pending.put_nowait((stamp, jpeg))
+            except Full:
+                self._request_finish_locked(stamp["sample_end_s"], "write_queue_full")
+
+    def finish(self, end_time_s, reason):
+        with self._lock:
+            if self.data["status"] == "recording":
+                self._request_finish_locked(end_time_s, reason)
+
+    def _request_finish_locked(self, end_time_s, reason):
+        self.data.update(status="saving", end_time_s=end_time_s, reason=reason)
+        self._closing.set()
+
+    def wait(self):
+        self._writer.join()
+
+    def _write_frame(self, stamp, jpeg):
         name = f"{stamp['sequence']:08d}.jpg"
         entry = {key: value for key, value in stamp.items() if key != "url"}
         entry["file"] = name
@@ -42,21 +80,39 @@ class CameraRecording:
         temporary.replace(self.path / name)
         with (self.path / "frames.jsonl").open("a") as index:
             index.write(line)
-        self.data["frame_count"] += 1
 
-    def finish(self, end_time_s, reason, *, failed=False):
-        if not self.active:
-            return
-        self.data.update(status="failed" if failed else "saved", end_time_s=end_time_s, reason=reason)
+    def _write_frames(self):
         try:
-            self._manifest()
+            while not (self._closing.is_set() and self._pending.empty()):
+                try:
+                    stamp, jpeg = self._pending.get(timeout=.1)
+                except Empty:
+                    continue
+                self._write_frame(stamp, jpeg)
+                with self._lock:
+                    self.data["frame_count"] += 1
+            with self._lock:
+                result = {**self.data, "status": "failed" if self.data["reason"] == "write_queue_full" else "saved"}
+        except (OSError, ValueError):
+            LOG.exception("Could not write camera recording frame")
+            with self._lock:
+                self._request_finish_locked(stamp["sample_end_s"], "frame_write_failed")
+                result = {**self.data, "status": "failed"}
+            while not self._pending.empty():
+                self._pending.get_nowait()
+
+        try:
+            self._write_manifest(result)
         except OSError:
-            self.data.update(status="failed", reason="manifest_write_failed")
-            raise
+            LOG.exception("Could not finalize camera recording")
+            result.update(status="failed", reason="manifest_write_failed")
+        with self._lock:
+            self.data.update(result)
 
     def snapshot(self):
-        info = {**self.data, "directory": str(self.path.resolve())}
-        if self.data["status"] == "saved":
+        with self._lock:
+            info = {**self.data, "directory": str(self.path)}
+        if info["status"] == "saved":
             info["download_url"] = f"/api/recordings/{self.ident}/download"
         return info
 
