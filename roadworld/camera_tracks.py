@@ -5,7 +5,6 @@ import json
 
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
-import torch
 
 
 @dataclass(frozen=True)
@@ -84,13 +83,10 @@ class CaptureTimeline:
             if t < track.times[0] or t > track.times[-1]:
                 excluded.append(f"obj_{actor:03d}")
                 continue
-            right = min(np.searchsorted(track.times, t, side="right"), len(track.times) - 1)
-            left = right - 1
-            fraction = (t - track.times[left]) / (track.times[right] - track.times[left])
-            position = (1 - fraction) * track.positions[left] + fraction * track.positions[right]
-            quat = np.roll(track.rotations(t).as_quat(), 1)  # scipy xyzw -> SC wxyz
-            actor_pose.input_trans[0, 0, slot] = torch.as_tensor(position, device=actor_pose.input_trans.device)
-            actor_pose.input_rots[0, 0, slot] = torch.as_tensor(quat, device=actor_pose.input_rots.device)
+            position = [np.interp(t, track.times, axis) for axis in track.positions.T]
+            quat = track.rotations(t).as_quat(scalar_first=True)
+            actor_pose.input_trans[0, 0, slot] = actor_pose.input_trans.new_tensor(position)
+            actor_pose.input_rots[0, 0, slot] = actor_pose.input_rots.new_tensor(quat)
             actor_pose.valid_mask[0, 0, slot] = 1
             active.append(actor)
         return tuple(active), excluded

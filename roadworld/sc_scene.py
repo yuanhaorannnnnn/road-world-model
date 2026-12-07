@@ -1,5 +1,6 @@
 """Load an inference-only StreetCrafter scene using the upstream model classes."""
 
+from contextlib import ExitStack
 from pathlib import Path
 from threading import Lock
 import math
@@ -15,15 +16,11 @@ def load_scene(checkpoint, checkpoint_format, capture_source):
     import torch
 
     with _init_lock, torch.inference_mode():
-        if "street_gaussian.config" not in sys.modules:
-            saved_argv = sys.argv
-            try:
+        with ExitStack() as startup:
+            if "street_gaussian.config" not in sys.modules:
+                startup.callback(setattr, sys, "argv", sys.argv)
                 config_path = Path(__file__).with_name("sc_inference.yaml")
-                sys.argv = [saved_argv[0], "--config", str(config_path), "workspace", str(checkpoint.parent)]
-                from street_gaussian.config import cfg
-            finally:
-                sys.argv = saved_argv
-        else:
+                sys.argv = [sys.argv[0], "--config", str(config_path), "workspace", str(checkpoint.parent)]
             from street_gaussian.config import cfg
         if cfg.mode != "novel_view" or not cfg.render.use_gsplat or cfg.render.antialiasing:
             raise RuntimeError("The active StreetCrafter config does not match roadworld/sc_inference.yaml")
@@ -67,28 +64,24 @@ def load_scene(checkpoint, checkpoint_format, capture_source):
             timeline = CaptureTimeline(capture_source, actor_keys, state["actor_pose"]["params"])
             metadata.update(timeline.metadata)
 
-        # Only these constructor settings depend on the checkpoint. The renderer's
-        # global inference settings stay fixed across scenes.
-        options = [(cfg.model.gaussian, "sh_degree", degree),
-                   (cfg.model.nsg, "include_obj", timeline is not None),
-                   (cfg.model.nsg, "include_cube_map", cube is not None)]
-        if cube is not None:
-            options.append((cfg.model.sky, "resolution", cube.shape[1]))
-        if actor_keys:
-            options.append((cfg.model.gaussian, "fourier_dim", state[actor_keys[0]]["feature_dc"].shape[1]))
-        previous = [(node, key, node[key]) for node, key, _ in options]
-        try:
-            for node, key, value in options:
-                node[key] = value
+        # Give each model its own upstream config snapshot. Constructors may retain
+        # nested nodes (notably SkyCubeMap.cfg); subsequent scenes must not change them.
+        with ExitStack() as construction:
+            construction.callback(setattr, cfg, "model", cfg.model)
+            cfg.model = cfg.model.clone()
+            cfg.model.gaussian.sh_degree = degree
+            cfg.model.nsg.include_obj = timeline is not None
+            cfg.model.nsg.include_cube_map = cube is not None
+            if cube is not None:
+                cfg.model.sky.resolution = cube.shape[1]
+            if actor_keys:
+                cfg.model.gaussian.fourier_dim = state[actor_keys[0]]["feature_dc"].shape[1]
             model = StreetGaussianModel(metadata)
-            # Upstream stores the supplied Gaussian tensors as-is. Move only the
-            # scene layers being used; legacy optimizers never enter GPU memory.
-            for name in model.model_name_id:
-                state[name] = {key: value.cuda() for key, value in state[name].items()
-                               if key in ("xyz", "feature_dc", "feature_rest", "scaling", "rotation", "opacity", "semantic")}
-            model.load_state_dict(state)
-            model.eval()
-        finally:
-            for node, key, value in previous:
-                node[key] = value
+
+        # The upstream loader keeps these tensors; do not transfer optimizer state.
+        for name in model.model_name_id:
+            state[name] = {key: value.cuda() for key, value in state[name].items()
+                           if key in ("xyz", "feature_dc", "feature_rest", "scaling", "rotation", "opacity", "semantic")}
+        model.load_state_dict(state)
+        model.eval()
         return model, StreetGaussianRenderer(), Camera, timeline

@@ -3,18 +3,18 @@
 
 import argparse
 from collections import defaultdict
-import hashlib
 import json
 from pathlib import Path
-import struct
 import sys
 from tempfile import TemporaryDirectory
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
+from PIL import Image
 from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from roadworld.scene import RoadSurface
+from roadworld.scene import RoadSurface, file_sha256
 
 
 CAMERAS = ('FRONT', 'FRONT_LEFT', 'FRONT_RIGHT', 'SIDE_LEFT', 'SIDE_RIGHT')
@@ -26,14 +26,6 @@ PROJECTION_FRAMES = (0, 10, 20, 30, 40, 50)
 
 def write_json(path, value):
     path.write_text(json.dumps(value, allow_nan=False, indent=2) + '\n')
-
-
-def sha256(path):
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def calibration(source, output):
@@ -55,10 +47,8 @@ def calibration(source, output):
     for camera_id, name in enumerate(CAMERAS):
         intrinsics = np.loadtxt(source / 'intrinsics' / f'{camera_id}.txt')
         extrinsic = np.loadtxt(source / 'extrinsics' / f'{camera_id}.txt')
-        with (source / 'images' / f'000000_{camera_id}.png').open('rb') as image:
-            if image.read(16) != b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR':
-                raise ValueError('Expected PNG camera frames with IHDR')
-            width, height = struct.unpack('>II', image.read(8))
+        with Image.open(source / 'images' / f'000000_{camera_id}.png', formats=['PNG']) as image:
+            width, height = image.size
         fx, fy, cx, cy = intrinsics[:4]
         camera_egos = np.array([
             np.loadtxt(source / 'ego_pose' / f'{frame:06d}_{camera_id}.txt')
@@ -74,7 +64,7 @@ def calibration(source, output):
             'ego_pose_equal_to_frame_pose_count': int(np.sum(np.all(camera_egos == raw_ego, axis=(1, 2)))),
             'image_path_template': f'images/{{frame:06d}}_{camera_id}.png',
         })
-    write_json(output / 'calibration.json', {
+    calibrated = {
         'transform_convention': 'column vectors, target_from_source',
         'world_axes': ['initial ego heading', 'left', 'gravity up'],
         'ego_axes': ['forward', 'left', 'up'],
@@ -87,8 +77,9 @@ def calibration(source, output):
         'world_from_ego': world_from_ego.tolist(), 'cameras': cameras,
         'camera_timestamp_semantics': 'converted pose timestamps; the front camera pose equals the frame pose in the source, per-row exposure unknown',
         'lidar_return_semantics': 'first-return XYZ in frame ego; five scanners combined',
-    })
-    return world_from_ego
+    }
+    write_json(output / 'calibration.json', calibrated)
+    return world_from_ego, calibrated
 
 
 def moving_boxes(path):
@@ -154,14 +145,13 @@ def static_projection_check(frame_cloud, saved_projection, calibr):
     }
 
 
-def acquisition(source, poses, output):
+def acquisition(source, poses, calibrated, output):
     boxes = moving_boxes(source / 'track/track_info.txt')
     # This Street Gaussians conversion writes a pickled dictionary of per-frame arrays.
     # The CLI therefore expects the trusted local converted sequence, not arbitrary NPZ input.
     with np.load(source / 'pointcloud.npz', allow_pickle=True) as archive:
         frame_cloud = archive['pointcloud'].item()
-        calibration = json.loads((output / 'calibration.json').read_text())
-        reprojection = static_projection_check(frame_cloud, archive['camera_projection'].item(), calibration)
+        reprojection = static_projection_check(frame_cloud, archive['camera_projection'].item(), calibrated)
     building = []
     heldout = []
     heldout_frame = []
@@ -229,13 +219,9 @@ def contact_mesh(points, output):
     x, y, z, counts = contact_vertices(points)
     xx, yy = np.meshgrid(x, y, indexing='ij')
     vertices = np.stack((xx, yy, z), axis=-1).reshape(-1, 3).astype(np.float32)
-    index = np.arange(len(vertices), dtype=np.int32).reshape(z.shape)
-    valid_vertices = np.isfinite(z)
-    valid = valid_vertices[:-1, :-1] & valid_vertices[1:, :-1] & valid_vertices[:-1, 1:] & valid_vertices[1:, 1:]
-    i00 = index[:-1, :-1][valid]
-    i10 = index[1:, :-1][valid]
-    i01 = index[:-1, 1:][valid]
-    i11 = index[1:, 1:][valid]
+    index = sliding_window_view(np.arange(len(vertices), dtype=np.int32).reshape(z.shape), (2, 2))
+    valid = np.isfinite(vertices[index, 2]).all(axis=(-2, -1))
+    i00, i01, i10, i11 = index[valid].reshape(-1, 4).T
     triangles = np.concatenate((np.stack((i00, i10, i11), axis=1), np.stack((i00, i11, i01), axis=1)))
     # Remove unused and unsupported vertices from the physics mesh; keep support
     # information (including holes) in the separately versioned query grid.
@@ -363,9 +349,9 @@ def geometry_evidence(heldout, reference_frames, output, poses):
 def build(source, training, output):
     inputs = ['pointcloud.npz', 'timestamps.json', 'track/track_info.txt']
     checkpoint = training / 'trained_model/iteration_50000.pth'
-    poses = calibration(source, output)
+    poses, calibrated = calibration(source, output)
     print('Wrote calibrated cameras and vehicle track', flush=True)
-    fit, heldout, reference_frames, removed, reprojection = acquisition(source, poses, output)
+    fit, heldout, reference_frames, removed, reprojection = acquisition(source, poses, calibrated, output)
     contact = contact_mesh(fit, output)
     spawn, diagnostics = geometry_evidence(heldout, reference_frames, output, poses)
     print('Wrote fitted contact mesh', spawn, flush=True)
@@ -379,7 +365,7 @@ def build(source, training, output):
         'world_axes': ['initial ego heading', 'left', 'gravity up'],
         'source': {'dataset': 'Waymo Open Dataset Perception; Street Gaussians local converted training 002',
                    'source_id': '002', 'path': str(source),
-                   'inputs_sha256': {name: sha256(source / name) for name in inputs},
+                   'inputs_sha256': {name: file_sha256(source / name) for name in inputs},
                    'raw_dataset_segment_id': raw_id,
                    'segment_id_basis': 'Street Gaussians zero-based 002 conversion split; raw TFRecord unavailable',
                    'distribution': 'local prototype; follow upstream data terms'},
@@ -397,12 +383,12 @@ def build(source, training, output):
         'lidar': {'surface': 'visible_surface.npz', **lidar,
                   'unsupported_directions': 'surfel misses do not encode measured no-returns',
                   'scan_origin_beam_times_ring_intensity_miss_labels': None},
-        'rgb': {'checkpoint': str(checkpoint), 'checkpoint_sha256': sha256(checkpoint),
+        'rgb': {'checkpoint': str(checkpoint), 'checkpoint_sha256': file_sha256(checkpoint),
                 'source_camera_id': 0, 'trained_frames': [0, 198], 'independent_reference': False,
                 'validity': 'near capture trajectory only assessed by renderer diagnostics'},
         'spawn': spawn, 'source_returns_reference': 'same_drive_returns.npz',
         'evidence': diagnostics,
-        'derived_sha256': {name: sha256(output / name) for name in files},
+        'derived_sha256': {name: file_sha256(output / name) for name in files},
     }
     write_json(output / 'manifest.json', manifest)
     return files + ['manifest.json'], lidar['surfels']

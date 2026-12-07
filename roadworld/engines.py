@@ -1,5 +1,6 @@
 """Load one versioned road package into the native and observation adapters."""
 
+from contextlib import contextmanager
 from copy import copy
 from dataclasses import replace
 from hashlib import sha256
@@ -11,18 +12,11 @@ from threading import Lock
 import numpy as np
 
 from .runtime import EGO_HALF_EXTENTS, EGO_VEHICLE_ID, Engines, FRONT_HALF_EXTENTS, FRONT_VEHICLE_ID, NEUTRAL, Session
+from .scene import RoadSurface, file_sha256
 
 
 LOG = logging.getLogger(__name__)
 REFERENCE_CHASSIS_CLEARANCE_M = 0.59
-
-
-def _file_digest(path):
-    digest = sha256()
-    with path.open("rb") as data:
-        for block in iter(lambda: data.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _check_road_files(package, manifest):
@@ -38,7 +32,7 @@ def _check_road_files(package, manifest):
         path = (package / name).resolve()
         if not path.is_relative_to(package):
             raise ValueError(f"derived asset path is outside the road package: {name}")
-        actual[name] = _file_digest(path)
+        actual[name] = file_sha256(path)
         if actual[name] != digest:
             raise ValueError(f"derived asset SHA-256 mismatch: {name}")
     return actual
@@ -52,22 +46,13 @@ def _camera_calibration(manifest, package, config_file, width, body_offset_z):
         return custom, capture_time
     camera_id = manifest["rgb"]["source_camera_id"]
     camera = next(camera for camera in rig["cameras"] if camera["id"] == camera_id)
-    scale = width / camera["width"]
-    height = round(camera["height"] * scale)
-    intrinsics = np.asarray(camera["K"], dtype=float)
-    intrinsics[0, :] *= scale
-    intrinsics[1, :] *= height / camera["height"]
-    ego_from_camera = np.asarray(camera["ego_from_camera"], dtype=float)
-    ego_from_camera[2, 3] -= body_offset_z
-    return {
-        "K": intrinsics, "width": width, "height": height, "ego_from_camera": ego_from_camera,
-        "model_from_world": np.linalg.inv(rig["world_from_gaussian"]),
-    }, capture_time
+    from .camera import pinhole_calibration
+
+    return pinhole_calibration(rig, camera, width, body_offset_z=body_offset_z), capture_time
 
 
 def _prepare_physics(package, manifest):
     from .physics import PhysXVehicle
-    from .scene import RoadSurface
 
     with np.load(package / manifest["contact"]["mesh"], allow_pickle=False) as mesh:
         vertices, triangles = mesh["vertices"], mesh["triangles"]
@@ -100,15 +85,20 @@ def _prepare_physics(package, manifest):
     return physics_factory, height_at, spawn, front_spawn, yaw
 
 
-def _prepare_camera(package, manifest, checkpoint, config_file, width, body_offset_z):
+def _prepare_camera(package, manifest, checkpoint, config_file, width):
+    checkpoint = package / (checkpoint or manifest["rgb"]["checkpoint"])
+    if width < 96 or width > 1920:
+        raise ValueError("camera width must be in [96, 1920]")
+    spawn = manifest["spawn"]
+    body_offset_z = spawn["road_z_m"] + REFERENCE_CHASSIS_CLEARANCE_M - spawn["recorded_ego_origin_z_m"]
+
     from .camera import GaussianCamera
     from .composite import VehicleInstance, render_vehicles
 
     config, capture_time = _camera_calibration(manifest, package, config_file, width, body_offset_z)
-    digest = _file_digest(checkpoint)
+    digest = file_sha256(checkpoint)
     expected = manifest["rgb"]["checkpoint_sha256"]
-    declared = Path(manifest["rgb"]["checkpoint"])
-    declared = declared if declared.is_absolute() else package / declared
+    declared = package / manifest["rgb"]["checkpoint"]
     if checkpoint.resolve() == declared.resolve() and digest != expected:
         raise ValueError("road package checkpoint SHA-256 mismatch")
     camera = GaussianCamera(checkpoint, config)
@@ -160,6 +150,9 @@ def _prepare_camera(package, manifest, checkpoint, config_file, width, body_offs
 
 
 def _prepare_lidar(package, manifest, azimuth_steps):
+    if not 8 <= azimuth_steps <= 720:
+        raise ValueError("LiDAR azimuth steps must be in [8, 720]")
+
     from .composite import VehicleInstance, vehicle_triangles
     from .lidar import LidarActor, LidarConfig, LidarRenderer, VisibleGeometry
 
@@ -184,13 +177,22 @@ def _prepare_lidar(package, manifest, azimuth_steps):
     }
 
 
+@contextmanager
+def _initialization(part, status, errors):
+    try:
+        yield
+    except Exception as error:
+        LOG.exception("Initialization failed for %s", part)
+        status[part]["error"] = str(error)
+        errors.append(f"{part}: {error}")
+
+
 def open_engines(package, checkpoint, camera_config, camera_width, lidar_azimuth_steps):
     package = Path(package).resolve()
     status = {part: {"ready": False, "state": "unavailable"} for part in ("road", "physics", "camera", "lidar")}
     status.update(ready=False, error=None)
     errors = []
-    active = "road"
-    try:
+    with _initialization("road", status, errors):
         manifest_bytes = (package / "manifest.json").read_bytes()
         manifest = json.loads(manifest_bytes)
         if manifest["schema_version"] != 1:
@@ -201,45 +203,22 @@ def open_engines(package, checkpoint, camera_config, camera_width, lidar_azimuth
             "contact": manifest["contact"], "spawn": manifest["spawn"],
             "manifest_sha256": sha256(manifest_bytes).hexdigest(), "asset_sha256": verified,
         }
-        active = "physics"
+    if errors:
+        status["error"] = errors[0]
+        return None, status
+    with _initialization("physics", status, errors):
         physics = _prepare_physics(package, manifest)
         _, _, spawn, front_spawn, yaw = physics
         status["physics"] = {
             "ready": True, "backend": "PhysX 5 Vehicle2", "spawn": spawn,
             "front_vehicle": {"spawn": front_spawn, "half_extents": FRONT_HALF_EXTENTS, "initial_yaw_rad": yaw},
         }
-    except Exception as error:
-        LOG.exception("Initialization failed for %s", active)
-        status[active]["error"] = str(error)
-        errors.append(f"{active}: {error}")
-        if active == "road":
-            status["error"] = "; ".join(errors)
-            return None, status
-    active = "camera"
-    try:
-        checkpoint = Path(checkpoint or manifest["rgb"]["checkpoint"])
-        if not checkpoint.is_absolute():
-            checkpoint = package / checkpoint
-        if camera_width < 96 or camera_width > 1920:
-            raise ValueError("camera width must be in [96, 1920]")
-        spawn_info = manifest["spawn"]
-        body_offset_z = spawn_info["road_z_m"] + REFERENCE_CHASSIS_CLEARANCE_M - spawn_info["recorded_ego_origin_z_m"]
-        render_camera, capture_time, status[active] = _prepare_camera(
-            package, manifest, checkpoint, camera_config, camera_width, body_offset_z
+    with _initialization("camera", status, errors):
+        render_camera, capture_time, status["camera"] = _prepare_camera(
+            package, manifest, checkpoint, camera_config, camera_width
         )
-    except Exception as error:
-        LOG.exception("Initialization failed for %s", active)
-        status[active]["error"] = str(error)
-        errors.append(f"{active}: {error}")
-    active = "lidar"
-    try:
-        if not 8 <= lidar_azimuth_steps <= 720:
-            raise ValueError("LiDAR azimuth steps must be in [8, 720]")
-        render_lidar, status[active] = _prepare_lidar(package, manifest, lidar_azimuth_steps)
-    except Exception as error:
-        LOG.exception("Initialization failed for %s", active)
-        status[active]["error"] = str(error)
-        errors.append(f"{active}: {error}")
+    with _initialization("lidar", status, errors):
+        render_lidar, status["lidar"] = _prepare_lidar(package, manifest, lidar_azimuth_steps)
     if errors:
         status["error"] = "; ".join(errors)
         return None, status

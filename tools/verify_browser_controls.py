@@ -107,10 +107,8 @@ async def run_case(browser, origin, name):
 
         action = 'advance' if ack.drop else 'reset'
         await page.route(f'**{session_path}/{action}', ack.intercept)
-        if ack.drop:
-            await page.locator('[data-view="cockpit"]').click()
-        else:
-            await page.locator('[data-scenario="collision"]').click()
+        first_target = '[data-view="cockpit"]' if ack.drop else '[data-scenario="collision"]'
+        await page.locator(first_target).click()
         await asyncio.wait_for(ack.committed.wait(), 10)
         first = ack.calls[0]
         assert first['status'] == 200 and first['run_id']
@@ -157,12 +155,11 @@ async def run_case(browser, origin, name):
             result['capture_error'] = f'{type(error).__name__}: {error}'
         await page.close()
         if session_path:
-            response = await context.request.delete(origin + session_path, timeout=5000)
-            for _ in range(4):
-                if response.status != 409:
+            for attempt in range(5):
+                response = await context.request.delete(origin + session_path, timeout=5000)
+                if response.status != 409 or attempt == 4:
                     break
                 await asyncio.sleep(0.15)
-                response = await context.request.delete(origin + session_path, timeout=5000)
             result['cleanup_status'] = response.status
         await context.close()
     return result

@@ -1,21 +1,13 @@
 #!/usr/bin/env bash
 # Build the StreetCrafter inference environment. The service does not compile on first use.
 set -euo pipefail
-root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-prefix=${ROADWORLD_SC_ENV:-"$root/.deps/sc-env"}
+source "$(dirname -- "${BASH_SOURCE[0]}")/sc_runtime_env.sh"
 checkout=${ROADWORLD_SC_ROOT:-"$root/.deps/street_crafter"}
 sc_revision=8f365f6a53e49a7afc645fa4847a8aad59c5fc9c
 knn_revision=86710c2d4b46680c02301765dd79e465819c8f19
 dr_revision=253ac4fcea7de5f396371124af597e6cc957bfae
 conda_bin=${CONDA_EXE:-conda}
-export PYTHONNOUSERSITE=1
-cpu_list=${ROADWORLD_CPUSET:-}
-if [[ -z "$cpu_list" && -s "$root/.runtime/cpuset" ]]; then
-    read -r cpu_list < "$root/.runtime/cpuset"
-fi
-if [[ -n "$cpu_list" ]]; then
-    taskset -pc "$cpu_list" "$$" >/dev/null
-fi
+configure_sc_process
 
 if [[ -z ${ROADWORLD_SC_ROOT:-} && ! -d "$checkout" && -d "$root/../street_crafter/.git" ]]; then
     checkout="$root/../street_crafter"
@@ -29,26 +21,26 @@ if [[ "$(git -C "$checkout" rev-parse HEAD)" != "$sc_revision" ]]; then
     exit 1
 fi
 checkout=$(cd "$checkout" && pwd -P)
-if [[ ! -d "$prefix/conda-meta" ]]; then
-    "$conda_bin" env create --prefix "$prefix" --file "$root/environment.yml"
-elif ! "$prefix/bin/python" -c 'import sys,torch,gsplat; assert sys.version_info[:2] == (3,10) and torch.__version__.split("+")[0] == "2.4.0" and torch.version.cuda == "11.8" and gsplat.__version__.split("+")[0] == "1.4.0"' 2>/dev/null; then
-    "$conda_bin" env update --prefix "$prefix" --file "$root/environment.yml"
+if [[ ! -d "$sc_env/conda-meta" ]]; then
+    "$conda_bin" env create --prefix "$sc_env" --file "$root/environment.yml"
+elif ! "$sc_env/bin/python" -c 'import sys,torch,gsplat; assert sys.version_info[:2] == (3,10) and torch.__version__.split("+")[0] == "2.4.0" and torch.version.cuda == "11.8" and gsplat.__version__.split("+")[0] == "1.4.0"' 2>/dev/null; then
+    "$conda_bin" env update --prefix "$sc_env" --file "$root/environment.yml"
 fi
-prefix=$(cd "$prefix" && pwd -P)
-python_bin="$prefix/bin/python"
+sc_env=$(cd "$sc_env" && pwd -P)
+python_bin="$sc_env/bin/python"
 "$root/tools/install_sc_python.sh" "$python_bin"
 site=$("$python_bin" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
 printf '%s\n' "$checkout" > "$site/roadworld_streetcrafter.pth"
 
 # Rebuild extensions only when the inference wheels are missing or incompatible.
 if ! "$python_bin" -c 'import torch, nvdiffrast, nvdiffrast.torch; from simple_knn._C import distCUDA2; assert nvdiffrast.__version__ == "0.4.0"' 2>/dev/null; then
-    export CUDA_HOME="$prefix"
-    export PATH="$prefix/bin:$PATH"
+    export CUDA_HOME="$sc_env"
+    export PATH="$sc_env/bin:$PATH"
     export MAX_JOBS=${MAX_JOBS:-4}
     export TORCH_CUDA_ARCH_LIST=${TORCH_CUDA_ARCH_LIST:-$("$python_bin" -c 'import torch; print(".".join(map(str, torch.cuda.get_device_capability())))')}
-    if [[ ! -x "$prefix/bin/nvcc" || ! -f "$prefix/include/cusolverDn.h" ]]; then
+    if [[ ! -x "$sc_env/bin/nvcc" || ! -f "$sc_env/include/cusolverDn.h" ]]; then
         cuda_repo=https://conda.anaconda.org/nvidia/label/cuda-11.8.0/linux-64
-        "$conda_bin" install --yes --no-deps --prefix "$prefix" \
+        "$conda_bin" install --yes --no-deps --prefix "$sc_env" \
             "$cuda_repo/cuda-nvcc-11.8.89-0.tar.bz2" "$cuda_repo/cuda-cudart-dev-11.8.89-0.tar.bz2" \
             "$cuda_repo/cuda-cccl-11.8.89-0.tar.bz2" "$cuda_repo/cuda-driver-dev-11.8.89-0.tar.bz2" \
             "$cuda_repo/libcusparse-dev-11.7.5.86-0.tar.bz2" "$cuda_repo/libcusolver-dev-11.4.1.48-0.tar.bz2" \

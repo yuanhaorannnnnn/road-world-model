@@ -71,18 +71,21 @@ class Drive:
         assert self.state["tick"] == tick + steps, self.state["tick"]
         return self.state
 
+    def observation(self, device, duration, delay):
+        stamp = self.state["observations"][device]
+        assert math.isclose(stamp["sample_end_s"] - stamp["sample_start_s"], duration)
+        assert math.isclose(stamp["delivery_time_s"] - stamp["sample_end_s"], delay)
+        assert stamp["delivery_time_s"] <= self.state["time_s"]
+        return stamp, self.service.request(stamp["url"])
+
     def trace(self, run_id=None):
         suffix = "?run_id=" + run_id if run_id is not None else ""
         return self.service.request(self.path + "/trace" + suffix)
 
 
 def camera(drive, directory, name):
-    stamp = drive.state["observations"]["camera"]
+    stamp, data = drive.observation("camera", duration=0.02, delay=0.02)
     assert stamp["sample_start_s"] <= stamp["pose_time_s"] <= stamp["sample_end_s"]
-    assert math.isclose(stamp["sample_end_s"] - stamp["sample_start_s"], 0.02)
-    assert math.isclose(stamp["delivery_time_s"] - stamp["sample_end_s"], 0.02)
-    assert stamp["delivery_time_s"] <= drive.state["time_s"]
-    data = drive.service.request(stamp["url"])
     with Image.open(BytesIO(data)) as image:
         assert image.format == "JPEG" and image.size == (stamp["width"], stamp["height"])
         pixels = np.asarray(image.convert("RGB"), dtype=np.int16)
@@ -103,11 +106,7 @@ def camera(drive, directory, name):
 
 
 def lidar(drive):
-    stamp = drive.state["observations"]["lidar"]
-    assert math.isclose(stamp["sample_end_s"] - stamp["sample_start_s"], 0.10)
-    assert math.isclose(stamp["delivery_time_s"] - stamp["sample_end_s"], 0.03)
-    assert stamp["delivery_time_s"] <= drive.state["time_s"]
-    scan = drive.service.request(stamp["url"])
+    stamp, scan = drive.observation("lidar", duration=0.10, delay=0.03)
     times = np.asarray(scan["beam_times_s"])
     assert scan["sequence"] == stamp["sequence"]
     assert stamp["sample_start_s"] <= times.min() < times.max() <= stamp["sample_end_s"]

@@ -1,8 +1,17 @@
 """Read the recorded road package without generating geometry outside its support."""
 
+from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
+
+
+def file_sha256(path: Path) -> str:
+    digest = sha256()
+    with path.open("rb") as data:
+        for block in iter(lambda: data.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 class RoadSurface:
@@ -18,19 +27,16 @@ class RoadSurface:
     def heights(self, xy: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Return surface height and upward normal. Missing geometry is NaN."""
         points = np.asarray(xy, dtype=float)
-        ix = np.searchsorted(self.x, points[..., 0], side='right') - 1
-        iy = np.searchsorted(self.y, points[..., 1], side='right') - 1
-        # Include the boundary where a point lands exactly on the last row.
-        ix = np.where(points[..., 0] == self.x[-1], len(self.x) - 2, ix)
-        iy = np.where(points[..., 1] == self.y[-1], len(self.y) - 2, iy)
-        in_bounds = (ix >= 0) & (iy >= 0) & (ix < len(self.x) - 1) & (iy < len(self.y) - 1)
-        ix = np.clip(ix, 0, len(self.x) - 2)
-        iy = np.clip(iy, 0, len(self.y) - 2)
+        px, py = points[..., 0], points[..., 1]
+        in_bounds = (self.x[0] <= px) & (px <= self.x[-1]) & (self.y[0] <= py) & (py <= self.y[-1])
+        # Clipping keeps exact top/right edges in the final cell.
+        ix = np.clip(np.searchsorted(self.x, px, side='right') - 1, 0, len(self.x) - 2)
+        iy = np.clip(np.searchsorted(self.y, py, side='right') - 1, 0, len(self.y) - 2)
         inside = in_bounds & self.valid[ix, iy]
         # A boundary shared by a missing cell and a real triangle still belongs
         # to the contact mesh. Check incident cells only on exact grid lines.
-        left = (ix > 0) & (points[..., 0] == self.x[ix])
-        below = (iy > 0) & (points[..., 1] == self.y[iy])
+        left = (ix > 0) & (px == self.x[ix])
+        below = (iy > 0) & (py == self.y[iy])
         for on_boundary, x_step, y_step in ((left, 1, 0), (below, 0, 1), (left & below, 1, 1)):
             x_candidate = np.maximum(0, ix - x_step)
             y_candidate = np.maximum(0, iy - y_step)
@@ -40,8 +46,8 @@ class RoadSurface:
             inside |= use
         dx = self.x[ix + 1] - self.x[ix]
         dy = self.y[iy + 1] - self.y[iy]
-        u = (points[..., 0] - self.x[ix]) / dx
-        v = (points[..., 1] - self.y[iy]) / dy
+        u = (px - self.x[ix]) / dx
+        v = (py - self.y[iy]) / dy
         z00 = self.z[ix, iy]
         z10 = self.z[ix + 1, iy]
         z01 = self.z[ix, iy + 1]

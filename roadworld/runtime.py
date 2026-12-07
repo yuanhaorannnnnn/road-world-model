@@ -1,6 +1,5 @@
 """Fixed-step ownership of a road simulation, vehicle and delivered observations."""
 
-from bisect import bisect_right
 from collections import deque
 from dataclasses import dataclass
 import json
@@ -22,6 +21,11 @@ CAMERA_EXPOSURE_MS = 20
 CAMERA_DELAY_MS = 20
 LIDAR_PERIOD_MS = 100
 LIDAR_DELAY_MS = 30
+SENSOR_TIMING_MS = {
+    # period, acquisition duration, delivery delay
+    "camera": (CAMERA_PERIOD_MS, CAMERA_EXPOSURE_MS, CAMERA_DELAY_MS),
+    "lidar": (LIDAR_PERIOD_MS, LIDAR_PERIOD_MS, LIDAR_DELAY_MS),
+}
 STEERING_LIMIT_RAD = math.radians(30)
 FRONT_VEHICLE_ID = 1
 EGO_VEHICLE_ID = 2
@@ -30,6 +34,7 @@ EGO_HALF_EXTENTS = (2.25, 0.86, 0.46)
 BRANCH_TICK = 40
 ARCHIVED_TRACES = 8
 TRACE_WINDOW_S = 60
+POSE_WINDOW_STEPS = 64
 SCENARIOS = ("straight", "branch", "collision")
 VIEWS = ("chase", "cockpit")
 LOG = logging.getLogger(__name__)
@@ -175,7 +180,6 @@ class Session:
         self.scenario = scenario
         self.initial_view = self.view = view
         self.tick = self.elapsed_ms = 0
-        self.camera_sequence = self.lidar_sequence = 0
         self.error = self.terminal = None
         self.requested = self.applied = NEUTRAL
         self.actor_speed_mps = 0.0 if scenario == "collision" else 2.0
@@ -187,18 +191,17 @@ class Session:
         self.requested_key = (-1.0, 0)
         self.applied_key = (-1.0, 0)
         self.pending_observations = deque()
-        self.delivered = {"camera": deque(maxlen=8), "lidar": deque(maxlen=8)}
+        self.sequence = dict.fromkeys(SENSOR_TIMING_MS, 0)
+        self.delivered = {kind: deque(maxlen=8) for kind in SENSOR_TIMING_MS}
         frame_limit = 1000 * TRACE_WINDOW_S // CONTROL_MS
         sample_limit = 1000 * TRACE_WINDOW_S // PHYSICS_MS + 1
-        self.events = Retained(256)
         self.active_contacts = set()
-        self.commands = Retained(frame_limit)
-        self.actuation_log = Retained(frame_limit + 3)
-        self.observation_log = Retained(frame_limit + 2)
-        self.skipped_observations = Retained(frame_limit)
-        self.history = Retained(frame_limit)
-        self.physics_samples = Retained(sample_limit)
-        self.pose_stamps = deque(maxlen=64)
+        self.journal = {key: Retained(limit) for key, limit in (
+            ("commands", frame_limit), ("actuation", frame_limit + 3), ("frames", frame_limit),
+            ("observations", frame_limit + 2), ("physics_samples", sample_limit),
+            ("skipped_observations", frame_limit), ("events", 256),
+        )}
+        self.wheel_stamps = deque(maxlen=POSE_WINDOW_STEPS)
         self.initial_snapshot = self._read_physics(state)
 
     def _require_run(self, run_id):
@@ -233,10 +236,10 @@ class Session:
     def _read_physics(self, vehicle=None):
         vehicle = self.physics.state() if vehicle is None else vehicle
         obstacles = vehicle.pop("obstacles")
-        old_actor = self.pose_stamps[-1][2] if self.pose_stamps else None
+        samples = self.journal["physics_samples"]
         speed = 0.0
-        if old_actor is not None:
-            previous = old_actor["position"]
+        if samples:
+            previous = samples[-1]["actor"]["position"]
             current = obstacles[0]["position"]
             speed = math.hypot(current[0] - previous[0], current[1] - previous[1]) * 1000 / PHYSICS_MS
         self.vehicle = vehicle
@@ -246,8 +249,8 @@ class Session:
             "speed_mps": speed,
             "target_speed_mps": self.actor_speed_mps,
         }
-        self.pose_stamps.append((self.elapsed_ms, self.vehicle, self.actor))
-        self.physics_samples.append({
+        self.wheel_stamps.append((self.elapsed_ms, vehicle))
+        samples.append({
             "time_s": self.elapsed_ms / 1000, "vehicle": {key: vehicle[key] for key in ("position", "orientation")},
             "actor": {key: self.actor[key] for key in ("position", "orientation")},
         })
@@ -255,23 +258,20 @@ class Session:
 
     def _pose_at(self, time_s, actor=False):
         milliseconds = time_s * 1000
-        stamps = tuple(self.pose_stamps)
-        index = bisect_right(stamps, milliseconds + 1e-6, key=lambda stamp: stamp[0])
-        if index == 0 or milliseconds > stamps[-1][0] + 1e-6:
+        sample_ms = math.floor((milliseconds + 1e-6) / PHYSICS_MS) * PHYSICS_MS
+        stamps = self.journal["physics_samples"]
+        index = (sample_ms - self.elapsed_ms) // PHYSICS_MS - 1
+        if index < -min(POSE_WINDOW_STEPS, len(stamps)) or milliseconds > self.elapsed_ms + 1e-6:
             raise RuntimeError(f"missing pose for sample timestamp {time_s:.6f}s")
-        previous = stamps[index - 1]
-        pose_index = 2 if actor else 1
-        if index == len(stamps) or abs(previous[0] - milliseconds) <= 1e-6:
-            pose = previous[pose_index]
+        entity = "actor" if actor else "vehicle"
+        pose = stamps[index][entity]
+        if index == -1 or abs(sample_ms - milliseconds) <= 1e-6:
             return pose_matrix(pose["position"], pose["orientation"])
-        following = stamps[index]
-        return interpolate_pose(
-            previous[pose_index], following[pose_index], (milliseconds - previous[0]) / (following[0] - previous[0])
-        )
+        return interpolate_pose(pose, stamps[index + 1][entity], (milliseconds - sample_ms) / PHYSICS_MS)
 
     def _wheels_at_camera_midpoint(self, midpoint_ms):
         # Exposure settings put the current midpoint on the native integration grid.
-        for stamp_ms, vehicle, _ in reversed(self.pose_stamps):
+        for stamp_ms, vehicle in reversed(self.wheel_stamps):
             if stamp_ms == midpoint_ms:
                 return np.stack([pose_matrix(wheel["position"], wheel["orientation"]) for wheel in vehicle["wheels"]])
         raise RuntimeError(f"missing wheel poses at camera midpoint {midpoint_ms}ms")
@@ -289,7 +289,7 @@ class Session:
             "result": "queued",
             "value": control.as_dict(),
         }
-        self.actuation_log.append(request)
+        self.journal["actuation"].append(request)
         self.actuation_queue.append((due_ms, self.actuation_order, control, request))
         self.actuation_queue.sort(key=lambda item: (item[0], item[1]))
         key = self._request_key(request)
@@ -334,7 +334,7 @@ class Session:
         if height is None:
             self.actor_speed_mps = 0.0
             self.actor_goal_y = current_lateral
-            self.events.append({"type": "actor_outside_contact_domain", "time_s": self.elapsed_ms / 1000})
+            self.journal["events"].append({"type": "actor_outside_contact_domain", "time_s": self.elapsed_ms / 1000})
             return
         self.physics.set_obstacle_target(0, (x, y, height + FRONT_HALF_EXTENTS[2]), self.engines.yaw)
 
@@ -356,13 +356,12 @@ class Session:
                     "contact": contact,
                     "contacts": contacts,
                 }
-                self.events.append(event)
+                self.journal["events"].append(event)
         self.active_contacts = active
 
     def _observe(self, kind, start_ms, end_ms, delay_ms, data, **metadata):
-        counter = f"{kind}_sequence"
-        sequence = getattr(self, counter) + 1
-        setattr(self, counter, sequence)
+        self.sequence[kind] += 1
+        sequence = self.sequence[kind]
         delivery_ms = end_ms + delay_ms
         stamp = {
             "sequence": sequence,
@@ -374,12 +373,11 @@ class Session:
         }
         if kind == "lidar":
             stamp["preview_url"] = stamp["url"] + "&format=png"
-        self.pending_observations.append((delivery_ms, kind, stamp, data))
-        self.observation_log.append({"device": kind, "delivered": False, **stamp})
+        entry = {"device": kind, "delivered": False, **stamp}
+        self.pending_observations.append((delivery_ms, kind, stamp, data, entry))
+        self.journal["observations"].append(entry)
 
-    def _run_camera(self):
-        end = self.elapsed_ms
-        start = end - CAMERA_EXPOSURE_MS
+    def _run_camera(self, start, end):
         midpoint_ms = (start + end) // 2
         midpoint_s = midpoint_ms / 1000
         ego_pose = self._pose_at(midpoint_s)
@@ -389,33 +387,25 @@ class Session:
         picture, metadata = self.engines.render_camera(
             self.engines.recorded_time_origin_s + midpoint_s, ego_pose, actor_pose, camera_override, wheel_poses
         )
-        self._observe(
-            "camera", start, end, CAMERA_DELAY_MS, picture,
-            view=self.view, pose_time_s=midpoint_s, exposure_model="midpoint_global", **metadata,
-        )
+        return picture, dict(view=self.view, pose_time_s=midpoint_s, exposure_model="midpoint_global", **metadata)
 
-    def _run_lidar(self):
-        end = self.elapsed_ms
-        start = end - LIDAR_PERIOD_MS
+    def _run_lidar(self, start, end):
         scan = self.engines.render_lidar(
             start / 1000, end / 1000, self._pose_at, lambda time_s: self._pose_at(time_s, actor=True)
         )
-        self._observe(
-            "lidar", start, end, LIDAR_DELAY_MS, scan, device_id=scan.get("device_id"),
-            world_from_ego_at_start=self._pose_at(start / 1000).tolist(),
-        )
+        return scan, {
+            "device_id": scan.get("device_id"), "world_from_ego_at_start": self._pose_at(start / 1000).tolist(),
+        }
 
     def _deliver_ready(self):
         pending = deque()
-        for delivery_ms, kind, stamp, data in self.pending_observations:
+        for observation in self.pending_observations:
+            delivery_ms, kind, stamp, data, entry = observation
             if delivery_ms <= self.elapsed_ms:
                 self.delivered[kind].append((stamp, data))
-                for entry in reversed(self.observation_log):
-                    if entry["device"] == kind and entry["sequence"] == stamp["sequence"]:
-                        entry["delivered"] = True
-                        break
+                entry["delivered"] = True
             else:
-                pending.append((delivery_ms, kind, stamp, data))
+                pending.append(observation)
         self.pending_observations = pending
 
     def _substep(self, batch_horizon_ms):
@@ -431,25 +421,27 @@ class Session:
         self._read_physics(state)
         self._record_contacts()
         self._deliver_ready()
-        if self.elapsed_ms % CAMERA_PERIOD_MS == CAMERA_EXPOSURE_MS:
-            self._call_sensor("camera", self._run_camera, CAMERA_EXPOSURE_MS, CAMERA_PERIOD_MS, CAMERA_DELAY_MS, batch_horizon_ms)
-        if self.terminal is None and self.elapsed_ms % LIDAR_PERIOD_MS == 0:
-            self._call_sensor("lidar", self._run_lidar, LIDAR_PERIOD_MS, LIDAR_PERIOD_MS, LIDAR_DELAY_MS, batch_horizon_ms)
+        for kind, render in (("camera", self._run_camera), ("lidar", self._run_lidar)):
+            period, exposure, delay = SENSOR_TIMING_MS[kind]
+            if not self.terminal and (self.elapsed_ms - exposure) % period == 0:
+                self._sample(kind, render, self.elapsed_ms - exposure, period, delay, batch_horizon_ms)
 
-    def _call_sensor(self, name, render, exposure, period, delay, batch_horizon_ms):
-        if batch_horizon_ms is not None and self.elapsed_ms + period + delay <= batch_horizon_ms:
-            self.skipped_observations.append({
-                "device": name, "sample_start_s": (self.elapsed_ms - exposure) / 1000,
-                "sample_end_s": self.elapsed_ms / 1000, "reason": "intermediate_bulk_observation",
+    def _sample(self, kind, render, start, period, delay, batch_horizon_ms):
+        end = self.elapsed_ms
+        if batch_horizon_ms is not None and end + period + delay <= batch_horizon_ms:
+            self.journal["skipped_observations"].append({
+                "device": kind, "sample_start_s": start / 1000,
+                "sample_end_s": end / 1000, "reason": "intermediate_bulk_observation",
             })
             return
         try:
-            render()
+            data, metadata = render(start, end)
+            self._observe(kind, start, end, delay, data, **metadata)
         except Exception as error:
-            LOG.exception("Sensor %s failed in session %s at %.3fs", name, self.session_id, self.elapsed_ms / 1000)
-            self.error = f"{name}: {error}"
+            LOG.exception("Sensor %s failed in session %s at %.3fs", kind, self.session_id, end / 1000)
+            self.error = f"{kind}: {error}"
             self.terminal = "sensor_failure"
-            self.events.append({"type": self.terminal, "device": name, "time_s": self.elapsed_ms / 1000, "error": str(error)})
+            self.journal["events"].append({"type": self.terminal, "device": kind, "time_s": end / 1000, "error": str(error)})
 
     def advance(self, payload):
         fields(payload, ("steps", "control", "actor", "view", "expected_tick", "run_id", "generated_time_s",
@@ -479,7 +471,7 @@ class Session:
             lateral = number(
                 actor_payload.get("lateral_offset_m", self.actor_lateral_offset_m), "lateral_offset_m", -3.5, 3.5
             )
-            self.commands.append(
+            self.journal["commands"].append(
                 {"tick": self.tick, "time_s": now, "input": {k: v for k, v in payload.items() if k != "run_id"}}
             )
             self.view = view
@@ -503,17 +495,14 @@ class Session:
                             break
                     if self.terminal is None and self.engines.height_at(*self.vehicle["position"][:2]) is None:
                         self.terminal = "outside_contact_domain"
-                        self.events.append({"type": self.terminal, "time_s": self.elapsed_ms / 1000})
+                        self.journal["events"].append({"type": self.terminal, "time_s": self.elapsed_ms / 1000})
                 except Exception as error:
                     LOG.exception("Physics failed in session %s at %.3fs", self.session_id, self.elapsed_ms / 1000)
                     self.error = str(error)
                     self.terminal = "physics_failure"
-                    self.events.append({"type": self.terminal, "time_s": self.elapsed_ms / 1000, "error": self.error})
+                    self.journal["events"].append({"type": self.terminal, "time_s": self.elapsed_ms / 1000, "error": self.error})
                 self.tick += 1
-                self.history.append(
-                    {"tick": self.tick, "time_s": self.elapsed_ms / 1000, "vehicle": self.vehicle,
-                     "actor": self.actor, "control": self._control_snapshot()}
-                )
+                self.journal["frames"].append(self._frame())
                 if self.terminal:
                     break
             return self.snapshot()
@@ -521,18 +510,24 @@ class Session:
     def _control_snapshot(self):
         return {"requested": self.requested.as_dict(), "applied": self.applied.as_dict(), "feedback": self.vehicle["bus"]}
 
+    def _frame(self):
+        return {"tick": self.tick, "time_s": self.elapsed_ms / 1000, "vehicle": self.vehicle,
+                "actor": self.actor, "control": self._control_snapshot()}
+
+    def _status(self):
+        return {
+            "ready": self.terminal is None, "terminal": self.terminal, "error": self.error,
+            "contact_domain": "outside_valid_domain" if self.terminal == "outside_contact_domain" else "available",
+        }
+
     def snapshot(self):
         with self.lock:
             self._require_run(None)
             return {
                 "session_id": self.session_id, "run_id": self.run_id, "scenario": self.scenario,
-                "view": self.view, "tick": self.tick, "time_s": self.elapsed_ms / 1000,
-                "vehicle": self.vehicle, "actor": self.actor, "control": self._control_snapshot(),
+                "view": self.view, **self._frame(),
                 "observations": {kind: queue[-1][0] if queue else None for kind, queue in self.delivered.items()},
-                "events": list(self.events), "trace_retention": self._trace_retention(), "status": {
-                    "ready": self.terminal is None, "terminal": self.terminal, "error": self.error,
-                    "contact_domain": "outside_valid_domain" if self.terminal == "outside_contact_domain" else "available",
-                },
+                "events": list(self.journal["events"]), "trace_retention": self._trace_retention(), "status": self._status(),
             }
 
     def observation(self, kind, sequence=None, run_id=None):
@@ -552,30 +547,27 @@ class Session:
                 if run_id not in self.previous_traces:
                     raise RequestError("unknown run_id", 404)
                 return json.loads(zlib.decompress(self.previous_traces[run_id]))
+            history = {key: list(entries) for key, entries in self.journal.items()}
+            # Pending delivery and actuation can update these entries after the read lock is released.
+            for key in ("actuation", "observations"):
+                history[key] = [entry.copy() for entry in history[key]]
             return {
                 "schema": "roadworld.trace.v1", "session_id": self.session_id, "run_id": self.run_id,
                 "engines": self.engines.status, "world_frame": "+X forward, +Y left, +Z up",
                 "physics_step_s": PHYSICS_MS / 1000, "control_step_s": CONTROL_MS / 1000,
                 "actuator_delay_s": ACTUATOR_DELAY_MS / 1000,
                 "create": {"scenario": self.scenario, "view": self.initial_view}, "initial": self.initial_snapshot,
-                "commands": list(self.commands), "actuation": [item.copy() for item in self.actuation_log],
-                "frames": list(self.history), "observations": [item.copy() for item in self.observation_log],
-                "physics_samples": list(self.physics_samples), "skipped_observations": list(self.skipped_observations),
-                "events": list(self.events), "status": self.snapshot()["status"], "retention": self._trace_retention(),
+                **history, "status": self._status(), "retention": self._trace_retention(),
             }
 
     def _trace_retention(self):
-        dropped = {
-            "commands": self.commands.dropped, "actuation": self.actuation_log.dropped,
-            "frames": self.history.dropped, "physics_samples": self.physics_samples.dropped,
-            "observations": self.observation_log.dropped, "skipped_observations": self.skipped_observations.dropped,
-            "events": self.events.dropped,
-        }
+        dropped = {key: entries.dropped for key, entries in self.journal.items()}
+        commands = self.journal["commands"]
         return {
             "window_s": TRACE_WINDOW_S,
-            "complete": not any(dropped.values()), "replay_complete": not self.commands.dropped,
-            "earliest_retained_tick": self.history[0]["tick"] if self.history.dropped else 0,
-            "earliest_command_tick": self.commands[0]["tick"] if self.commands else 0,
-            "earliest_physics_time_s": self.physics_samples[0]["time_s"],
+            "complete": not any(dropped.values()), "replay_complete": not dropped["commands"],
+            "earliest_retained_tick": self.journal["frames"][0]["tick"] if dropped["frames"] else 0,
+            "earliest_command_tick": commands[0]["tick"] if commands else 0,
+            "earliest_physics_time_s": self.journal["physics_samples"][0]["time_s"],
             "dropped": dropped,
         }

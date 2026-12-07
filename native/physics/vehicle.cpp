@@ -49,6 +49,10 @@ struct Contact {
 struct Box {
     float p[3], half[3];
 };
+struct Obstacle {
+    PxRigidDynamic* actor;
+    PxTransform initialPose;
+};
 
 void store(float (&target)[3], const PxVec3& v) {
     target[0] = v.x;
@@ -121,9 +125,7 @@ PxFilterFlags filter(PxFilterObjectAttributes, PxFilterData,
 
 class Simulation final : public PxSimulationEventCallback {
 public:
-    std::vector<Box> boxes;
-    std::vector<float> boxYaw;
-    std::vector<PxRigidDynamic*> obstacles;
+    std::vector<Obstacle> obstacles;
     std::vector<Contact> contacts;
     std::unique_ptr<Drive> vehicle;
     PxVehiclePhysXSimulationContext context;
@@ -137,7 +139,7 @@ public:
 
     ~Simulation() {
         destroyVehicle();
-        for (auto* actor : obstacles) actor->release();
+        for (const auto& obstacle : obstacles) obstacle.actor->release();
         PX_RELEASE(road);
         if (wheelCylinder) PxVehicleUnitCylinderSweepMeshDestroy(wheelCylinder);
         PX_RELEASE(scene);
@@ -150,9 +152,6 @@ public:
                     const Box* specs, PxU32 boxCount, bool useSweep, const float* initialYaw) {
         auto& physics = *sdk().physics;
         sweep = useSweep;
-        if (boxCount) boxes.assign(specs, specs + boxCount);
-        boxYaw.resize(boxCount, 0.0f);
-        if (initialYaw && boxCount) std::copy_n(initialYaw, boxCount, boxYaw.begin());
         obstacles.reserve(boxCount);
         material = physics.createMaterial(0.70f, 0.65f, 0.05f);
         dispatcher = PxDefaultCpuDispatcherCreate(0);
@@ -194,22 +193,22 @@ public:
             if (!wheelCylinder) throw std::runtime_error("Unable to cook the Vehicle2 wheel sweep cylinder");
             context.physxUnitCylinderSweepMesh = wheelCylinder;
         }
-        for (size_t i = 0; i < boxes.size(); ++i) {
-            const Box& box = boxes[i];
+        for (PxU32 i = 0; i < boxCount; ++i) {
+            const Box& box = specs[i];
             const PxBoxGeometry geometry(box.half[0], box.half[1], box.half[2]);
-            auto* actor = PxCreateKinematic(physics, pose(box.p, boxYaw[i]), geometry, *material, 1.0f);
+            const auto initialPose = pose(box.p, initialYaw ? initialYaw[i] : 0.0f);
+            auto* actor = PxCreateKinematic(physics, initialPose, geometry, *material, 1.0f);
             if (!actor) throw std::runtime_error("Unable to create kinematic obstacle");
-            obstacles.push_back(actor);
+            obstacles.push_back({actor, initialPose});
             scene->addActor(*actor);
         }
     }
 
     void reset(const float* spawn, float yaw) {
         destroyVehicle();
-        for (size_t i = 0; i < boxes.size(); ++i) {
-            const auto initial = pose(boxes[i].p, boxYaw[i]);
-            obstacles[i]->setGlobalPose(initial);
-            obstacles[i]->setKinematicTarget(initial);
+        for (const auto& obstacle : obstacles) {
+            obstacle.actor->setGlobalPose(obstacle.initialPose);
+            obstacle.actor->setKinematicTarget(obstacle.initialPose);
         }
         contacts.clear();
         tick = 0;
@@ -344,7 +343,8 @@ private:
         if (header.actors[0] != ego && header.actors[1] != ego) return;
         const bool egoFirst = header.actors[0] == ego;
         const auto* other = header.actors[egoFirst ? 1 : 0];
-        const auto obstacle = std::find(obstacles.begin(), obstacles.end(), other);
+        const auto obstacle = std::find_if(obstacles.begin(), obstacles.end(),
+            [other](const Obstacle& candidate) { return candidate.actor == other; });
         const int32_t obstacleIndex = obstacle == obstacles.end() ? -1 : int32_t(obstacle - obstacles.begin());
         const float sign = egoFirst ? 1.0f : -1.0f;
         for (PxU32 i = 0; i < count; ++i) {
@@ -370,6 +370,16 @@ private:
     void onAdvance(const PxRigidBody* const*, const PxTransform*, PxU32) override {}
 };
 
+template<class Action, class Result>
+Result reportError(Action action, Result failure) {
+    try {
+        return action();
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return failure;
+    }
+}
+
 }  // namespace
 
 #define RW_API extern "C" __attribute__((visibility("default")))
@@ -379,15 +389,12 @@ RW_API const char* rw_error() { return error.c_str(); }
 RW_API Simulation* rw_create_oriented(const float* v, uint32_t nv, const uint32_t* t, uint32_t nt,
                                       const float* spawn, float yaw, const Box* boxes, uint32_t nb,
                                       int sweep, const float* obstacleYaw) {
-    try {
+    return reportError([&] {
         auto world = std::make_unique<Simulation>();
         world->initialize(v, nv, t, nt, boxes, nb, sweep != 0, obstacleYaw);
         world->reset(spawn, yaw);
         return world.release();
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return nullptr;
-    }
+    }, static_cast<Simulation*>(nullptr));
 }
 RW_API Simulation* rw_create(const float* v, uint32_t nv, const uint32_t* t, uint32_t nt,
                              const float* spawn, float yaw, const Box* boxes, uint32_t nb, int sweep) {
@@ -395,29 +402,23 @@ RW_API Simulation* rw_create(const float* v, uint32_t nv, const uint32_t* t, uin
 }
 RW_API void rw_destroy(Simulation* world) { delete world; }
 RW_API int rw_reset(Simulation* world, const float* spawn, float yaw) {
-    try {
+    return reportError([&] {
         world->reset(spawn, yaw);
         return 1;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return 0;
-    }
+    }, 0);
 }
 RW_API int rw_step(Simulation* world, float throttle, float brake, float steer) {
-    try {
+    return reportError([&] {
         world->step(throttle, brake, steer);
         return 1;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return 0;
-    }
+    }, 0);
 }
 RW_API void rw_read(const Simulation* world, Snapshot* result) { world->read(*result); }
 RW_API uint32_t rw_contact_count(const Simulation* world) { return static_cast<uint32_t>(world->contacts.size()); }
 RW_API void rw_contact(const Simulation* world, uint32_t index, Contact* result) { *result = world->contacts[index]; }
 RW_API void rw_obstacle_pose(const Simulation* world, uint32_t index, Pose* result) {
-    store(*result, world->obstacles[index]->getGlobalPose());
+    store(*result, world->obstacles[index].actor->getGlobalPose());
 }
 RW_API void rw_obstacle_target(Simulation* world, uint32_t index, const float* p, float yaw) {
-    world->obstacles[index]->setKinematicTarget(pose(p, yaw));
+    world->obstacles[index].actor->setKinematicTarget(pose(p, yaw));
 }

@@ -37,14 +37,15 @@ class _Mesh:
         )
 
 
-def _shell(mesh, sections, lower_body, part):
-    # Points go clockwise around the section when viewed from +X.
+def _join_sections(mesh, sections, material, *, caps=None):
+    # Each authored ring already has its outward winding.
     for index, (a, b) in enumerate(zip(sections, sections[1:])):
         for j in range(len(a)):
             k = (j + 1) % len(a)
-            mesh.polygon((a[j], b[j], b[k], a[k]), part(index, j))
-    mesh.polygon(sections[0], lower_body)
-    mesh.polygon(sections[-1][::-1], lower_body)
+            mesh.polygon((a[j], b[j], b[k], a[k]), material(index, j))
+    if caps is not None:
+        mesh.polygon(sections[0], caps)
+        mesh.polygon(sections[-1][::-1], caps)
 
 
 @lru_cache(maxsize=32)
@@ -80,7 +81,7 @@ def body_geometry(half_extents, axle_locations, wheel_radius, wheel_center_z):
             point(x, w * .79, upper), point(x, w, upper - .085),
             point(x, w * .98, lower), point(x, w * .77, skirt),
         ])
-    _shell(mesh, sections, PAINT, lambda _index, edge: TRIM if edge in (0, 6, 7) else PAINT)
+    _join_sections(mesh, sections, lambda _, edge: TRIM if edge in (0, 6, 7) else PAINT, caps=PAINT)
 
     def door_points(side, x0, x1, z0, z1):
         panel = []
@@ -124,7 +125,7 @@ def body_geometry(half_extents, axle_locations, wheel_radius, wheel_center_z):
             return GLASS if segment in (0, 1, 6) else PAINT
         return PAINT if segment in (0, 6) else GLASS
 
-    _shell(mesh, sections, PAINT, cabin_color)
+    _join_sections(mesh, sections, cabin_color, caps=PAINT)
 
     # A raised fin and two mounting surfaces are actual roof geometry.
     fin = [
@@ -154,27 +155,27 @@ def body_geometry(half_extents, axle_locations, wheel_radius, wheel_center_z):
             point(.49, side * .97, .746), point(.32, side * .78, .735),
         ), PAINT, reverse=side == 1)
 
-    def rear_panel(x, corners, color):
-        mesh.polygon([point(x, y, z) for y, z in corners], color, reverse=True)
+    def rear_panel(x, corners, color, side=1):
+        mesh.polygon([point(x, side * y, z) for y, z in corners][::side], color, reverse=True)
 
     rear_panel(-1.003, [(-.785, .473), (.785, .473), (.805, .513), (-.805, .513)], (55, 33, 36))
     rear_panel(-1.005, [(-.62, .493), (.62, .493), (.62, .506), (-.62, .506)], (181, 39, 45))
     for side in (-1, 1):
-        rear_panel(-1.006, [(side * y, z) for y, z in (
+        rear_panel(-1.006, (
             (.51, .481), (.773, .483), (.788, .512), (.51, .511),
-        )][::side], TAIL)
-        rear_panel(-1.007, [(side * y, z) for y, z in (
+        ), TAIL, side)
+        rear_panel(-1.007, (
             (.55, .497), (.739, .497), (.751, .508), (.55, .508),
-        )][::side], (249, 62, 64))
+        ), (249, 62, 64), side)
     rear_panel(-1.002, [(-.663, skirt + .019), (.663, skirt + .019),
                         (.738, skirt + .111), (-.738, skirt + .111)], TRIM)
     for side in (-1, 1):
-        rear_panel(-1.003, [(side * y, z) for y, z in (
+        rear_panel(-1.003, (
             (.59, skirt + .119), (.78, skirt + .119), (.79, skirt + .14), (.59, skirt + .14),
-        )][::side], (147, 39, 38))
-        rear_panel(-1.004, [(side * y, z) for y, z in (
+        ), (147, 39, 38), side)
+        rear_panel(-1.004, (
             (.43, skirt + .039), (.61, skirt + .039), (.65, skirt + .071), (.44, skirt + .071),
-        )][::side], (79, 84, 87))
+        ), (79, 84, 87), side)
     rear_panel(-1.001, [(-.263, .322), (.263, .322), (.263, .408), (-.263, .408)], (19, 21, 23))
     rear_panel(-1.003, [(-.229, .334), (.229, .334), (.229, .399), (-.229, .399)], PLATE)
     for marker in (-.148, -.095, -.041, .027, .081, .135):
@@ -206,11 +207,7 @@ def wheel_geometry(radius, half_width):
         list(zip(r * np.cos(angle), [y] * n, r * np.sin(angle), strict=True))
         for r, y in rings
     ]
-    for index, (a, b) in enumerate(zip(sections, sections[1:])):
-        for j in range(n):
-            k = (j + 1) % n
-            color = RUBBER if index != 2 or j % 2 else (33, 34, 36)
-            mesh.polygon((a[j], b[j], b[k], a[k]), color)
+    _join_sections(mesh, sections, lambda ring, edge: RUBBER if ring != 2 or edge % 2 else (33, 34, 36))
     for side in (-1, 1):
         y = side * half_width
         center = (0.0, y, 0.0)

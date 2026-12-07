@@ -13,7 +13,8 @@ from numba import njit
 
 
 @njit(cache=True)
-def _box_interval(origin, direction, lower, upper, limit):
+def _box_interval(origin, direction, bounds, limit):
+    lower, upper = bounds
     entry = 0.0
     exit = limit
     for axis in range(lower.size):
@@ -46,15 +47,15 @@ def _cross(left, right):
 @njit(cache=True)
 def _intersect(origin, direction, primitive, radius_sq):
     a, b, c = primitive
+    from_base = (origin[0] - a[0], origin[1] - a[1], origin[2] - a[2])
     if radius_sq > 0.0:
         denominator = _dot(direction, b)
         if abs(denominator) < 1e-12:
             return np.inf
-        from_origin = (a[0] - origin[0], a[1] - origin[1], a[2] - origin[2])
-        distance = _dot(from_origin, b) / denominator
-        offset = (distance * direction[0] - from_origin[0],
-                  distance * direction[1] - from_origin[1],
-                  distance * direction[2] - from_origin[2])
+        distance = -_dot(from_base, b) / denominator
+        offset = (distance * direction[0] + from_base[0],
+                  distance * direction[1] + from_base[1],
+                  distance * direction[2] + from_base[2])
         return distance if _dot(offset, offset) <= radius_sq else np.inf
 
     # Two-sided triangle, so an opaque face can occlude from either approach.
@@ -62,11 +63,10 @@ def _intersect(origin, direction, primitive, radius_sq):
     determinant = _dot(p, b)
     if abs(determinant) < 1e-12:
         return np.inf
-    offset = (origin[0] - a[0], origin[1] - a[1], origin[2] - a[2])
-    u = _dot(offset, p) / determinant
+    u = _dot(from_base, p) / determinant
     if u < 0.0 or u > 1.0:
         return np.inf
-    q = _cross(offset, b)
+    q = _cross(from_base, b)
     v = _dot(direction, q) / determinant
     if v < 0.0 or u + v > 1.0:
         return np.inf
@@ -74,14 +74,13 @@ def _intersect(origin, direction, primitive, radius_sq):
 
 
 @njit(cache=True, nogil=True)
-def _raycast(origins, directions, limits, boxes, children, leaves, primitives, radius_sq):
-    distances = np.full(len(origins), np.inf)
+def _raycast(origins, directions, limits, distances, boxes, nodes, primitives, radius_sq):
     indices = np.full(len(origins), -1, dtype=np.int64)
     stack = np.empty(64, dtype=np.int64)
     for ray in range(len(origins)):
         origin = origins[ray]
         direction = directions[ray]
-        best = limits[ray]
+        best = min(limits[ray], distances[ray])
         if best <= 0.0:
             continue
         stack[0] = 0
@@ -89,65 +88,66 @@ def _raycast(origins, directions, limits, boxes, children, leaves, primitives, r
         while stack_size:
             stack_size -= 1
             node = stack[stack_size]
-            entry, _ = _box_interval(origin, direction, boxes[node, 0], boxes[node, 1], best)
+            entry, _ = _box_interval(origin, direction, boxes[node], best)
             if entry == np.inf:
                 continue
-            start, stop = leaves[node]
-            if start >= 0:
+            left, right, start, stop = nodes[node]
+            if left < 0:
                 for index in range(start, stop):
                     distance = _intersect(origin, direction, primitives[index], radius_sq[index])
                     if 1e-8 < distance <= best:
                         best = distance
                         indices[ray] = index
                 continue
-            left, right = children[node]
             # Traverse the child with the nearer bounding volume first.
-            left_entry, _ = _box_interval(origin, direction, boxes[left, 0], boxes[left, 1], best)
-            right_entry, _ = _box_interval(origin, direction, boxes[right, 0], boxes[right, 1], best)
+            left_entry, _ = _box_interval(origin, direction, boxes[left], best)
+            right_entry, _ = _box_interval(origin, direction, boxes[right], best)
             far, near = (right, left) if left_entry <= right_entry else (left, right)
             stack[stack_size] = far
             stack[stack_size + 1] = near
             stack_size += 2
         if indices[ray] >= 0:
             distances[ray] = best
-    return distances, indices
+    return indices
 
 
 class _SurfaceIndex:
     def __init__(self, primitives, radius_sq, lower, upper, intensity):
         centers = (lower + upper) * 0.5
-        boxes, children, leaves, order = [], [], [], []
+        boxes, nodes, order = [], [], []
         epsilon = 1e-7
 
         def make_node(indices):
             index = len(boxes)
             boxes.append([lower[indices].min(axis=0) - epsilon,
                           upper[indices].max(axis=0) + epsilon])
-            children.append([-1, -1])
-            leaves.append([-1, -1])
+            # A node has two child indices or a half-open primitive range.
+            nodes.append([-1, -1, -1, -1])
             if len(indices) <= 12:
                 start = len(order)
                 order.extend(indices)
-                leaves[index] = [start, len(order)]
+                nodes[index][2:] = [start, len(order)]
                 return index
 
             axis = int(np.argmax(np.ptp(centers[indices], axis=0)))
             midpoint = len(indices) // 2
             indices = indices[np.argpartition(centers[indices, axis], midpoint)]
-            children[index] = [make_node(indices[:midpoint]), make_node(indices[midpoint:])]
+            nodes[index][:2] = [make_node(indices[:midpoint]), make_node(indices[midpoint:])]
             return index
 
         make_node(np.arange(len(primitives)))
         self.boxes = np.asarray(boxes)
-        self.children = np.asarray(children)
-        self.leaves = np.asarray(leaves)
+        self.nodes = np.asarray(nodes)
         self.primitives = np.ascontiguousarray(primitives[order])
         self.radius_sq = np.ascontiguousarray(radius_sq[order])
         self.intensity = np.ascontiguousarray(intensity[order])
 
-    def raycast(self, origins, directions, limits):
-        return _raycast(origins, directions, limits, self.boxes, self.children, self.leaves,
-                        self.primitives, self.radius_sq)
+    def update_hits(self, origins, directions, limits, distances, intensities):
+        indices = _raycast(origins, directions, limits, distances, self.boxes, self.nodes,
+                           self.primitives, self.radius_sq)
+        hit = indices >= 0
+        intensities[hit] = self.intensity[indices[hit]]
+        return hit
 
 
 def _mesh_data(vertices, faces, intensity):
@@ -158,9 +158,8 @@ def _mesh_data(vertices, faces, intensity):
             or faces.dtype.kind not in "iu" or faces.min() < 0 or faces.max() >= len(vertices)):
         raise ValueError("triangle mesh requires finite Nx3 vertices and valid Mx3 face indices")
     triangles = vertices[faces]
-    base = triangles[:, 0]
-    edges = triangles[:, 1:] - base[:, None]
-    primitives = np.concatenate((base[:, None], edges), axis=1)
+    primitives = triangles.copy()
+    primitives[:, 1:] -= triangles[:, :1]
     return (primitives, np.zeros(len(faces)), triangles.min(axis=1), triangles.max(axis=1),
             _intensities(intensity, len(faces)))
 
@@ -321,7 +320,8 @@ def _beam_poses(pose_at, times):
 
 
 @njit(cache=True, nogil=True)
-def _scene_limits(origins, directions, lower, upper, unknown_boxes, max_range):
+def _scene_limits(origins, directions, bounds, unknown_boxes, max_range):
+    lower, upper = bounds
     limits = np.empty(len(origins))
     unknown_at = np.full(len(origins), np.inf)
     in_bounds = np.zeros(len(origins), dtype=np.bool_)
@@ -331,11 +331,15 @@ def _scene_limits(origins, directions, lower, upper, unknown_boxes, max_range):
             limits[index] = 0.0
             continue
         in_bounds[index] = True
-        _, limits[index] = _box_interval(origin, direction, lower, upper, max_range)
+        _, limits[index] = _box_interval(origin, direction, bounds, max_range)
         for box in unknown_boxes:
-            entry, _ = _box_interval(origin, direction, box[0], box[1], max_range)
+            entry, _ = _box_interval(origin, direction, box, max_range)
             unknown_at[index] = min(unknown_at[index], entry)
     return limits, unknown_at, in_bounds
+
+
+def _nullable(values, valid, convert):
+    return [convert(value) if present else None for value, present in zip(values, valid)]
 
 
 @dataclass(frozen=True)
@@ -371,16 +375,14 @@ class LidarScan:
             "azimuth_rad": self.azimuth_rad.tolist(),
             "elevation_rad": self.elevation_rad.tolist(),
             "status": self.status.tolist(),
-            "ranges_m": [float(value) if valid else None for value, valid in zip(self.ranges_m, hit)],
-            "intensities": [float(value) if valid else None
-                            for value, valid in zip(self.intensities, intensity_valid)],
+            "ranges_m": _nullable(self.ranges_m, hit, float),
+            "intensities": _nullable(self.intensities, intensity_valid, float),
             "intensity_valid": intensity_valid.tolist(),
             "intensity_model": "surface_attribute_only" if intensity_valid.any() else "unavailable",
             "hit_actor_ids": self.hit_actor_ids.tolist(),
             "origins_world_m": self.origins_world_m.tolist(),
             "directions_world": self.directions_world.tolist(),
-            "points_world_m": [point.tolist() if valid else None
-                               for point, valid in zip(self.points_world_m, hit)],
+            "points_world_m": _nullable(self.points_world_m, hit, np.ndarray.tolist),
             "return_model": "nearest_opaque_geometry",
         }
 
@@ -406,13 +408,12 @@ class LidarRenderer:
         origins = np.ascontiguousarray(sensor_poses[:, :3, 3])
         directions = np.ascontiguousarray(np.einsum("nij,nj->ni",
                                                      sensor_poses[:, :3, :3], self._directions))
-        limits, unknown_at, in_bounds = _scene_limits(origins, directions, scene.bounds[0],
-                                                        scene.bounds[1], scene.unknown_boxes,
-                                                        config.max_range_m)
-        distances, surface_ids = scene._surface.raycast(origins, directions, np.minimum(limits, unknown_at))
+        limits, unknown_at, in_bounds = _scene_limits(origins, directions, scene.bounds,
+                                                      scene.unknown_boxes, config.max_range_m)
+        ray_limits = np.minimum(limits, unknown_at)
+        distances = np.full(len(times), np.inf)
         intensity = np.full(len(times), np.nan)
-        hit = surface_ids >= 0
-        intensity[hit] = scene._surface.intensity[surface_ids[hit]]
+        scene._surface.update_hits(origins, directions, ray_limits, distances, intensity)
         actor_ids = np.full(len(times), None, dtype=object)
         for actor in actors:
             poses = _beam_poses(actor.pose_at, times)
@@ -420,11 +421,8 @@ class LidarRenderer:
             local_origins = np.ascontiguousarray(np.einsum(
                 "nij,nj->ni", local_from_world, origins - poses[:, :3, 3]))
             local_directions = np.ascontiguousarray(np.einsum("nij,nj->ni", local_from_world, directions))
-            actor_ranges, face_ids = actor._surface.raycast(
-                local_origins, local_directions, np.minimum.reduce([distances, limits, unknown_at]))
-            nearer = np.isfinite(actor_ranges) & (actor_ranges <= distances)
-            distances[nearer] = actor_ranges[nearer]
-            intensity[nearer] = actor._surface.intensity[face_ids[nearer]]
+            nearer = actor._surface.update_hits(
+                local_origins, local_directions, ray_limits, distances, intensity)
             actor_ids[nearer] = actor.actor_id
 
         status = np.full(len(times), "unknown_coverage", dtype="<U24")

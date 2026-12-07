@@ -33,10 +33,20 @@
   box-sizing: border-box;
 }
 
+.camera-slot[hidden],
+.stage-placeholder[hidden],
+.subsystem-grid[hidden],
+.stage-banner[hidden],
+.banner-action-btn[hidden],
+.lidar-pip[hidden],
+.touch-controls[hidden],
+.feedback-line[hidden] {
+  display: none;
+}
+
 html,
 body {
   margin: 0;
-  padding: 0;
   height: 100%;
   background: var(--bg-canvas);
   color: var(--ink-primary);
@@ -58,13 +68,71 @@ body {
 }
 
 button {
+  appearance: none;
   font: inherit;
   color: inherit;
+  cursor: pointer;
 }
 
 button:focus-visible {
   outline: 2px solid var(--accent-drive);
   outline-offset: 2px;
+}
+
+/* 共享布局与组件基类 */
+.topbar,
+.topbar-brand,
+.topbar-controls,
+.lidar-pip-head,
+.speed-secondary {
+  display: flex;
+  align-items: center;
+}
+
+.viewport-frame,
+.camera-slot,
+.stage-placeholder,
+.drive-pad {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.status-pill,
+.control-cluster,
+.segmented,
+.action-cluster,
+.tool-btn,
+.hud-meta,
+.hud-alerts,
+.collision-badge,
+.stage-banner {
+  display: inline-flex;
+  align-items: center;
+}
+
+.brand-spec,
+.status-pill,
+.subsys-item,
+.hud-chip,
+.collision-badge {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
+.brand-mark,
+.btn-icon {
+  flex-shrink: 0;
+}
+
+.status-dot,
+.collision-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
 /* 主应用栅格：顶部控制栏 + 最大化主视野 + 底部仪表 */
@@ -74,13 +142,10 @@ button:focus-visible {
   height: 100dvh;
   min-height: 540px;
   overflow: hidden;
-  background: var(--bg-canvas);
 }
 
 /* ---------------- 顶部控制栏 ---------------- */
 .topbar {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: 12px 18px;
   padding: 8px 16px;
@@ -90,8 +155,6 @@ button:focus-visible {
 }
 
 .topbar-brand {
-  display: flex;
-  align-items: center;
   gap: 8px 10px;
   min-width: 0;
   flex-wrap: wrap;
@@ -101,7 +164,6 @@ button:focus-visible {
   width: 20px;
   height: 20px;
   color: var(--accent-drive);
-  flex-shrink: 0;
 }
 
 .brand-title {
@@ -114,33 +176,20 @@ button:focus-visible {
 
 .brand-spec {
   font-size: 0.74rem;
-  color: var(--ink-secondary);
   padding: 2px 7px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-hairline);
   background: var(--bg-canvas);
   white-space: nowrap;
 }
 
 .status-pill {
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
   padding: 3px 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-hairline);
   background: var(--bg-elevated);
-  font-size: 0.78rem;
-  color: var(--ink-secondary);
   white-space: nowrap;
 }
 
 .status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
   background: var(--ink-muted);
-  flex-shrink: 0;
 }
 
 .status-pill[data-tone="ready"] {
@@ -155,15 +204,14 @@ button:focus-visible {
   color: var(--accent-warn);
   border-color: rgba(245, 158, 11, 0.32);
 }
-.status-pill[data-tone="pending"] .status-dot {
-  background: var(--accent-warn);
-}
 
 .status-pill[data-tone="warn"] {
   color: #fde68a;
   border-color: rgba(245, 158, 11, 0.48);
   background: var(--accent-warn-dim);
 }
+
+.status-pill[data-tone="pending"] .status-dot,
 .status-pill[data-tone="warn"] .status-dot {
   background: var(--accent-warn);
 }
@@ -178,15 +226,11 @@ button:focus-visible {
 }
 
 .topbar-controls {
-  display: flex;
-  align-items: center;
   gap: 10px 14px;
   flex-wrap: wrap;
 }
 
 .control-cluster {
-  display: inline-flex;
-  align-items: center;
   gap: 8px;
 }
 
@@ -197,7 +241,6 @@ button:focus-visible {
 }
 
 .segmented {
-  display: inline-flex;
   padding: 2px;
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
@@ -205,7 +248,6 @@ button:focus-visible {
 }
 
 .seg-btn {
-  appearance: none;
   border: 0;
   background: transparent;
   color: var(--ink-secondary);
@@ -213,7 +255,6 @@ button:focus-visible {
   border-radius: var(--radius-sm);
   font-size: 0.82rem;
   font-weight: 500;
-  cursor: pointer;
   white-space: nowrap;
   transition: background-color 150ms ease, color 150ms ease;
 }
@@ -228,31 +269,25 @@ button:focus-visible {
   box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.38);
 }
 
-.seg-btn:disabled {
+.seg-btn:disabled,
+.tool-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
 .action-cluster {
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
 
 .tool-btn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
   padding: 5px 10px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-hairline);
   background: var(--bg-elevated);
-  color: var(--ink-primary);
   font-size: 0.82rem;
   font-weight: 500;
-  cursor: pointer;
   white-space: nowrap;
   transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
 }
@@ -266,12 +301,8 @@ button:focus-visible {
   background: #272e3b;
 }
 
-.tool-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.tool-btn[aria-pressed="true"] {
+.tool-btn[aria-pressed="true"],
+.tool-btn-accent {
   background: var(--accent-drive-dim);
   border-color: rgba(56, 189, 248, 0.45);
   color: var(--ink-primary);
@@ -281,15 +312,9 @@ button:focus-visible {
   color: var(--ink-secondary);
 }
 
-.tool-btn-accent {
-  background: var(--accent-drive-dim);
-  border-color: rgba(56, 189, 248, 0.45);
-}
-
 .btn-icon {
   width: 14px;
   height: 14px;
-  flex-shrink: 0;
 }
 
 /* ---------------- 主视野渲染区 ---------------- */
@@ -306,9 +331,6 @@ button:focus-visible {
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   overflow: hidden;
 }
 
@@ -337,23 +359,14 @@ button:focus-visible {
   }
 }
 
-.camera-slot {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.camera-slot[hidden] {
-  display: none;
-}
-
+.camera-slot,
 .camera-feed {
   width: 100%;
   height: 100%;
+}
+
+.camera-feed {
   object-fit: contain;
-  display: block;
   user-select: none;
   -webkit-user-drag: none;
 }
@@ -362,16 +375,9 @@ button:focus-visible {
 .stage-placeholder {
   position: absolute;
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 20px;
   background: var(--bg-stage);
   z-index: 3;
-}
-
-.stage-placeholder[hidden] {
-  display: none;
 }
 
 .placeholder-panel {
@@ -386,7 +392,6 @@ button:focus-visible {
 .placeholder-title {
   font-size: 1rem;
   font-weight: 600;
-  color: var(--ink-primary);
   margin-bottom: 6px;
 }
 
@@ -403,17 +408,9 @@ button:focus-visible {
   margin-top: 14px;
 }
 
-.subsystem-grid[hidden] {
-  display: none;
-}
-
 .subsys-item {
   padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-hairline);
   background: var(--bg-canvas);
-  font-size: 0.78rem;
-  color: var(--ink-secondary);
 }
 
 .subsys-item[data-ok="true"] {
@@ -448,45 +445,30 @@ button:focus-visible {
 }
 
 .hud-meta {
-  display: inline-flex;
-  align-items: center;
   flex-wrap: wrap;
   gap: 6px;
 }
 
 .hud-chip {
   padding: 4px 9px;
-  border-radius: var(--radius-sm);
   background: var(--bg-overlay);
-  border: 1px solid var(--border-hairline);
   color: var(--ink-primary);
-  font-size: 0.78rem;
   line-height: 1.2;
 }
 
 .hud-alerts {
-  display: inline-flex;
-  align-items: center;
   gap: 8px;
 }
 
 .collision-badge {
-  display: inline-flex;
-  align-items: center;
   gap: 7px;
   padding: 4px 10px;
-  border-radius: var(--radius-sm);
   background: var(--bg-overlay);
-  border: 1px solid var(--border-hairline);
   font-size: 0.8rem;
   font-weight: 500;
-  color: var(--ink-secondary);
 }
 
 .collision-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
   background: var(--accent-ready);
 }
 
@@ -501,29 +483,26 @@ button:focus-visible {
   background: var(--accent-danger);
 }
 
+.stage-banner,
+.lidar-pip {
+  position: absolute;
+  border-radius: var(--radius-md);
+  background: var(--bg-overlay);
+  border: 1px solid var(--border-strong);
+}
+
 /* 顶部居中状态提示条 */
 .stage-banner {
-  position: absolute;
   top: 48px;
   left: 50%;
   transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px 10px;
   max-width: min(calc(100% - 440px), 560px);
   padding: 6px 12px;
-  border-radius: var(--radius-md);
-  background: var(--bg-overlay);
-  border: 1px solid var(--border-strong);
   font-size: 0.82rem;
-  color: var(--ink-primary);
   z-index: 5;
-}
-
-.stage-banner[hidden] {
-  display: none;
 }
 
 .stage-banner[data-tone="warn"] {
@@ -538,42 +517,25 @@ button:focus-visible {
 }
 
 .banner-action-btn {
-  appearance: none;
   border: 1px solid currentColor;
   background: transparent;
-  color: inherit;
   padding: 2px 8px;
   border-radius: var(--radius-sm);
   font-size: 0.78rem;
   font-weight: 500;
-  cursor: pointer;
   white-space: nowrap;
-}
-
-.banner-action-btn[hidden] {
-  display: none;
 }
 
 /* 可选 LiDAR 实测缩略图 */
 .lidar-pip {
-  position: absolute;
   top: 50px;
   right: 14px;
   width: 200px;
-  background: var(--bg-overlay);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
   overflow: hidden;
   z-index: 4;
 }
 
-.lidar-pip[hidden] {
-  display: none;
-}
-
 .lidar-pip-head {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
   padding: 4px 8px;
   font-size: 0.74rem;
@@ -585,7 +547,6 @@ button:focus-visible {
   border: 0;
   background: transparent;
   color: var(--ink-secondary);
-  cursor: pointer;
   padding: 0 4px;
   line-height: 1;
 }
@@ -611,10 +572,6 @@ button:focus-visible {
   z-index: 5;
 }
 
-.touch-controls[hidden] {
-  display: none;
-}
-
 .touch-cluster {
   display: flex;
   gap: 10px;
@@ -622,19 +579,13 @@ button:focus-visible {
 }
 
 .drive-pad {
-  appearance: none;
-  display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
   gap: 2px;
   width: 68px;
   height: 68px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
   background: rgba(19, 22, 27, 0.84);
-  color: var(--ink-primary);
-  cursor: pointer;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -678,7 +629,6 @@ button:focus-visible {
 .console-deck {
   display: grid;
   grid-template-columns: minmax(170px, 0.9fr) minmax(260px, 1.4fr) minmax(260px, 1.7fr);
-  gap: 0;
   background: var(--bg-panel);
   border-top: 1px solid var(--border-hairline);
 }
@@ -708,7 +658,6 @@ button:focus-visible {
   font-weight: 600;
   line-height: 1;
   letter-spacing: -0.02em;
-  color: var(--ink-primary);
 }
 
 .speed-unit {
@@ -721,8 +670,6 @@ button:focus-visible {
   margin-top: 5px;
   font-size: 0.76rem;
   color: var(--ink-secondary);
-  display: flex;
-  align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
@@ -762,12 +709,12 @@ button:focus-visible {
 
 .meter-val {
   font-size: 0.76rem;
-  color: var(--ink-primary);
   text-align: right;
   white-space: nowrap;
 }
 
-.steer-track {
+.steer-track,
+.bar-track {
   position: relative;
   height: 8px;
   border-radius: 2px;
@@ -786,13 +733,17 @@ button:focus-visible {
   z-index: 2;
 }
 
+.steer-fill,
+.bar-fill {
+  width: 0%;
+  transition: width 70ms linear;
+}
+
 .steer-fill {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 0%;
   background: var(--accent-drive);
-  transition: width 70ms linear;
 }
 
 .steer-left {
@@ -803,19 +754,8 @@ button:focus-visible {
   left: 50%;
 }
 
-.bar-track {
-  position: relative;
-  height: 8px;
-  border-radius: 2px;
-  background: var(--bg-canvas);
-  border: 1px solid var(--border-hairline);
-  overflow: hidden;
-}
-
 .bar-fill {
   height: 100%;
-  width: 0%;
-  transition: width 70ms linear;
 }
 
 .bar-throttle {
@@ -851,9 +791,13 @@ kbd {
   line-height: 1.25;
 }
 
-.guide-line {
+.guide-line,
+.feedback-line {
   margin: 0;
   font-size: 0.78rem;
+}
+
+.guide-line {
   color: var(--ink-secondary);
 }
 
@@ -861,16 +805,6 @@ kbd {
   margin: 0;
   font-size: 0.72rem;
   color: var(--ink-muted);
-}
-
-.feedback-line {
-  margin: 0;
-  font-size: 0.78rem;
-  color: var(--ink-primary);
-}
-
-.feedback-line[hidden] {
-  display: none;
 }
 
 .feedback-line[data-tone="error"] {
@@ -941,10 +875,15 @@ kbd {
     overflow: visible;
   }
 
-  .hud-overlay-top {
-    order: 1;
+  .hud-overlay-top,
+  .camera-slot,
+  .touch-controls {
     position: static;
     width: 100%;
+  }
+
+  .hud-overlay-top {
+    order: 1;
     padding: 8px 12px 6px;
     background: var(--bg-stage);
     pointer-events: auto;
@@ -962,14 +901,12 @@ kbd {
 
   .camera-slot {
     order: 3;
-    width: 100%;
     height: auto;
     flex: 0 0 auto;
     background: #000;
   }
 
   .camera-feed {
-    width: 100%;
     height: auto;
     min-height: 0;
     max-height: 52dvh;
@@ -977,8 +914,6 @@ kbd {
 
   .touch-controls {
     order: 4;
-    position: static;
-    width: 100%;
     padding: 10px 12px;
     background: #0d1014;
     border-top: 1px solid var(--border-hairline);
@@ -1039,10 +974,6 @@ kbd {
 
   .lidar-slot img {
     max-height: 96px;
-  }
-
-  .console-deck {
-    padding: 0;
   }
 
   .deck-block {

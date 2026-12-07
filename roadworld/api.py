@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -35,6 +36,13 @@ def accepts_lidar_image(header):
     return "application/json" not in accepted and bool(accepted & {"image/*", "image/png"})
 
 
+@dataclass
+class _SessionSlot:
+    session: Session
+    touched: float
+    active: int = 0
+
+
 class Application:
     def __init__(self, engines, status, web=ROOT / "web"):
         self.engines = engines
@@ -44,8 +52,6 @@ class Application:
         }
         self.web = Path(web).resolve()
         self.sessions = {}
-        self.active = {}
-        self.touched = {}
         self.lock = Lock()
 
     def create_session(self, payload):
@@ -57,11 +63,11 @@ class Application:
         with self.lock:
             evict = None
             if len(self.sessions) >= MAX_SESSIONS:
-                idle = self.touched.keys() - self.active.keys()
-                if not idle:
+                evict = min((slot for slot in self.sessions.values() if not slot.active),
+                            key=lambda slot: slot.touched, default=None)
+                if evict is None:
                     raise RequestError("all session slots have active requests", 503)
-                evict = min(idle, key=self.touched.__getitem__)
-                if monotonic() - self.touched[evict] < RECENT_SESSION_S:
+                if monotonic() - evict.touched < RECENT_SESSION_S:
                     raise RequestError("all session slots were used recently, retry shortly", 503)
             try:
                 session = Session(self.engines, scenario, view)
@@ -69,43 +75,39 @@ class Application:
                 raise RequestError(f"PhysX session creation failed: {error}", 503) from error
             snapshot = session.snapshot()
             if evict is not None:
-                self.sessions.pop(evict).close()
-                del self.touched[evict]
-            self.sessions[session.session_id] = session
-            self.touched[session.session_id] = monotonic()
+                self.sessions.pop(evict.session.session_id).session.close()
+            self.sessions[session.session_id] = _SessionSlot(session, monotonic())
             return snapshot
 
     @contextmanager
     def session(self, session_id):
         with self.lock:
             try:
-                session = self.sessions[session_id]
+                slot = self.sessions[session_id]
             except KeyError as error:
                 raise RequestError("unknown session", 404) from error
-            self.active[session_id] = self.active.get(session_id, 0) + 1
+            slot.active += 1
         try:
-            yield session
+            yield slot.session
         finally:
             with self.lock:
-                self.active[session_id] -= 1
-                if not self.active[session_id]:
-                    del self.active[session_id]
-                self.touched[session_id] = monotonic()
+                slot.active -= 1
+                slot.touched = monotonic()
 
     def delete_session(self, session_id):
         with self.lock:
-            if session_id in self.active:
+            slot = self.sessions.get(session_id)
+            if slot is None:
+                raise RequestError("unknown session", 404)
+            if slot.active:
                 raise RequestError("session has active requests, retry after they finish", 409)
-            session = self.sessions.pop(session_id, None)
-            self.touched.pop(session_id, None)
-        if session is None:
-            raise RequestError("unknown session", 404)
-        session.close()
+            del self.sessions[session_id]
+        slot.session.close()
 
     def close(self):
         with self.lock:
-            for session in self.sessions.values():
-                session.close()
+            for slot in self.sessions.values():
+                slot.session.close()
             self.sessions.clear()
 
 
@@ -166,26 +168,22 @@ class Handler(BaseHTTPRequestHandler):
             app.delete_session(path[2])
             return self._write(204, b"", "application/json")
         with app.session(path[2]) as session:
-            return self._handle_session(method, path, params, session)
+            return self._handle_session(method, path[3] if len(path) == 4 else None, params, session)
 
-    def _handle_session(self, method, path, params, session):
+    def _handle_session(self, method, action, params, session):
         run_id = params.get("run_id", [None])[0]
-        if len(path) == 3:
-            if method == "GET":
+        if method == "POST" and action in ("advance", "reset"):
+            return self._json(getattr(session, action)(self._body()))
+        if method == "GET":
+            if action is None:
                 return self._json(session.snapshot())
-        else:
-            action = path[3]
-            if method == "POST" and action == "advance":
-                return self._json(session.advance(self._body()))
-            if method == "POST" and action == "reset":
-                return self._json(session.reset(self._body()))
-            if method == "GET" and action == "trace":
+            if action == "trace":
                 trace = session.trace(run_id)
                 headers = ()
                 if params.get("download") == ["1"]:
                     headers = (("Content-Disposition", f'attachment; filename="roadworld-{trace["run_id"]}.json"'),)
                 return self._json(trace, headers=headers)
-            if method == "GET" and action in ("camera", "lidar"):
+            if action in ("camera", "lidar"):
                 try:
                     sequence = int(params["sequence"][0]) if "sequence" in params else None
                 except ValueError as error:
@@ -200,12 +198,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(data, headers=(("Vary", "Accept"),))
         raise RequestError("endpoint or method not supported", 404)
 
-    def _request(self, method):
+    def _request(self):
+        method = self.command
         try:
-            if method != "GET" and "Origin" in self.headers:
-                origin = urlsplit(self.headers["Origin"])
-                if origin.netloc != self.headers.get("Host"):
-                    raise RequestError("request origin does not match this simulator", 403)
+            origin = self.headers.get("Origin")
+            if method != "GET" and origin is not None and urlsplit(origin).netloc != self.headers.get("Host"):
+                raise RequestError("request origin does not match this simulator", 403)
             self._handle(method)
         except RequestError as error:
             self._json({"error": str(error)}, error.status)
@@ -215,14 +213,7 @@ class Handler(BaseHTTPRequestHandler):
             LOG.exception("Request failed: %s %s", method, self.path)
             self._json({"error": "internal simulation error, see service log"}, status=500)
 
-    def do_GET(self):
-        self._request("GET")
-
-    def do_POST(self):
-        self._request("POST")
-
-    def do_DELETE(self):
-        self._request("DELETE")
+    do_GET = do_POST = do_DELETE = _request
 
     def log_message(self, format_string, *args):
         LOG.debug(format_string, *args)

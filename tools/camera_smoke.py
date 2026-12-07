@@ -8,8 +8,9 @@ from time import perf_counter
 
 import numpy as np
 
-from roadworld.camera import GaussianCamera
+from roadworld.camera import GaussianCamera, pinhole_calibration
 from roadworld.runtime import chase_camera
+from roadworld.scene import file_sha256
 
 
 def compare(first, second):
@@ -32,15 +33,8 @@ def main():
     calibration = json.loads((args.scene / "calibration.json").read_text())
     front = next(camera for camera in calibration["cameras"] if camera["name"] == "FRONT")
     width, height = 720, 480
-    K = np.diag([width / front["width"], height / front["height"], 1]) @ front["K"]
-    camera_config = {
-        "width": width,
-        "height": height,
-        "K": K,
-        "ego_from_camera": front["ego_from_camera"],
-        "model_from_world": np.linalg.inv(calibration["world_from_gaussian"]),
-        "capture_source": args.capture_source,
-    }
+    camera_config = pinhole_calibration(calibration, front, width, height=height)
+    camera_config["capture_source"] = args.capture_source
     camera = GaussianCamera(args.checkpoint, camera_config, include_capture_actors=bool(args.capture_source))
     front_pose = np.array(front["world_from_camera"][args.frame])
     sample_time = front["pose_timestamp_s"][args.frame]
@@ -51,6 +45,7 @@ def main():
     repeat = camera.draw(None, sample_time, world_from_camera=front_pose)
     args.output.mkdir(parents=True, exist_ok=True)
     frames = {}
+    differences = {}
     for name, pose, tick in (
         ("front", front_pose, sample_time),
         ("right-shift", tilted_pose, sample_time),
@@ -66,30 +61,34 @@ def main():
         assert result.rgb.shape == (height, width, 3) and result.rgb.dtype == np.uint8
         assert result.alpha.shape == result.depth_z_m.shape == (height, width)
         assert np.all((result.alpha >= 0) & (result.alpha <= 1.0001))
-        assert np.all(result.depth_z_m[np.isfinite(result.depth_z_m)] > 0)
-        assert 0.5 < np.isfinite(result.depth_z_m).mean() <= 1
+        valid_depth = np.isfinite(result.depth_z_m)
+        valid_fraction = float(valid_depth.mean())
+        assert np.all(result.depth_z_m[valid_depth] > 0)
+        assert 0.5 < valid_fraction <= 1
         assert result.rgb.std() > 10
-        frames[name] = (result, {
+        if name == "front":
+            repeatable = np.array_equal(result.rgb, repeat.rgb)
+        elif name != "chase":
+            differences[name] = compare(repeat, result)
+        frames[name] = {
             "sample_time_s": tick,
             "world_from_camera": result.world_from_camera.tolist(),
-            "depth_valid_pct": 100 * float(np.isfinite(result.depth_z_m).mean()),
+            "depth_valid_pct": 100 * valid_fraction,
             "render_ms": elapsed_ms,
             "jpeg_sha256": sha256(jpeg).hexdigest(),
             "captured_actor_ids": result.captured_actor_ids,
-        })
+        }
 
-    first, shifted, later = (frames[name][0] for name in ("front", "right-shift", "later"))
-    pose_delta = compare(first, shifted)
-    time_delta = compare(first, later)
-    assert np.array_equal(first.rgb, repeat.rgb), "the same pose and time must repeat"
+    pose_delta, time_delta = differences["right-shift"], differences["later"]
+    assert repeatable, "the same pose and time must repeat"
     assert pose_delta["changed_pixels_pct"] > 5, "rebasing the viewpoint must alter the observation"
     if args.capture_source:
-        assert first.captured_actor_ids, "check captured traffic time and frame"
+        assert frames["front"]["captured_actor_ids"], "check captured traffic time and frame"
         assert time_delta["changed_pixels_pct"] > 0.5, "captured actors must respond to time"
     else:
         assert time_delta["changed_pixels_pct"] == 0, "closed loop does not replay captured traffic"
     stats = {
-        "checkpoint_sha256": sha256(args.checkpoint.read_bytes()).hexdigest(),
+        "checkpoint_sha256": file_sha256(args.checkpoint),
         "gpu": camera.torch.cuda.get_device_name(),
         "renderer": camera.renderer_name,
         "width": width,
@@ -97,10 +96,11 @@ def main():
         "gaussians_background": camera.background_count,
         "front_vs_right_shift": pose_delta,
         "front_vs_later": time_delta,
-        "frames": {name: data for name, (_, data) in frames.items()},
+        "frames": frames,
     }
-    (args.output / "camera-smoke.json").write_text(json.dumps(stats, indent=2) + "\n")
-    print(json.dumps(stats, indent=2))
+    report = json.dumps(stats, indent=2)
+    (args.output / "camera-smoke.json").write_text(report + "\n")
+    print(report)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,18 @@ from threading import Lock
 import numpy as np
 
 
+def pinhole_calibration(rig, camera, width, *, height=None, body_offset_z=0.0):
+    if height is None:
+        height = round(camera["height"] * (width / camera["width"]))
+    scale = np.diag([width / camera["width"], height / camera["height"], 1.0])
+    extrinsic = np.array(camera["ego_from_camera"], dtype=float)
+    extrinsic[2, 3] -= body_offset_z
+    return {
+        "width": width, "height": height, "K": scale @ camera["K"],
+        "ego_from_camera": extrinsic, "model_from_world": np.linalg.inv(rig["world_from_gaussian"]),
+    }
+
+
 def _rigid_transform(value, name):
     matrix = np.asarray(value, dtype=np.float64)
     if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
