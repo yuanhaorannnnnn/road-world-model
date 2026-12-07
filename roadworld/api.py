@@ -3,10 +3,12 @@
 import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import cached_property
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
+from math import isfinite
 import mimetypes
 from pathlib import Path
 from threading import Lock
@@ -14,6 +16,7 @@ from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
 from .runtime import ARCHIVED_TRACES, RequestError, SCENARIOS, Session, VIEWS, choice, fields
+from .scene import RoadSurface
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +56,13 @@ class Application:
         self.web = Path(web).resolve()
         self.sessions = {}
         self.lock = Lock()
+
+    @cached_property
+    def road_surface(self):
+        road = self.status.get("road", {})
+        if not road.get("ready"):
+            raise RequestError("road asset is not ready", 503)
+        return RoadSurface(Path(road["path"]) / road["contact"]["coverage"])
 
     def create_session(self, payload):
         fields(payload, ("scenario", "view"))
@@ -160,6 +170,16 @@ class Handler(BaseHTTPRequestHandler):
         app = self.server.app
         if path == ["api", "status"] and method == "GET":
             return self._json(app.status)
+        if path == ["api", "road", "surface"] and method == "GET":
+            try:
+                x, y = (float(params[key][0]) for key in ("x", "y"))
+                if not (isfinite(x) and isfinite(y)):
+                    raise ValueError
+            except (KeyError, ValueError):
+                raise RequestError("x and y must be finite numbers in road coordinates") from None
+            z, normal = app.road_surface.heights((x, y))
+            return self._json({"position": [x, y, float(z)] if isfinite(z) else None,
+                               "normal": normal.tolist() if isfinite(z) else None})
         if path == ["api", "sessions"] and method == "POST":
             return self._json(app.create_session(self._body()), status=HTTPStatus.CREATED)
         if path[:2] != ["api", "sessions"] or len(path) not in (3, 4):

@@ -12,3 +12,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .playwright-cli/
+web/preview/data/
+web/preview/node_modules/
+web/preview/viewer.bundle.js

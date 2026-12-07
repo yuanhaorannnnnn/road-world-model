@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>实采道路资产预览</title>
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="preview.css">
+</head>
+<body class="asset-preview">
+  <header class="preview-header">
+    <div>
+      <h1 class="brand-title">实采道路资产预览</h1>
+      <p id="asset-id" class="asset-id">读取道路包…</p>
+    </div>
+    <a class="tool-btn" href="/">返回驾驶台</a>
+  </header>
+  <main class="preview-main">
+    <section class="viewport" aria-label="道路三维视图">
+      <div class="preview-toolbar">
+        <div class="segmented" role="group" aria-label="显示图层">
+          <button class="seg-btn" data-mode="splats" aria-pressed="false" disabled>3DGS</button>
+          <button class="seg-btn is-active" data-mode="mesh" aria-pressed="true" disabled>物理网格</button>
+          <button class="seg-btn" data-mode="overlay" aria-pressed="false" disabled>叠加</button>
+        </div>
+        <button class="tool-btn" id="home-view" disabled>道路全览</button>
+        <button class="tool-btn" id="curb-view" hidden disabled>定位路缘</button>
+      </div>
+      <div id="viewport" aria-label="拖动旋转道路，点选位置查询路面"></div>
+      <p id="load-status" class="preview-status" role="status">正在加载预览…</p>
+    </section>
+    <aside class="preview-inspection" aria-label="道路检查">
+      <section>
+        <h2>路面查询</h2>
+        <p id="surface-summary" role="status">点选物理网格，查看高程与法向。</p>
+        <dl class="inspection-values">
+          <dt>坐标（m）</dt><dd id="surface-position">—</dd>
+          <dt>法向</dt><dd id="surface-normal">—</dd>
+          <dt>与仿真路面高程差</dt><dd id="surface-delta">—</dd>
+          <dt>与仿真法向夹角</dt><dd id="surface-angle">—</dd>
+        </dl>
+      </section>
+      <section>
+        <h2>资产来源</h2>
+        <dl class="inspection-values">
+          <dt>道路包 SHA-256</dt><dd id="manifest-digest">—</dd>
+          <dt>接触网格 SHA-256</dt><dd id="mesh-digest">—</dd>
+          <dt>3DGS 权重 SHA-256</dt><dd id="checkpoint-digest">—</dd>
+          <dt>仿真实例</dt><dd id="runtime-match">核对中…</dd>
+        </dl>
+        <p>物理网格覆盖区对应可查询的路面。网格外标为无覆盖。</p>
+      </section>
+    </aside>
+  </main>
+  <script type="module">
+    import("./viewer.bundle.js").catch(() => {
+      document.querySelector("#load-status").textContent = "预览程序尚未构建或加载失败。请检查 README 中的资产预览命令。";
+    });
+  </script>
+</body>
+</html>

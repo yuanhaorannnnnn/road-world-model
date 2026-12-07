@@ -989,3 +989,8 @@ kbd {
     height: 56px;
   }
 }
+
+.tool-btn[href] {
+  color: var(--ink-primary);
+  text-decoration: none;
+}

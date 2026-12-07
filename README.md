@@ -71,3 +71,19 @@ taskset -c 16-23 ./.deps/sc-env/bin/python tools/verify_drive.py --url http://12
 - **偏轨画质与未训练边界**：输入权重训练帧为 `[0, 198]`，本轮未做 StreetCrafter 训练与偏轨蒸馏；大角度偏航和车外跟拍可能出现空洞或模糊，已在 Waymo 002 同位姿样例上对比更换前后的图像与遮挡，尚缺独立偏轨实采验证。
 - **几何拟合与传感器近似**：接触网格（`X∈[4.0, 96.0] m, Y∈[-3.05, 8.25] m`，`x>55 m` 右侧路肩已剔除）与 LiDAR 面元均由实采点云拟合；`lidar_verify.py` 仅作同行程留出帧 `[10..70]` 对比，逐束时刻使用虚拟扫描配置，缺少原始逐束时间、反射强度与实车空回波真值（未命中仅返回 `unknown_coverage`）。
 - **动力学未实车标定**：路面摩擦系数（`null`）与 PhysX 参考车动力学参数均为仿真设定，前车按场景走运动学代理，不等同实车碰撞或实车力学标定结果。
+
+## 实采道路资产预览
+
+驾驶台的「道路资产」入口在新标签页打开预览。可以独立查看 3DGS、物理网格，或在同一视角叠加检查。点击网格读取仿真路面高程与法向。Waymo 002 的「定位路缘」可直接跳到一个有接触三角面的样例。
+
+在已有 StreetCrafter 环境和道路包的 checkout 中构建一次：
+
+```bash
+npm ci --prefix web/preview
+npm run build --prefix web/preview
+./.deps/sc-env/bin/python -m pip install --target .runtime/preview-python --no-deps 'trimesh==4.8.3'
+PYTHONPATH="$PWD/.runtime/preview-python" ./.deps/sc-env/bin/python -m tools.build_preview
+./drive.sh
+```
+
+导出器用 StreetCrafter 的背景 PLY 导出和道路 manifest 指定的 PhysX 接触网格生成预览。Waymo 002 的 PLY 约 147 MiB，浏览器需要 WebGL2。生成文件位于 `web/preview/data/`，随本地服务读取。页面会核对预览和当前仿真实例的道路包、接触网格与权重指纹。Spark 显示静态重建背景，闭环相机继续使用 StreetCrafter。远离采集路径时，自由视角可能出现模糊或空洞。
