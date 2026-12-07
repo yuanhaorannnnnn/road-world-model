@@ -11,4 +11,4 @@ fi
 configure_sc_process
 export OPENBLAS_NUM_THREADS=${ROADWORLD_BLAS_THREADS:-1}
 export OMP_NUM_THREADS=${ROADWORLD_CPU_THREADS:-2}
-exec "$python_bin" -m roadworld.api --host 127.0.0.1 --port 8927 --camera-width 768 "$@"
+exec "$python_bin" -m roadworld.api --host 127.0.0.1 --port 8927 "$@"

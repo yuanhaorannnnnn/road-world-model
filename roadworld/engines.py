@@ -48,7 +48,8 @@ def _camera_calibration(manifest, package, config_file, width, body_offset_z):
     camera = next(camera for camera in rig["cameras"] if camera["id"] == camera_id)
     from .camera import pinhole_calibration
 
-    return pinhole_calibration(rig, camera, width, body_offset_z=body_offset_z), capture_time
+    return pinhole_calibration(rig, camera, camera["width"] if width is None else width,
+                               body_offset_z=body_offset_z), capture_time
 
 
 def _prepare_physics(package, manifest):
@@ -87,7 +88,7 @@ def _prepare_physics(package, manifest):
 
 def _prepare_camera(package, manifest, checkpoint, config_file, width):
     checkpoint = package / (checkpoint or manifest["rgb"]["checkpoint"])
-    if width < 96 or width > 1920:
+    if width is not None and not 96 <= width <= 1920:
         raise ValueError("camera width must be in [96, 1920]")
     spawn = manifest["spawn"]
     body_offset_z = spawn["road_z_m"] + REFERENCE_CHASSIS_CLEARANCE_M - spawn["recorded_ego_origin_z_m"]

@@ -102,6 +102,14 @@ async def run_case(browser, origin, name):
         session_path, original_run, _ = image_key(initial['url'])
         snapshot = await get_json(page, origin + session_path)
         assert snapshot['run_id'] == original_run and initial['paused']
+
+        async def shows(view, state):
+            return state['paused'] and await matches(page, origin, session_path, state, view, original_run)
+
+        result['default_cockpit'] = await wait_for_state(page, 'default cockpit', lambda state: shows('cockpit', state))
+        await page.locator('[data-view="chase"]').click()
+        initial = await wait_for_state(page, 'chase baseline', lambda state: shows('chase', state))
+        snapshot = await get_json(page, origin + session_path)
         initial_tick = snapshot['tick']
         result['initial'] = {'run_id': original_run, 'tick': initial_tick, 'dom': initial}
 

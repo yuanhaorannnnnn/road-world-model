@@ -8,7 +8,7 @@
   const MAX_SYNC_STEPS = 4;
 
   const SCENARIO_LABELS = { straight: "直行道路", collision: "碰撞测试" };
-  const VIEW_LABELS = { chase: "车后跟拍", cockpit: "车载相机" };
+  const VIEW_LABELS = { chase: "车后跟拍", cockpit: "车载前向" };
   const CONTROL_KEYS = {
     KeyW: "throttle", ArrowUp: "throttle",
     KeyS: "brake", ArrowDown: "brake",
@@ -41,7 +41,7 @@
   // 单一目标态（desired）：仅由用户交互更新，驱动主循环收敛
   const desired = {
     scenario: "straight",
-    view: "chase",
+    view: "cockpit",
     paused: false,
     resetSeq: 0,
     viewSeq: 0,

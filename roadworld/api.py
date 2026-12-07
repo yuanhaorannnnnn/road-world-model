@@ -256,7 +256,7 @@ def main(argv=None):
     parser.add_argument("--road", type=Path, default=DEFAULT_ROAD)
     parser.add_argument("--checkpoint", type=Path, help="defaults to the checkpoint declared by the road manifest")
     parser.add_argument("--camera-config", type=Path)
-    parser.add_argument("--camera-width", type=int, default=480)
+    parser.add_argument("--camera-width", type=int, help="override the calibrated source camera width (96–1920)")
     parser.add_argument("--lidar-azimuth-steps", type=int, default=60)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
