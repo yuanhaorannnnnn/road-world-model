@@ -2,6 +2,7 @@
   "use strict";
 
   const TICK_SECONDS = 0.05;
+  const simulationMode = new URLSearchParams(location.search).get("mode");
   const MAX_STEER_RAD = 0.5;
   const FPS_WINDOW_MS = 1500;
   const MAX_ERRORS = 3;
@@ -76,6 +77,7 @@
   };
 
   const pressedKeys = new Set();
+  const pendingKeyActions = new Set();
   const activePointers = new Map();
 
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -87,6 +89,8 @@
   const needsSync = () =>
     hasSession() && !isTerminal() && !loop.syncExhausted &&
     (!hasFrame() || shown.view !== desired.view || auth.snap.view !== desired.view);
+
+  const shouldPauseAsync = () => document.hidden || (desired.paused && (desired.taskStarted || !needsSync()));
 
   const formatError = (err) =>
     !err ? "未知错误" : err.name === "AbortError" ? "请求超时，后端响应较慢" : err.message || String(err);
@@ -188,6 +192,7 @@
   }
 
   function isActionActive(action) {
+    if (pendingKeyActions.has(action)) return true;
     for (const code of pressedKeys) if (CONTROL_KEYS[code] === action) return true;
     for (const val of activePointers.values()) if (val === action) return true;
     return false;
@@ -211,6 +216,7 @@
       throttle: isActionActive("throttle") ? 1 : 0,
       brake: isActionActive("brake") ? 1 : 0,
     };
+    pendingKeyActions.clear();
     renderControlMeters();
     return { ...loop.control, steering_rad: Number(loop.control.steering_rad.toFixed(4)),
       ...(desired.gear === "reverse" ? { gear: "reverse" } : {}) };
@@ -232,6 +238,7 @@
   }
 
   function clearAllInputs() {
+    pendingKeyActions.clear();
     pressedKeys.clear();
     activePointers.clear();
     Object.assign(loop.control, { steering_rad: 0, throttle: 0, brake: 0 });
@@ -308,6 +315,7 @@
       : (reverseWanted ? "换 R 中" : "换 D 中");
 
     const saving = recording?.status === "saving";
+    el("simulation-mode").disabled = recordingActive || saving || Boolean(loop.taskAction);
     const start = el("btn-start-task");
     el("task-start-menu").hidden = desired.taskStarted;
     const startDisabled = !active || !hasFrame() || terminal || needsReset() ||
@@ -347,7 +355,7 @@
     if (!snap) { el("lidar-pip").hidden = true; return; }
 
     const tick = typeof snap.tick === "number" ? snap.tick : 0;
-    const timeVal = typeof snap.time_s === "number" ? snap.time_s : tick * TICK_SECONDS;
+    const timeVal = typeof snap.time_s === "number" ? snap.time_s : tick * (snap.fixed_delta_seconds ?? TICK_SECONDS);
     el("hud-tick").textContent = `Tick ${tick}`;
     el("hud-time").textContent = `${timeVal.toFixed(2)} s`;
 
@@ -441,7 +449,8 @@
     if (newCollisions.length > 0) {
       const latest = newCollisions[newCollisions.length - 1];
       auth.collisionCount += newCollisions.length;
-      const fallbackT = typeof snapshot.time_s === "number" ? snapshot.time_s : (snapshot.tick || 0) * TICK_SECONDS;
+      const fallbackT = typeof snapshot.time_s === "number" ? snapshot.time_s :
+        (snapshot.tick || 0) * (snapshot.fixed_delta_seconds ?? TICK_SECONDS);
       setCollisionUI(true, typeof latest.time_s === "number" ? latest.time_s : fallbackT);
     } else if (auth.collisionCount === 0) {
       setCollisionUI(false, null);
@@ -606,7 +615,10 @@
     setPill("pending", "创建会话中");
 
     let snapshot;
-    try { snapshot = await fetchJson("/api/sessions", { scenario: desired.scenario, view: desired.view }, 35000); }
+    const sessionOptions = { scenario: desired.scenario, view: desired.view };
+    if (simulationMode === "sync") sessionOptions.synchronous_mode = true;
+    if (simulationMode === "async") sessionOptions.asynchronous_mode = true;
+    try { snapshot = await fetchJson("/api/sessions", sessionOptions, 35000); }
     catch (err) {
       const msg = formatError(err);
       return failBoot("error", "会话创建失败", "创建驾驶会话失败", msg, "重试连接", "error", `POST /api/sessions 失败: ${msg}`, 3000);
@@ -696,17 +708,24 @@
     const reqRunId = auth.snap.run_id;
     const reqView = desired.view;
     const expectedTick = auth.snap.tick;
-    const neutral = syncMode ? desired.paused || !hasFrame() : false;
+    const asynchronous = auth.snap.asynchronous_mode;
+    const neutral = asynchronous ? desired.paused || document.hidden : syncMode && (desired.paused || !hasFrame());
     const control = neutral ? { steering_rad: 0, throttle: 0, brake: 0,
       ...(desired.gear === "reverse" ? { gear: "reverse" } : {}) } : stepControlState();
 
-    // 同步阶段按当前 tick 奇偶选择 1 或 2 步，跨过 100 ms 相机采样与投递边界
-    const steps = syncMode ? (expectedTick % 2 === 1 ? 2 : 1) : clamp(Math.round(loop.emaRttMs / 55), 1, 4);
-    const payload = { steps, control, view: reqView, run_id: reqRunId, expected_tick: expectedTick };
-    if (steps > 1) payload.observations = "latest";
+    const payload = { control, view: reqView, run_id: reqRunId };
+    if (asynchronous) {
+      payload.paused = shouldPauseAsync();
+    } else {
+      // 在 50 ms 会话中，换视角时推进到下一次相机交付。
+      const steps = auth.snap.synchronous_mode ? 1 :
+        syncMode ? (expectedTick % 2 === 1 ? 2 : 1) : clamp(Math.round(loop.emaRttMs / 55), 1, 4);
+      Object.assign(payload, { steps, expected_tick: expectedTick });
+      if (steps > 1) payload.observations = "latest";
+    }
 
     const t0 = performance.now();
-    const res = await execSessionPost("/advance", payload, 15000, reqResetSeq);
+    const res = await execSessionPost(asynchronous ? "/control" : "/advance", payload, 15000, reqResetSeq);
     if (res.aborted) return;
 
     if (res.ok) {
@@ -771,6 +790,10 @@
     if (loop.halted) return null;
     if (!hasSession()) return "bootstrap";
     if (needsReset()) return "reset";
+    if (auth.snap.asynchronous_mode) {
+      if (isTerminal()) return null;
+      return !shouldPauseAsync() || !auth.snap.paused ? "drive" : null;
+    }
     if (needsSync()) return "sync";
     if (!desired.paused && !document.hidden && !isTerminal()) return "drive";
     return null;
@@ -791,7 +814,8 @@
           const stepStart = performance.now();
           await runAdvance(false);
           if (nextTask() !== "drive") continue;
-          const targetMs = clamp(Math.round(loop.emaRttMs / 55), 1, 4) * (TICK_SECONDS * 1000);
+          const targetMs = (auth.snap.synchronous_mode || auth.snap.asynchronous_mode) ? auth.snap.fixed_delta_seconds * 1000 :
+            clamp(Math.round(loop.emaRttMs / 55), 1, 4) * (TICK_SECONDS * 1000);
           const elapsed = performance.now() - stepStart;
           if (elapsed < targetMs) await sleep(targetMs - elapsed);
         }
@@ -853,6 +877,7 @@
   function togglePause() {
     if (!hasSession() || !desired.taskStarted || isTerminal()) return;
     desired.paused = !desired.paused;
+    pendingKeyActions.clear();
     desired.pauseBannerText = "";
     if (!desired.paused) {
       shown.fpsStamps = [];
@@ -947,6 +972,14 @@
   }
 
   function bindEvents() {
+    const mode = el("simulation-mode");
+    mode.value = ["sync", "async"].includes(simulationMode) ? simulationMode : "";
+    mode.addEventListener("change", () => {
+      const url = new URL(location.href);
+      if (mode.value) url.searchParams.set("mode", mode.value);
+      else url.searchParams.delete("mode");
+      location.assign(url);
+    });
     const onClick = (btn, fn) => btn.addEventListener("click", () => { btn.blur(); fn(btn); });
     const warnPaused = (via) => {
       if (desired.paused && !isTerminal()) {
@@ -1006,7 +1039,13 @@
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.code in CONTROL_KEYS) {
         e.preventDefault();
-        if (!pressedKeys.has(e.code)) { pressedKeys.add(e.code); renderControlMeters(); warnPaused("按 Space 或"); }
+        if (!pressedKeys.has(e.code)) {
+          pressedKeys.add(e.code);
+          // 保留短于控制采样间隔的点按，直至下一条控制指令。
+          if (desired.taskStarted && !desired.paused && !isTerminal()) pendingKeyActions.add(CONTROL_KEYS[e.code]);
+          renderControlMeters();
+          warnPaused("按 Space 或");
+        }
       } else if (e.code in KEY_ACTIONS) {
         e.preventDefault();
         if (!e.repeat) KEY_ACTIONS[e.code]();
@@ -1033,7 +1072,16 @@
     window.addEventListener("blur", clearAllInputs);
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) clearAllInputs();
-      else { shown.fpsStamps = []; wakeLoop(); }
+      else shown.fpsStamps = [];
+      wakeLoop();
+    });
+    window.addEventListener("pagehide", () => {
+      const snapshot = auth.snap;
+      if (!snapshot?.asynchronous_mode || snapshot.paused) return;
+      const url = `/api/sessions/${encodeURIComponent(snapshot.session_id)}/control`;
+      const body = JSON.stringify({ run_id: snapshot.run_id, paused: true, control: {} });
+      fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true })
+        .catch(() => {});
     });
   }
 

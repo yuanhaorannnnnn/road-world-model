@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
+from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
 
@@ -162,6 +163,63 @@ class RuntimeTest(unittest.TestCase):
         with self.assertRaises(RequestError) as failure:
             self.session.observation("camera", 1, run)
         self.assertEqual(409, failure.exception.status)
+
+    def test_synchronous_ticks_deliver_one_camera_frame_per_advance(self):
+        app = Application(self.engines, self.engines.status)
+        self.addCleanup(app.close)
+        initial = app.create_session({"synchronous_mode": True, "scenario": "collision"})
+        self.assertIs(initial["synchronous_mode"], True)
+        self.assertEqual(0.1, initial["fixed_delta_seconds"])
+        with app.session(initial["session_id"]) as session:
+            for invalid in ({"steps": 2}, {"observations": "latest"}):
+                with self.assertRaises(RequestError):
+                    session.advance(invalid)
+            self.assertEqual(0, session.snapshot()["tick"])
+            self.assertEqual([], self.camera_samples)
+            for tick in (1, 2, 3):
+                state = session.advance({"expected_tick": tick - 1})
+                self.assertEqual(tick, state["tick"])
+                self.assertAlmostEqual(tick * 0.1, state["time_s"])
+                self.assertEqual(tick * 10, len(session.physics.steps))
+                camera = state["observations"]["camera"]
+                self.assertEqual(tick, camera["sequence"])
+                self.assertLessEqual(camera["delivery_time_s"], state["time_s"])
+                self.assertEqual(b"camera", session.observation("camera", tick, state["run_id"]))
+            self.assertEqual([0.01, 0.11, 0.21], [sample[0] for sample in self.camera_samples])
+            self.assertEqual([], session.trace()["skipped_observations"])
+            self.assertEqual(0.1, session.trace()["control_step_s"])
+            self.assertIs(session.reset({})["synchronous_mode"], True)
+
+    def test_asynchronous_session_advances_without_client_ticks(self):
+        app = Application(self.engines, self.engines.status)
+        self.addCleanup(app.close)
+        with self.assertRaises(RequestError):
+            app.create_session({"synchronous_mode": True, "asynchronous_mode": True})
+        initial = app.create_session({"asynchronous_mode": True, "scenario": "collision"})
+        self.assertIs(initial["asynchronous_mode"], True)
+        self.assertEqual(0.05, initial["fixed_delta_seconds"])
+        with app.session(initial["session_id"]) as session:
+            with self.assertRaises(RequestError) as failure:
+                session.advance({})
+            self.assertEqual(409, failure.exception.status)
+            deadline = monotonic() + 2
+            while session.snapshot()["tick"] < 3 and monotonic() < deadline:
+                sleep(0.01)
+            paused = session.update_async({"paused": True})
+            self.assertGreaterEqual(paused["tick"], 3)
+            self.assertGreaterEqual(paused["observations"]["camera"]["sequence"], 2)
+            self.assertEqual([], session.trace()["skipped_observations"])
+            session.update_async({"control": {"throttle": 0.5}})
+            sleep(0.12)
+            self.assertEqual(paused["tick"], session.snapshot()["tick"])
+            session.update_async({"paused": False})
+            deadline = monotonic() + 2
+            while session.snapshot()["control"]["applied"]["throttle"] == 0 and monotonic() < deadline:
+                sleep(0.01)
+            self.assertEqual(0.5, session.snapshot()["control"]["applied"]["throttle"])
+        app.delete_session(initial["session_id"])
+        self.assertFalse(session._worker.is_alive())
+        self.assertTrue(session.physics.closed)
 
     def test_stale_generated_requests_cannot_overwrite_newer_control(self):
         self.session.advance({"control": {"throttle": .25}, "available_time_s": .15})

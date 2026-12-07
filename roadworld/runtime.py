@@ -5,7 +5,8 @@ from dataclasses import dataclass
 import json
 import logging
 import math
-from threading import RLock
+from threading import Event, RLock, Thread
+from time import monotonic
 from typing import Callable
 from uuid import uuid4
 import zlib
@@ -17,6 +18,7 @@ from .recording import CameraRecording
 
 PHYSICS_MS = 10
 CONTROL_MS = 50
+SYNC_TICK_MS = 100
 ACTUATOR_DELAY_MS = 30
 CAMERA_PERIOD_MS = 100
 CAMERA_EXPOSURE_MS = 20
@@ -161,8 +163,13 @@ class Engines:
 
 
 class Session:
-    def __init__(self, engines, scenario="straight", view="chase", *, recording_root=None):
+    def __init__(self, engines, scenario="straight", view="chase", *, synchronous_mode=False, asynchronous_mode=False,
+                 recording_root=None):
         self.engines = engines
+        self.synchronous_mode = synchronous_mode
+        self.asynchronous_mode = asynchronous_mode
+        self.async_paused = False
+        self.tick_ms = SYNC_TICK_MS if synchronous_mode else CONTROL_MS
         self.session_id = uuid4().hex
         self.lock = RLock()
         self.previous_traces = {}
@@ -175,15 +182,37 @@ class Session:
         except Exception:
             self.physics.close()
             raise
+        self._stop_background = Event()
+        self._worker = None
+        if asynchronous_mode:
+            self._worker = Thread(target=self._run_background, name=f"roadworld-{self.session_id}", daemon=True)
+            self._worker.start()
 
     def close(self):
+        self._stop_background.set()
+        if self._worker is not None:
+            self._worker.join()
         with self.lock:
+            if self.closed:
+                return
             self._finish_recording("session_closed")
             self.physics.close()
             self.closed = True
             recording = self.recording
         if recording:
             recording.wait()
+
+    def _run_background(self):
+        interval = self.tick_ms / 1000
+        delay = interval
+        while not self._stop_background.wait(delay):
+            started = monotonic()
+            with self.lock:
+                if self._stop_background.is_set():
+                    return
+                if not self.async_paused and self.terminal is None:
+                    self._tick(None)
+            delay = max(0.001, interval - (monotonic() - started))
 
     def _start(self, scenario, view, state=None):
         self.run_id = uuid4().hex
@@ -195,7 +224,7 @@ class Session:
         self.actor_speed_mps = 0.0 if scenario == "collision" else 2.0
         self.actor_lateral_offset_m = 0.0
         self.actor_goal_y = self.engines.front_spawn[1]
-        self.manual = False
+        self.manual = self.asynchronous_mode
         self.actuation_queue = []
         self.actuation_order = 0
         self.requested_key = (-1.0, 0)
@@ -203,12 +232,12 @@ class Session:
         self.pending_observations = deque()
         self.sequence = dict.fromkeys(SENSOR_TIMING_MS, 0)
         self.delivered = {kind: deque(maxlen=8) for kind in SENSOR_TIMING_MS}
-        frame_limit = 1000 * TRACE_WINDOW_S // CONTROL_MS
+        frame_limit = 1000 * TRACE_WINDOW_S // self.tick_ms
         sample_limit = 1000 * TRACE_WINDOW_S // PHYSICS_MS + 1
         self.active_contacts = set()
         self.journal = {key: Retained(limit) for key, limit in (
             ("commands", frame_limit), ("actuation", frame_limit + 3), ("frames", frame_limit),
-            ("observations", frame_limit + 2), ("physics_samples", sample_limit),
+            ("observations", 1000 * TRACE_WINDOW_S // CAMERA_PERIOD_MS * 2 + 2), ("physics_samples", sample_limit),
             ("skipped_observations", frame_limit), ("events", 256),
         )}
         self.wheel_stamps = deque(maxlen=POSE_WINDOW_STEPS)
@@ -499,10 +528,20 @@ class Session:
             self.journal["events"].append({"type": self.terminal, "device": kind, "time_s": end / 1000, "error": str(error)})
 
     def advance(self, payload):
-        fields(payload, ("steps", "control", "actor", "view", "expected_tick", "run_id", "generated_time_s",
-                         "available_time_s", "observations"))
-        steps = payload.get("steps", 1)
-        if type(steps) is not int or not 1 <= steps <= 40:
+        if self.asynchronous_mode:
+            raise RequestError("asynchronous sessions advance on the server; use /control", 409)
+        return self._process_command(payload, asynchronous=False)
+
+    def update_async(self, payload):
+        if not self.asynchronous_mode:
+            raise RequestError("the /control endpoint requires an asynchronous session", 409)
+        return self._process_command(payload, asynchronous=True)
+
+    def _process_command(self, payload, *, asynchronous):
+        common = ("control", "actor", "view", "run_id", "generated_time_s", "available_time_s")
+        fields(payload, common + (("paused",) if asynchronous else ("steps", "expected_tick", "observations")))
+        steps = 0 if asynchronous else payload.get("steps", 1)
+        if not asynchronous and (type(steps) is not int or not 1 <= steps <= 40):
             raise RequestError("steps must be an integer in [1, 40]")
         with self.lock:
             self._require_run(payload.get("run_id"))
@@ -511,11 +550,16 @@ class Session:
                 raise RequestError(f"tick no longer matches, current tick is {self.tick}", 409)
             if self.terminal:
                 raise RequestError(f"run is stopped: {self.terminal}", 409)
+            paused = payload.get("paused", self.async_paused)
+            if type(paused) is not bool:
+                raise RequestError("paused must be a boolean")
             view = choice(payload.get("view", self.view), "view", VIEWS)
             if self.recording and self.recording.active and view != self.recording.view:
                 raise RequestError("the recording camera is fixed for this run", 409)
             observations = choice(payload.get("observations", "all"), "observations", ("all", "latest"))
-            batch_horizon_ms = self.elapsed_ms + steps * CONTROL_MS if observations == "latest" else None
+            if self.synchronous_mode and (steps != 1 or observations != "all"):
+                raise RequestError("synchronous mode requires one step and all observations")
+            batch_horizon_ms = self.elapsed_ms + steps * self.tick_ms if observations == "latest" else None
             now = self.elapsed_ms / 1000
             control = control_request(payload["control"]) if "control" in payload else None
             if control and control.gear == "reverse" and not getattr(self.physics, "supports_reverse", False):
@@ -534,6 +578,7 @@ class Session:
                 {"tick": self.tick, "time_s": now, "input": {k: v for k, v in payload.items() if k != "run_id"}}
             )
             self.view = view
+            self.async_paused = paused
             self.actor_speed_mps = speed
             self.actor_lateral_offset_m = lateral
             if "lateral_offset_m" in actor_payload:
@@ -542,30 +587,34 @@ class Session:
                 self.manual = True
                 self._enqueue(control, generated, available, "external")
             for _ in range(steps):
-                if not self.manual:
-                    preset = Commands(-0.08 if self.scenario == "branch" and self.tick >= BRANCH_TICK else 0.0, 0.50)
-                    if preset != self.requested:
-                        tick_s = self.elapsed_ms / 1000
-                        self._enqueue(preset, tick_s, tick_s, "preset")
-                try:
-                    for _ in range(CONTROL_MS // PHYSICS_MS):
-                        self._substep(batch_horizon_ms)
-                        if self.terminal:
-                            break
-                    if self.terminal is None and self.engines.height_at(*self.vehicle["position"][:2]) is None:
-                        self.terminal = "outside_contact_domain"
-                        self.journal["events"].append({"type": self.terminal, "time_s": self.elapsed_ms / 1000})
-                except Exception as error:
-                    LOG.exception("Physics failed in session %s at %.3fs", self.session_id, self.elapsed_ms / 1000)
-                    self.error = str(error)
-                    self.terminal = "physics_failure"
-                    self.journal["events"].append({"type": self.terminal, "time_s": self.elapsed_ms / 1000, "error": self.error})
-                self.tick += 1
-                self.journal["frames"].append(self._frame())
+                self._tick(batch_horizon_ms)
                 if self.terminal:
                     self._finish_recording(self.terminal)
                     break
             return self.snapshot()
+
+    def _tick(self, batch_horizon_ms):
+        if not self.manual:
+            turning = self.scenario == "branch" and self.elapsed_ms >= BRANCH_TICK * CONTROL_MS
+            preset = Commands(-0.08 if turning else 0.0, 0.50)
+            if preset != self.requested:
+                tick_s = self.elapsed_ms / 1000
+                self._enqueue(preset, tick_s, tick_s, "preset")
+        try:
+            for _ in range(self.tick_ms // PHYSICS_MS):
+                self._substep(batch_horizon_ms)
+                if self.terminal:
+                    break
+            if self.terminal is None and self.engines.height_at(*self.vehicle["position"][:2]) is None:
+                self.terminal = "outside_contact_domain"
+                self.journal["events"].append({"type": self.terminal, "time_s": self.elapsed_ms / 1000})
+        except Exception as error:
+            LOG.exception("Physics failed in session %s at %.3fs", self.session_id, self.elapsed_ms / 1000)
+            self.error = str(error)
+            self.terminal = "physics_failure"
+            self.journal["events"].append({"type": self.terminal, "time_s": self.elapsed_ms / 1000, "error": self.error})
+        self.tick += 1
+        self.journal["frames"].append(self._frame())
 
     def _control_snapshot(self):
         return {"requested": self.requested.as_dict(), "applied": self.applied.as_dict(), "feedback": self.vehicle["bus"]}
@@ -588,6 +637,8 @@ class Session:
                 "view": self.view, **self._frame(),
                 "capabilities": {"recording": self.recording_root is not None,
                                  "reverse": getattr(self.physics, "supports_reverse", False)},
+                "synchronous_mode": self.synchronous_mode, "fixed_delta_seconds": self.tick_ms / 1000,
+                "asynchronous_mode": self.asynchronous_mode, "paused": self.async_paused,
                 "observations": {kind: queue[-1][0] if queue else None for kind, queue in self.delivered.items()},
                 "events": list(self.journal["events"]), "trace_retention": self._trace_retention(), "status": self._status(),
                 **({"recording": self.recording.snapshot()} if self.recording else {}),
@@ -617,9 +668,11 @@ class Session:
             return {
                 "schema": "roadworld.trace.v1", "session_id": self.session_id, "run_id": self.run_id,
                 "engines": self.engines.status, "world_frame": "+X forward, +Y left, +Z up",
-                "physics_step_s": PHYSICS_MS / 1000, "control_step_s": CONTROL_MS / 1000,
+                "physics_step_s": PHYSICS_MS / 1000, "control_step_s": self.tick_ms / 1000,
                 "actuator_delay_s": ACTUATOR_DELAY_MS / 1000,
-                "create": {"scenario": self.scenario, "view": self.initial_view}, "initial": self.initial_snapshot,
+                "create": {"scenario": self.scenario, "view": self.initial_view,
+                           "synchronous_mode": self.synchronous_mode, "asynchronous_mode": self.asynchronous_mode},
+                "initial": self.initial_snapshot,
                 **history, "status": self._status(), "retention": self._trace_retention(),
             }
 

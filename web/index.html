@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>实车道路世界模型驾驶台</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=sim-modes-2" />
 </head>
 <body>
   <div class="app-shell">
@@ -26,6 +26,14 @@
       </div>
 
       <div class="topbar-controls">
+        <label class="control-cluster">
+          <span class="cluster-label">仿真模式</span>
+          <select id="simulation-mode" class="tool-btn" title="切换模式会创建新的仿真会话">
+            <option value="">批量推进</option>
+            <option value="sync">同步</option>
+            <option value="async">异步</option>
+          </select>
+        </label>
         <details class="scenario-menu" id="scenario-menu">
           <summary class="tool-btn">
             <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -281,6 +289,6 @@
     </footer>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=sim-modes-3"></script>
 </body>
 </html>

@@ -71,9 +71,17 @@ class Application:
         return RoadSurface(Path(road["path"]) / road["contact"]["coverage"])
 
     def create_session(self, payload):
-        fields(payload, ("scenario", "view"))
+        fields(payload, ("scenario", "view", "synchronous_mode", "asynchronous_mode"))
         scenario = choice(payload.get("scenario", "straight"), "scenario", SCENARIOS)
         view = choice(payload.get("view", "chase"), "view", VIEWS)
+        synchronous_mode = payload.get("synchronous_mode", False)
+        if type(synchronous_mode) is not bool:
+            raise RequestError("synchronous_mode must be a boolean")
+        asynchronous_mode = payload.get("asynchronous_mode", False)
+        if type(asynchronous_mode) is not bool:
+            raise RequestError("asynchronous_mode must be a boolean")
+        if synchronous_mode and asynchronous_mode:
+            raise RequestError("choose either synchronous_mode or asynchronous_mode")
         if self.engines is None:
             raise RequestError(self.status["error"] or "simulation is unavailable", 503)
         with self.lock:
@@ -86,7 +94,8 @@ class Application:
                 if monotonic() - evict.touched < RECENT_SESSION_S:
                     raise RequestError("all session slots were used recently, retry shortly", 503)
             try:
-                session = Session(self.engines, scenario, view, recording_root=self.recordings)
+                session = Session(self.engines, scenario, view, synchronous_mode=synchronous_mode,
+                                  asynchronous_mode=asynchronous_mode, recording_root=self.recordings)
             except Exception as error:
                 raise RequestError(f"PhysX session creation failed: {error}", 503) from error
             snapshot = session.snapshot()
@@ -225,6 +234,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(session.start_recording(self._body()))
         if method == "POST" and action == "finish":
             return self._json(session.finish(self._body()))
+        if method == "POST" and action == "control":
+            return self._json(session.update_async(self._body()))
         if method == "GET":
             if action is None:
                 return self._json(session.snapshot())

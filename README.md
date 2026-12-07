@@ -26,7 +26,9 @@
 - **视觉渲染**：输入仍为 `Street Gaussians`（SG）现成 Waymo `002` 已训练权重（`iteration_50000.pth`），由单独安装的官方 `StreetCrafter`（SC）原生 `StreetGaussianModel` 加载，并由 `StreetGaussianRenderer.render_novel_view` 单帧生成背景 RGB、深度、透明度与天空（SC 内部依赖 `gsplat`、`nvdiffrast`）。旧 SG 天空参数为线性 RGB，SC 接受 logits，兼容转换仅在加载时执行；**本轮未进行 StreetCrafter 训练与偏轨蒸馏**。保留既有相机时序、坐标换算及仿真自车/前车的网格遮挡合成；录制交通流不进入驾驶页。
 - **动力学与接触**：`NVIDIA PhysX 5 Vehicle2` 参考车与实采点云拟合的路面/路缘网格接触，支持刚体障碍物底盘碰撞事件；前车按场景走运动学代理。
 - **几何 LiDAR**：在 `visible_surface.npz`（250,321 个体素拟合面元）与前车代理网格上做 BVH 射线求交，属于**未设备标定的几何预览**（`hardware_calibrated: false`）。
-- **虚拟时序**：`100 Hz` 物理（`0.01 s`）、`0.05 s` 即 `20 Hz` 控制（含 `30 ms` 执行器延迟）、`10 Hz` 相机（20 ms 曝光 + 20 ms 延迟）与 LiDAR 扫描（30 ms 延迟）；**均为虚拟仿真时间，不承诺墙钟实时性**。
+- **虚拟时序**：物理子步 `10 ms`，执行器延迟 `30 ms`。相机和 LiDAR 均按 `10 Hz` 采样。相机曝光与交付延迟各 `20 ms`，LiDAR 交付延迟 `30 ms`。默认会话按 `50 ms` Tick 推进，可一次请求推进多个 Tick。
+- **同步模式**：打开驾驶台的 `/?mode=sync`，或在 `POST /api/sessions` 中传 `{"synchronous_mode":true}`。每次 `POST /api/sessions/{id}/advance` 推进一个 `100 ms` Tick，执行 10 个物理子步。相机按自己的采样时钟触发渲染，响应返回本步采样的相机观测及时间戳。调用方用完这一帧再请求下一步。LiDAR 保留自己的采样与交付时序。以上频率均按仿真时间计算。
+- **异步模式**：在驾驶台顶部「仿真模式」选「异步」，也可打开 `/?mode=async` 或创建会话时传 `{"asynchronous_mode":true}`。服务端自行按 `50 ms` 固定步长推进，墙钟以实时速度为目标，渲染慢时仿真也会放慢。相机仍按 `100 ms` 仿真时间采样并触发 SC。客户端用 `POST /api/sessions/{id}/control` 提交控制或 `paused`，用 `GET /api/sessions/{id}` 读取最新快照。切换模式会创建新会话。
 - **轨迹窗口**：导出 `roadworld.trace.v1` JSON 仅保留最近约 **60 仿真秒**有限窗口，超过该窗口会丢弃早期帧与指令，是否完整以返回中的 `retention` / `trace_retention` 字段为准，勿声称完整记录全过程。
 
 ## 环境、编译与本地路径
