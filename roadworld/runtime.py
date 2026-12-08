@@ -1,6 +1,7 @@
 """Fixed-step ownership of a road simulation, vehicle and delivered observations."""
 
 from collections import deque
+from copy import deepcopy
 from dataclasses import dataclass
 import json
 import logging
@@ -13,7 +14,11 @@ import zlib
 
 import numpy as np
 
+from .protocol import (NEUTRAL, ROAD_AXES, RequestError, VehicleControl,
+                       choice, control_request, fields, number, sensor_header, simulation_header)
 from .recording import CameraRecording
+from .scenarios import SCENARIOS, scenario_actors
+from .scenario_editor import covered_height, lead_actor
 
 
 PHYSICS_MS = 10
@@ -30,24 +35,14 @@ SENSOR_TIMING_MS = {
     "camera": (CAMERA_PERIOD_MS, CAMERA_EXPOSURE_MS, CAMERA_DELAY_MS),
     "lidar": (LIDAR_PERIOD_MS, LIDAR_PERIOD_MS, LIDAR_DELAY_MS),
 }
-STEERING_LIMIT_RAD = math.radians(30)
-FRONT_VEHICLE_ID = 1
 EGO_VEHICLE_ID = 2
-FRONT_HALF_EXTENTS = (2.15, 0.88, 0.67)
 EGO_HALF_EXTENTS = (2.25, 0.86, 0.46)
 BRANCH_TICK = 40
 ARCHIVED_TRACES = 8
 TRACE_WINDOW_S = 60
 POSE_WINDOW_STEPS = 64
-SCENARIOS = ("straight", "branch", "collision")
 VIEWS = ("chase", "cockpit")
 LOG = logging.getLogger(__name__)
-
-
-class RequestError(ValueError):
-    def __init__(self, message, status=400):
-        super().__init__(message)
-        self.status = status
 
 
 class Retained(deque):
@@ -59,50 +54,6 @@ class Retained(deque):
         if len(self) == self.maxlen:
             self.dropped += 1
         super().append(value)
-
-
-@dataclass(frozen=True)
-class Commands:
-    steering_rad: float = 0.0
-    throttle: float = 0.0
-    brake: float = 0.0
-    gear: str = "forward"
-
-    def as_dict(self):
-        return vars(self).copy()
-
-
-NEUTRAL = Commands()
-
-
-def number(value, name, minimum, maximum):
-    if type(value) not in (float, int) or not minimum <= value <= maximum:
-        raise RequestError(f"{name} must be a number in [{minimum}, {maximum}]")
-    return float(value)
-
-
-def choice(value, name, choices):
-    if value not in choices:
-        raise RequestError(f"{name} must be one of {', '.join(choices)}")
-    return value
-
-
-def fields(payload, allowed):
-    if not isinstance(payload, dict):
-        raise RequestError("the JSON body must be an object")
-    extra = payload.keys() - set(allowed)
-    if extra:
-        raise RequestError(f"unknown field: {min(extra)}")
-
-
-def control_request(payload):
-    fields(payload, ("steering_rad", "throttle", "brake", "gear"))
-    return Commands(
-        number(payload.get("steering_rad", 0.0), "steering_rad", -STEERING_LIMIT_RAD, STEERING_LIMIT_RAD),
-        number(payload.get("throttle", 0.0), "throttle", 0.0, 1.0),
-        number(payload.get("brake", 0.0), "brake", 0.0, 1.0),
-        choice(payload.get("gear", "forward"), "gear", ("forward", "reverse")),
-    )
 
 
 def pose_matrix(position, orientation):
@@ -157,14 +108,16 @@ class Engines:
     render_lidar: Callable
     status: dict
     spawn: tuple
-    front_spawn: tuple
+    front_spawn: tuple | None
     yaw: float = 0.0
     recorded_time_origin_s: float = 0.0
+    controller: str = "manual"
+    controller_factory: Callable | None = None
 
 
 class Session:
     def __init__(self, engines, scenario="straight", view="chase", *, synchronous_mode=False, asynchronous_mode=False,
-                 recording_root=None):
+                 recording_root=None, editor=None):
         self.engines = engines
         self.synchronous_mode = synchronous_mode
         self.asynchronous_mode = asynchronous_mode
@@ -176,9 +129,11 @@ class Session:
         self.closed = False
         self.recording_root = recording_root
         self.recording = None
-        self.physics = engines.physics_factory()
+        self.editor = editor
+        self.physics, actors = self._new_physics(scenario)
         try:
-            self._start(scenario, view)
+            state = self._scenario_state(self.physics.state(), actors)
+            self._start(scenario, view, state, actors, controller=self._new_controller())
         except Exception:
             self.physics.close()
             raise
@@ -187,6 +142,22 @@ class Session:
         if asynchronous_mode:
             self._worker = Thread(target=self._run_background, name=f"roadworld-{self.session_id}", daemon=True)
             self._worker.start()
+
+    def _new_physics(self, scenario):
+        if scenario == "editor":
+            if self.editor is None:
+                raise RequestError("no editable scenario in this session")
+            ego = self.editor["ego"]
+            clearance = self.engines.spawn[2] - self.engines.height_at(*self.engines.spawn[:2])
+            z = covered_height(self.engines.height_at, ego) + clearance
+            actor = lead_actor(self.editor, self.engines.height_at)
+            if math.dist(actor.position[:2], (ego["x_m"], ego["y_m"])) < 4.5:
+                raise RequestError("vehicle spawn separation must be at least 4.5 m")
+            return self.engines.physics_factory(
+                (actor,), ego_pose=((ego["x_m"], ego["y_m"], z), ego["yaw_rad"])
+            ), (actor,)
+        actors = scenario_actors(scenario, self.engines.front_spawn, self.engines.yaw)
+        return self.engines.physics_factory(actors), actors
 
     def close(self):
         self._stop_background.set()
@@ -214,17 +185,38 @@ class Session:
                     self._tick(None)
             delay = max(0.001, interval - (monotonic() - started))
 
-    def _start(self, scenario, view, state=None):
+    def _new_controller(self):
+        if self.engines.controller_factory is None:
+            return None
+        controller = self.engines.controller_factory()
+        if not callable(controller):
+            raise TypeError("control source factory must return a callable")
+        return controller
+
+    @staticmethod
+    def _scenario_state(state, actors):
+        state.validate()
+        if any(actor.id not in state.actors for actor in actors):
+            raise ValueError("simulator did not initialize the scenario actors")
+        return state
+
+    def _start(self, scenario, view, state, actors, *, controller=None):
         self.run_id = uuid4().hex
         self.scenario = scenario
         self.initial_view = self.view = view
         self.tick = self.elapsed_ms = 0
         self.error = self.terminal = None
         self.requested = self.applied = NEUTRAL
-        self.actor_speed_mps = 0.0 if scenario == "collision" else 2.0
+        self.scenario_actors = actors
+        self.front_actor = actors[0] if actors else None
+        self.scenario_result = ({"brake_time_s": None, "stop_position_m": None, "min_center_distance_m": None,
+                                 "collision": False} if scenario == "editor" else None)
+        self.actor_speed_mps = self.front_actor.speed_mps if self.front_actor else 0.0
         self.actor_lateral_offset_m = 0.0
-        self.actor_goal_y = self.engines.front_spawn[1]
-        self.manual = self.asynchronous_mode
+        self.actor_goal_y = self.front_actor.position[1] if self.front_actor else 0.0
+        self.manual = self.asynchronous_mode or self.engines.controller != "manual"
+        self.controller = controller
+        self.controller_sequence = 0
         self.actuation_queue = []
         self.actuation_order = 0
         self.requested_key = (-1.0, 0)
@@ -293,46 +285,45 @@ class Session:
         fields(payload, ("scenario", "view", "run_id"))
         with self.lock:
             self._require_run(payload.get("run_id"))
-            scenario = choice(payload.get("scenario", self.scenario), "scenario", SCENARIOS)
+            scenario = choice(payload.get("scenario", self.scenario), "scenario", (*SCENARIOS, "editor"))
             view = choice(payload.get("view", self.view), "view", VIEWS)
             previous = self.trace()
             archive = zlib.compress(json.dumps(previous, allow_nan=False, separators=(",", ":")).encode(), level=1)
-            replacement = self.engines.physics_factory()
+            replacement, actors = self._new_physics(scenario)
             try:
-                state = replacement.state()
+                state = self._scenario_state(replacement.state(), actors)
+                controller = self._new_controller()
             except Exception:
                 replacement.close()
                 raise
             self._finish_recording("reset")
             old = self.physics
             self.physics = replacement
-            self._start(scenario, view, state)
+            self._start(scenario, view, state, actors, controller=controller)
             old.close()
             self.previous_traces[previous["run_id"]] = archive
             if len(self.previous_traces) > ARCHIVED_TRACES:
                 self.previous_traces.pop(next(iter(self.previous_traces)))
             return self.snapshot()
 
-    def _read_physics(self, vehicle=None):
-        vehicle = self.physics.state() if vehicle is None else vehicle
-        obstacles = vehicle.pop("obstacles")
+    def _read_physics(self, state):
+        vehicle = state.vehicle
         samples = self.journal["physics_samples"]
-        speed = 0.0
-        if samples:
-            previous = samples[-1]["actor"]["position"]
-            current = obstacles[0]["position"]
-            speed = math.hypot(current[0] - previous[0], current[1] - previous[1]) * 1000 / PHYSICS_MS
-        self.vehicle = vehicle
-        self.actor = {
-            "id": FRONT_VEHICLE_ID,
-            **obstacles[0],
-            "speed_mps": speed,
-            "target_speed_mps": self.actor_speed_mps,
-        }
+        self.vehicle = {"speed": vehicle["bus"]["speed_mps"], **vehicle}
+        self.actor = None
+        if self.front_actor:
+            front = state.actors[self.front_actor.id]
+            speed = 0.0
+            if samples:
+                previous = samples[-1]["actor"]["position"]
+                speed = math.hypot(*(new - old for new, old in zip(front["position"][:2], previous[:2])))
+                speed *= 1000 / PHYSICS_MS
+            self.actor = {**front, "id": self.front_actor.id, "speed_mps": speed,
+                          "target_speed_mps": self.actor_speed_mps}
         self.wheel_stamps.append((self.elapsed_ms, vehicle))
         samples.append({
             "time_s": self.elapsed_ms / 1000, "vehicle": {key: vehicle[key] for key in ("position", "orientation")},
-            "actor": {key: self.actor[key] for key in ("position", "orientation")},
+            "actor": {key: self.actor[key] for key in ("position", "orientation")} if self.actor else None,
         })
         return {"vehicle": self.vehicle, "actor": self.actor}
 
@@ -353,7 +344,8 @@ class Session:
         # Exposure settings put the current midpoint on the native integration grid.
         for stamp_ms, vehicle in reversed(self.wheel_stamps):
             if stamp_ms == midpoint_ms:
-                return np.stack([pose_matrix(wheel["position"], wheel["orientation"]) for wheel in vehicle["wheels"]])
+                wheels = vehicle["wheels"]
+                return np.asarray([pose_matrix(wheel["position"], wheel["orientation"]) for wheel in wheels]).reshape(-1, 4, 4)
         raise RuntimeError(f"missing wheel poses at camera midpoint {midpoint_ms}ms")
 
     def _enqueue(self, control, generated_s, available_s, source):
@@ -362,6 +354,7 @@ class Session:
         request = {
             "sequence": self.actuation_order,
             "source": source,
+            "request_tick": self.tick,
             "generated_time_s": generated_s,
             "available_time_s": available_s,
             "scheduled_effective_time_s": due_ms / 1000,
@@ -401,27 +394,43 @@ class Session:
             self.applied_key, self.applied = winner, control
 
     def _drive_actor(self):
+        if self.front_actor is None:
+            return
         x, y, _ = self.actor["position"]
-        forward_x, forward_y = math.cos(self.engines.yaw), math.sin(self.engines.yaw)
-        current_lateral = y - (x - self.engines.front_spawn[0]) * math.tan(self.engines.yaw)
-        lateral_delta = self.actor_goal_y - current_lateral
+        yaw = self.front_actor.yaw
+        forward_x, forward_y = math.cos(yaw), math.sin(yaw)
+        current_lateral = (y if self.scenario == "editor" else
+                           y - (x - self.front_actor.position[0]) * math.tan(yaw))
+        lateral_delta = 0 if self.scenario == "editor" else self.actor_goal_y - current_lateral
         lateral_delta = float(np.clip(lateral_delta, -0.02, 0.02))
         if self.actor_speed_mps == 0 and abs(lateral_delta) < 1e-7:
             return
-        x += self.actor_speed_mps * PHYSICS_MS / 1000 * forward_x
-        y += self.actor_speed_mps * PHYSICS_MS / 1000 * forward_y + lateral_delta
+        distance = self.actor_speed_mps * PHYSICS_MS / 1000
+        if self.scenario == "editor" and self.elapsed_ms > self.editor["brake"]["time_s"] * 1000 + 1e-7:
+            if self.scenario_result["brake_time_s"] is None:
+                self.scenario_result["brake_time_s"] = self.elapsed_ms / 1000
+                self.journal["events"].append({"type": "lead_brake", "time_s": self.elapsed_ms / 1000})
+            acceleration = self.editor["brake"]["deceleration_mps2"]
+            braking_dt = min(PHYSICS_MS / 1000, self.actor_speed_mps / acceleration)
+            speed = max(0.0, self.actor_speed_mps - acceleration * braking_dt)
+            distance = (self.actor_speed_mps + speed) * braking_dt / 2
+            self.actor_speed_mps = speed if speed > 1e-9 else 0.0
+        x += distance * forward_x
+        y += distance * forward_y + lateral_delta
         height = self.engines.height_at(x, y)
         if height is None:
             self.actor_speed_mps = 0.0
             self.actor_goal_y = current_lateral
             self.journal["events"].append({"type": "actor_outside_contact_domain", "time_s": self.elapsed_ms / 1000})
+            if self.scenario == "editor":
+                self.terminal = "lead_outside_contact_domain"
             return
-        self.physics.set_obstacle_target(0, (x, y, height + FRONT_HALF_EXTENTS[2]), self.engines.yaw)
+        self.physics.set_actor_target(self.front_actor.id, (x, y, height + self.front_actor.half_extents[2]), yaw)
 
     def _record_contacts(self):
         groups = {}
         for contact in self.vehicle["chassis_contacts"]:
-            pair = (contact["other"], contact.get("obstacle_index"))
+            pair = (contact["other"], contact["actor_id"])
             groups.setdefault(pair, []).append(contact)
         active = self.active_contacts.intersection(groups)
         for pair, contacts in groups.items():
@@ -432,7 +441,7 @@ class Session:
                     "type": "chassis_collision",
                     "time_s": self.elapsed_ms / 1000,
                     "other": contact["other"],
-                    "actor_id": FRONT_VEHICLE_ID if contact["other"] == "obstacle" else None,
+                    "actor_id": contact["actor_id"],
                     "contact": contact,
                     "contacts": contacts,
                 }
@@ -444,13 +453,12 @@ class Session:
         sequence = self.sequence[kind]
         delivery_ms = end_ms + delay_ms
         stamp = {
-            "sequence": sequence,
-            "sample_start_s": start_ms / 1000,
-            "sample_end_s": end_ms / 1000,
-            "delivery_time_s": delivery_ms / 1000,
-            "url": f"/api/sessions/{self.session_id}/{kind}?sequence={sequence}&run_id={self.run_id}",
             **metadata,
+            **sensor_header(self.session_id, self.run_id, kind, sequence, start_ms, end_ms, delivery_ms),
+            "url": f"/api/sessions/{self.session_id}/{kind}?sequence={sequence}&run_id={self.run_id}",
         }
+        device = metadata.get("device_id") or kind
+        stamp["sensor_id"] = f'{device}:{metadata["view"]}' if kind == "camera" else device
         if kind == "camera" and self.recording:
             self.recording.append(stamp, data)
         if kind == "lidar":
@@ -463,7 +471,7 @@ class Session:
         midpoint_ms = (start + end) // 2
         midpoint_s = midpoint_ms / 1000
         ego_pose = self._pose_at(midpoint_s)
-        actor_pose = self._pose_at(midpoint_s, actor=True)
+        actor_pose = self._pose_at(midpoint_s, actor=True) if self.front_actor else None
         camera_override = chase_camera(ego_pose) if self.view == "chase" else None
         wheel_poses = self._wheels_at_camera_midpoint(midpoint_ms) if camera_override is not None else None
         picture, metadata = self.engines.render_camera(
@@ -471,9 +479,13 @@ class Session:
         )
         return picture, dict(view=self.view, pose_time_s=midpoint_s, exposure_model="midpoint_global", **metadata)
 
+    def _front_pose_at(self, time_s):
+        return self._pose_at(time_s, actor=True)
+
     def _run_lidar(self, start, end):
         scan = self.engines.render_lidar(
-            start / 1000, end / 1000, self._pose_at, lambda time_s: self._pose_at(time_s, actor=True)
+            start / 1000, end / 1000, self._pose_at,
+            self._front_pose_at if self.front_actor else None
         )
         return scan, {
             "device_id": scan.get("device_id"), "world_from_ego_at_start": self._pose_at(start / 1000).tolist(),
@@ -493,26 +505,37 @@ class Session:
     def _substep(self, batch_horizon_ms):
         self._apply_queued_control()
         self._drive_actor()
-        state = self.physics.step(
-            throttle=self.applied.throttle,
-            brake=self.applied.brake,
-            steer=self.applied.steering_rad / STEERING_LIMIT_RAD,
-            dt=PHYSICS_MS / 1000,
-            **({"gear": "reverse"} if self.applied.gear == "reverse" else {}),
-        )
+        state = self.physics.step(self.applied, PHYSICS_MS / 1000)
         self.elapsed_ms += PHYSICS_MS
+        state.validate()
         self._read_physics(state)
         self._record_contacts()
+        if self.scenario_result is not None:
+            self._measure_editor()
         self._deliver_ready()
         for kind, render in (("camera", self._run_camera), ("lidar", self._run_lidar)):
             period, exposure, delay = SENSOR_TIMING_MS[kind]
             if not self.terminal and (self.elapsed_ms - exposure) % period == 0:
                 self._sample(kind, render, self.elapsed_ms - exposure, period, delay, batch_horizon_ms)
 
+    def _measure_editor(self):
+        result = self.scenario_result
+        distance = math.dist(self.vehicle["position"][:2], self.actor["position"][:2])
+        previous = result["min_center_distance_m"]
+        result["min_center_distance_m"] = distance if previous is None else min(previous, distance)
+        result["collision"] |= any(item["actor_id"] == self.front_actor.id
+                                   for item in self.vehicle["chassis_contacts"])
+        if (self.terminal is None and result["brake_time_s"] is not None
+                and result["stop_position_m"] is None and self.actor["speed_mps"] < 1e-8):
+            result["stop_position_m"] = list(self.actor["position"])
+        if self.terminal is None and self.elapsed_ms > self.editor["duration_s"] * 1000 + 1e-7:
+            self.terminal = "scenario_complete"
+
     def _sample(self, kind, render, start, period, delay, batch_horizon_ms):
         end = self.elapsed_ms
         recording_camera = kind == "camera" and self.recording and self.recording.active
-        if not recording_camera and batch_horizon_ms is not None and end + period + delay <= batch_horizon_ms:
+        if (self.controller is None and not recording_camera and batch_horizon_ms is not None
+                and end + period + delay <= batch_horizon_ms):
             self.journal["skipped_observations"].append({
                 "device": kind, "sample_start_s": start / 1000,
                 "sample_end_s": end / 1000, "reason": "intermediate_bulk_observation",
@@ -562,14 +585,20 @@ class Session:
             batch_horizon_ms = self.elapsed_ms + steps * self.tick_ms if observations == "latest" else None
             now = self.elapsed_ms / 1000
             control = control_request(payload["control"]) if "control" in payload else None
+            if control is not None and self.controller is not None:
+                raise RequestError("this session uses a configured controller", 409)
             if control and control.gear == "reverse" and not getattr(self.physics, "supports_reverse", False):
-                raise RequestError("the active PhysX library does not support reverse", 503)
+                raise RequestError("the active simulator does not support reverse", 503)
             if control is None and ({"generated_time_s", "available_time_s"} & payload.keys()):
                 raise RequestError("control timestamps require a control request")
             generated = number(payload.get("generated_time_s", now), "generated_time_s", 0.0, now)
             available = number(payload.get("available_time_s", now), "available_time_s", now, now + 1.0)
             actor_payload = payload.get("actor", {})
             fields(actor_payload, ("speed_mps", "lateral_offset_m"))
+            if actor_payload and self.scenario == "editor":
+                raise RequestError("the scenario controls the lead vehicle")
+            if actor_payload and self.front_actor is None:
+                raise RequestError("this scenario has no front actor to control")
             speed = number(actor_payload.get("speed_mps", self.actor_speed_mps), "speed_mps", 0.0, 20.0)
             lateral = number(
                 actor_payload.get("lateral_offset_m", self.actor_lateral_offset_m), "lateral_offset_m", -3.5, 3.5
@@ -582,21 +611,51 @@ class Session:
             self.actor_speed_mps = speed
             self.actor_lateral_offset_m = lateral
             if "lateral_offset_m" in actor_payload:
-                self.actor_goal_y = self.engines.front_spawn[1] + lateral
+                self.actor_goal_y = self.front_actor.position[1] + lateral
             if control is not None:
                 self.manual = True
                 self._enqueue(control, generated, available, "external")
             for _ in range(steps):
                 self._tick(batch_horizon_ms)
                 if self.terminal:
-                    self._finish_recording(self.terminal)
                     break
             return self.snapshot()
 
+    def _plan_from_observations(self):
+        camera = self.delivered["camera"]
+        if not camera or camera[-1][0]["sequence"] == self.controller_sequence:
+            return
+        camera_stamp, jpeg = camera[-1]
+        lidar = self.delivered["lidar"]
+        tick_s = self.elapsed_ms / 1000
+        try:
+            decision = self.controller({
+                **simulation_header(self.session_id, self.run_id), "tick": self.tick, "time_s": tick_s,
+                "vehicle": deepcopy(self.vehicle),
+                "camera": {"stamp": deepcopy(camera_stamp), "jpeg": jpeg},
+                "lidar": deepcopy({**lidar[-1][1], **lidar[-1][0]}) if lidar else None,
+            })
+            control = control_request(decision.as_dict() if isinstance(decision, VehicleControl) else decision)
+            if control.gear == "reverse" and not getattr(self.physics, "supports_reverse", False):
+                raise ValueError("the active simulator does not support reverse")
+        except Exception as error:
+            LOG.exception("Configured controller failed in session %s", self.session_id)
+            self.error = str(error)
+            self.terminal = "controller_failure"
+            self.journal["events"].append({"type": self.terminal, "time_s": tick_s, "error": self.error})
+            return
+        self.controller_sequence = camera_stamp["sequence"]
+        self._enqueue(control, tick_s, tick_s, "controller")
+
     def _tick(self, batch_horizon_ms):
+        if self.controller is not None:
+            self._plan_from_observations()
+            if self.terminal:
+                self._finish_recording(self.terminal)
+                return
         if not self.manual:
             turning = self.scenario == "branch" and self.elapsed_ms >= BRANCH_TICK * CONTROL_MS
-            preset = Commands(-0.08 if turning else 0.0, 0.50)
+            preset = VehicleControl(-0.08 if turning else 0.0, 0.50)
             if preset != self.requested:
                 tick_s = self.elapsed_ms / 1000
                 self._enqueue(preset, tick_s, tick_s, "preset")
@@ -615,6 +674,8 @@ class Session:
             self.journal["events"].append({"type": self.terminal, "time_s": self.elapsed_ms / 1000, "error": self.error})
         self.tick += 1
         self.journal["frames"].append(self._frame())
+        if self.terminal:
+            self._finish_recording(self.terminal)
 
     def _control_snapshot(self):
         return {"requested": self.requested.as_dict(), "applied": self.applied.as_dict(), "feedback": self.vehicle["bus"]}
@@ -633,13 +694,15 @@ class Session:
         with self.lock:
             self._require_run(None)
             return {
-                "session_id": self.session_id, "run_id": self.run_id, "scenario": self.scenario,
-                "view": self.view, **self._frame(),
+                **simulation_header(self.session_id, self.run_id), "scenario": self.scenario,
+                "view": self.view, "control_source": self.engines.controller, **self._frame(),
                 "capabilities": {"recording": self.recording_root is not None,
+                                 "manual_control": self.engines.controller == "manual",
                                  "reverse": getattr(self.physics, "supports_reverse", False)},
                 "synchronous_mode": self.synchronous_mode, "fixed_delta_seconds": self.tick_ms / 1000,
                 "asynchronous_mode": self.asynchronous_mode, "paused": self.async_paused,
                 "observations": {kind: queue[-1][0] if queue else None for kind, queue in self.delivered.items()},
+                **({"scenario_result": self.scenario_result.copy()} if self.scenario_result is not None else {}),
                 "events": list(self.journal["events"]), "trace_retention": self._trace_retention(), "status": self._status(),
                 **({"recording": self.recording.snapshot()} if self.recording else {}),
             }
@@ -666,12 +729,14 @@ class Session:
             for key in ("actuation", "observations"):
                 history[key] = [entry.copy() for entry in history[key]]
             return {
-                "schema": "roadworld.trace.v1", "session_id": self.session_id, "run_id": self.run_id,
-                "engines": self.engines.status, "world_frame": "+X forward, +Y left, +Z up",
+                "schema": "roadworld.trace.v1", **simulation_header(self.session_id, self.run_id),
+                "engines": self.engines.status, "world_frame": ROAD_AXES,
                 "physics_step_s": PHYSICS_MS / 1000, "control_step_s": self.tick_ms / 1000,
                 "actuator_delay_s": ACTUATOR_DELAY_MS / 1000,
                 "create": {"scenario": self.scenario, "view": self.initial_view,
-                           "synchronous_mode": self.synchronous_mode, "asynchronous_mode": self.asynchronous_mode},
+                           "synchronous_mode": self.synchronous_mode, "asynchronous_mode": self.asynchronous_mode,
+                           **({"editor": self.editor} if self.scenario_result is not None else {})},
+                **({"scenario_result": self.scenario_result.copy()} if self.scenario_result is not None else {}),
                 "initial": self.initial_snapshot,
                 **history, "status": self._status(), "retention": self._trace_retention(),
             }

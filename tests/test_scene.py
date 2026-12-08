@@ -1,10 +1,9 @@
-from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 
-from roadworld import physics
+from roadworld import physx_adapter
 from roadworld.engines import _prepare_physics
 from roadworld.scene import RoadSurface
 
@@ -39,9 +38,9 @@ def test_physics_uses_the_manifest_coverage_file(tmp_path, monkeypatch):
     for filename, z in [('road_grid.npz', 1.), ('coverage.npz', 9.)]:
         np.savez(tmp_path / filename, x_m=[0., 20.], y_m=[0., 1.],
                  vertex_z_m=[[z, z], [z, z]], valid_cells=[[True]])
-    state = {'obstacles': [None], 'wheels': [None] * 4}
-    probe = SimpleNamespace(state=lambda: state)
-    monkeypatch.setattr(physics, 'PhysXVehicle', lambda *args, **kwargs: nullcontext(probe))
+    state = SimpleNamespace(validate=lambda: None)
+    probe = SimpleNamespace(state=lambda: state, close=lambda: None)
+    monkeypatch.setattr(physx_adapter, 'PhysXSimulator', lambda *args, **kwargs: probe)
     manifest = {'contact': {'mesh': 'mesh.npz', 'coverage': 'road_grid.npz'},
                 'spawn': {'x_m': 2., 'y_m': .5, 'yaw_rad': 0.}}
 

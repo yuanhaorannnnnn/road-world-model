@@ -11,6 +11,8 @@ from typing import Callable, Iterable
 import numpy as np
 from numba import njit
 
+from .protocol import WORLD_FRAME_ID
+
 
 @njit(cache=True)
 def _box_interval(origin, direction, bounds, limit):
@@ -368,7 +370,7 @@ class LidarScan:
             "device_profile": self.device_profile,
             "sample_start_s": self.sample_start_s,
             "sample_end_s": self.sample_end_s,
-            "frame_id": "road_world",
+            "frame_id": WORLD_FRAME_ID,
             "coordinate_units": "m",
             "beam_times_s": self.beam_times_s.tolist(),
             "ring": self.ring.tolist(),

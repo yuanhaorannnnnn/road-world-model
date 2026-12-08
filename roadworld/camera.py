@@ -1,12 +1,13 @@
 """Render a trained Street Gaussians checkpoint from a simulator camera pose."""
 
-from dataclasses import dataclass
-from io import BytesIO
 import math
 from pathlib import Path
 from threading import Lock
 
 import numpy as np
+
+from .protocol import CameraFrame
+from .scene import file_sha256
 
 
 def pinhole_calibration(rig, camera, width, *, height=None, body_offset_z=0.0):
@@ -31,23 +32,6 @@ def _rigid_transform(value, name):
             or not np.isclose(np.linalg.det(rotation), 1, atol=1e-5)):
         raise ValueError(f"{name} must be a right-handed rigid transform")
     return matrix
-
-
-@dataclass(frozen=True)
-class CameraFrame:
-    rgb: np.ndarray
-    depth_z_m: np.ndarray
-    alpha: np.ndarray
-    world_from_camera: np.ndarray
-    sample_time_s: float
-    captured_actor_ids: tuple[int, ...] = ()
-
-    def jpeg(self, quality=88):
-        from PIL import Image
-
-        with BytesIO() as output:
-            Image.fromarray(self.rgb).save(output, format="JPEG", quality=quality)
-            return output.getvalue()
 
 
 class GaussianCamera:
@@ -133,3 +117,19 @@ class GaussianCamera:
             depth = depth.masked_fill((alpha < 0.1) | (depth <= 0), torch.nan)
             return CameraFrame(rgb.cpu().numpy(), depth.cpu().numpy(), alpha.cpu().numpy(),
                                camera_pose, sample_time_s, active_ids)
+
+
+def open_streetcrafter(package, manifest, calibration, *, checkpoint=None):
+    """Resolve and verify StreetCrafter's own scene format."""
+    declared = package / manifest["rgb"]["checkpoint"]
+    checkpoint = declared if checkpoint is None else package / checkpoint
+    digest = file_sha256(checkpoint)
+    expected = manifest["rgb"]["checkpoint_sha256"]
+    if checkpoint.resolve() == declared.resolve() and digest != expected:
+        raise ValueError("road package checkpoint SHA-256 mismatch")
+    camera = GaussianCamera(checkpoint, calibration)
+    return camera, {
+        "backend": camera.renderer_name, "checkpoint": str(checkpoint),
+        "checkpoint_sha256": digest, "checkpoint_matches_road_manifest": digest == expected,
+        "checkpoint_format": camera.checkpoint_format, "rasterize_mode": camera.rasterize_mode,
+    }

@@ -12,34 +12,41 @@ import numpy as np
 
 from roadworld.api import Application, accepts_lidar_image
 from roadworld.engines import open_engines
+from roadworld.protocol import STEERING_LIMIT_RAD, WorldState
+from roadworld.scenarios import FRONT_VEHICLE_ID
 from roadworld.recording import CameraRecording
 from roadworld.runtime import BRANCH_TICK, Engines, RequestError, Session
 
 
 class RecordingPhysics:
-    def __init__(self):
+    def __init__(self, actors):
+        self.actors = actors
         self.ego_x = 0.0
         self.actor = [9.0, 0.0, 0.67]
         self.closed = False
         self.steps = []
 
     def state(self):
-        return {
+        vehicle = {
             "position": [self.ego_x, 0.0, 0.6], "orientation": [0.0, 0.0, 0.0, 1.0],
             "wheels": [{"position": [self.ego_x, 0.0, 0.2], "orientation": [0.0, 0.0, 0.0, 1.0]}] * 4,
-            "bus": {"throttle": self.steps[-1][0] if self.steps else 0.0}, "chassis_contacts": [],
-            "obstacles": [{"position": self.actor, "orientation": [0.0, 0.0, 0.0, 1.0],
-                           "half_extents": [2.15, 0.88, 0.67], "yaw": 0.0}],
+            "bus": {"speed_mps": 0.0, "longitudinal_speed_mps": 0.0, "yaw_rate_rad_s": 0.0,
+                    "front_steer_rad": 0.0, "gear": "forward",
+                    "throttle": self.steps[-1][0] if self.steps else 0.0},
+            "chassis_contacts": [],
         }
+        front = {"position": self.actor, "orientation": [0.0, 0.0, 0.0, 1.0],
+                 "half_extents": [2.15, 0.88, 0.67], "yaw": 0.0}
+        return WorldState(vehicle, {actor.id: front for actor in self.actors})
 
-    def step(self, *, throttle, brake, steer, dt):
+    def step(self, control, dt):
         assert not self.closed
-        self.steps.append((throttle, brake, steer, dt))
-        self.ego_x += throttle * dt
+        self.steps.append((control.throttle, control.brake, control.steering_rad / STEERING_LIMIT_RAD, dt))
+        self.ego_x += control.throttle * dt
         return self.state()
 
-    def set_obstacle_target(self, index, position, yaw):
-        assert index == 0
+    def set_actor_target(self, actor_id, position, yaw):
+        assert actor_id == FRONT_VEHICLE_ID
         self.actor = list(position)
 
     def close(self):
@@ -57,7 +64,7 @@ class RuntimeTest(unittest.TestCase):
 
         def lidar(start, end, ego_at, actor_at):
             time = start * 0.8 + end * 0.2
-            self.beam_positions.append((time, ego_at(time)[0, 3], actor_at(time)[0, 3]))
+            self.beam_positions.append((time, ego_at(time)[0, 3], actor_at(time)[0, 3] if actor_at else None))
             return {"device_id": "test"}
 
         self.engines = Engines(
@@ -65,6 +72,26 @@ class RuntimeTest(unittest.TestCase):
         )
         self.session = Session(self.engines, "collision")
         self.addCleanup(self.session.close)
+
+    def test_solo_has_no_front_actor_and_no_wheel_count_requirement(self):
+        session = Session(self.engines, "solo")
+        self.addCleanup(session.close)
+        reading = session.physics.state
+
+        def wheel_less_state():
+            world = reading()
+            return WorldState({**world.vehicle, "wheels": []}, world.actors)
+
+        with patch.object(session.physics, "state", side_effect=wheel_less_state):
+            snap = session.advance({"steps": 3, "control": {}})
+        self.assertTrue(snap["status"]["ready"])
+        self.assertIsNone(snap["actor"])
+        self.assertIsNone(self.camera_samples[-1][2])
+        self.assertEqual((0, 4, 4), self.camera_samples[-1][-1].shape)
+        self.assertIsNone(self.beam_positions[-1][-1])
+        with self.assertRaises(RequestError):
+            session.advance({"actor": {"speed_mps": 2}})
+        self.assertIsNotNone(session.reset({"scenario": "straight"})["actor"])
 
     def test_delayed_control_and_observations(self):
         state = self.session.advance({"control": {"throttle": 0.8}, "available_time_s": 0.07})
@@ -104,6 +131,9 @@ class RuntimeTest(unittest.TestCase):
             data = Path(recording["directory"])
             frames = [json.loads(line) for line in (data / "frames.jsonl").read_text().splitlines()]
             self.assertEqual(list(range(1, 21)), [frame["sequence"] for frame in frames])
+            self.assertEqual({("road_world", 1, run_id, "camera:cockpit", "jpeg")},
+                             {(frame["frame_id"], frame["protocol_version"], frame["run_id"],
+                               frame["sensor_id"], frame["encoding"]) for frame in frames})
             self.assertTrue(all(frame["view"] == "cockpit" and (data / frame["file"]).read_bytes() == b"camera"
                                 for frame in frames))
             second = session.start_recording({"run_id": reset["run_id"]})["recording"]

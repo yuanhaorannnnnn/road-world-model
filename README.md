@@ -101,3 +101,67 @@ PYTHONPATH="$PWD/.runtime/preview-python" ./.deps/sc-env/bin/python -m tools.bui
 每份文件包含原始 JPEG、逐帧时间戳与相机位姿的 `frames.jsonl`、以及汇总 `manifest.json`。快速推进时，录制会保留全量相机采样，LiDAR 沿用既有采样设置。直接强制结束进程时，已写出的 JPEG 和逐帧索引仍在目录中，可从原文件恢复。
 
 按 `G` 切换 D／R，再按 `W` / `↑` 给油。`S` / `↓` 仍是制动，切挡时会先减速再改变行驶方向。倒车需要用本提交的原生源文件重新编译 PhysX 适配库。
+
+## 配置可替换组件
+
+不传 `--components` 时，沿用 StreetCrafter、PhysX Vehicle2 和原有驾驶台控制。启动时用 JSON 文件独立选择三个组件。下面只切换控制源，其余保持默认。
+
+```json
+{
+  "control_source": { "provider": "external" }
+}
+```
+
+```bash
+./drive.sh --components components.json
+```
+
+`/api/status` 返回实际加载的 provider。配置来自本机操作者。自定义 provider 采用 `python_module:factory`，模块须安装在服务的 Python 环境中。自定义条目可配 `options`，按关键字参数交给对应工厂。内置组件继续用既有启动参数配置。
+
+| 配置键 | 内置 provider | 自定义工厂接口 |
+|---|---|---|
+| `renderer` | `streetcrafter` | `factory(package, manifest, calibration, *, checkpoint=None, **options)` → `(相机对象, 资产来源信息)`。提供 `width`、`height`、`K` 和 `draw(world_from_ego, sample_time_s, *, world_from_camera=None)`，返回 `CameraFrame`（uint8 RGB、米制光轴 Z 深度、alpha、相机位姿与时间）。跟拍用显式相机位姿，车载视角从车身位姿和标定外参求得。适配器负责选择、加载并校验资产格式。`--checkpoint` 是可选的资产覆盖参数，由所选适配器解释。闭环继续统一做动态车辆合成和 JPEG 编码。 |
+| `simulator` | `physx` | `factory(vertices, triangles, spawn, yaw, *, actors, **options)` → 新车辆仿真实例。提供 `state() -> WorldState`、`step(control: VehicleControl, dt_s) -> WorldState`、`set_actor_target(actor_id, position, yaw)`、`close()`。输入按米、弧度和 10 ms 物理子步，支持倒车的适配器声明 `supports_reverse`。每次新建或重置会话创建独立实例。 |
+| `control_source` | `manual`、`external` | `factory(**options)` → 每次运行独立的 `plan(observation)`。每收到一帧已交付相机图像，在下一控制 Tick 传入 `run_id`、`tick`、`time_s`、`vehicle`（包含 `bus`）、`camera.stamp`、`camera.jpeg` 和最近已交付的 `lidar`（可能为空）。返回 `VehicleControl` 或同字段字典。首帧前用中性控制，算法异常时停止该次运行。进程内算法调用会占用该会话的 Tick。 |
+
+**独立进程 Planner** 用 `external`。创建 `synchronous_mode: true` 的会话，先用无 `control` 的 `advance` 取首帧。按返回的观测 URL 读取 JPEG、几何 LiDAR，从快照读取 `vehicle.bus`。算法准备好后，用同一会话的 `run_id`、当前 `expected_tick` 和输出的 `control` 请求下一步。外部模式没有场景预设驾驶，模型启动前不会自动给油。已交付的 LiDAR 可能早于相机，按各自的采样和交付时间对齐。
+
+三种组件共享米制道路坐标系。替换控制源时保留固定仿真时钟、执行器延迟及录制路径，几何 LiDAR 使用道路面的独立观测链。
+
+### 平台数据协议 v1
+
+协议由 `roadworld.protocol` 定义。HTTP 仍使用原有 `vehicle`、`actor`、`control` 和 `observations` 字段。会话快照、追踪、观测头和相机录制加入 `protocol_version`、`session_id`、`run_id`、`frame_id`，旧录制的读取路径不变。
+
+- **世界状态** · `WorldState(vehicle, actors)` 中的前车用平台 actor ID 查找。右手系 `road_world` 为 X 前、Y 左、Z 上，位置用米，姿态用 body-to-world 的 XYZW 单位四元数。自车总线统一 `speed_mps`、`longitudinal_speed_mps`、`yaw_rate_rad_s`、`front_steer_rad`、`gear`。轮子数量由车辆提供，参考车辆按左前、右前、左后、右后排序。接触的 `actor_id` 指向平台对象，地面接触为 null。各适配器可以附带诊断字段。PhysX 适配层将障碍物索引映射为 actor ID，并负责弧度到原生归一化转向的转换。
+- **传感器观测** · 图像合成前使用 `CameraFrame` 的 RGB8、光轴深度（米）和 alpha。对外相机传输为 JPEG，随帧给出内参、相机位姿、尺寸、`sensor_id`、`sequence` 和 `encoding`。几何 LiDAR 传输为 JSON，点使用世界坐标。序号按传感器种类在同一次 run 内递增。所有时间是从 run 开始的仿真秒。每条观测保留 `sample_start_s`、`sample_end_s` 和 `delivery_time_s`，录制逐帧索引沿用同一观测头。
+- **控制** · `VehicleControl` 的转向是弧度、左转为正，油门与制动为 [0, 1]，挡位为 `forward` / `reverse`。同一个校验入口接收 HTTP 和进程内算法输出。执行记录分别保存请求 Tick、生成时间、可用时间、计划生效时间和实际物理生效时间。
+
+接口分层参考 [CARLA 的世界快照、传感器和车辆控制](https://carla.readthedocs.io/en/latest/python_api/)、[ASAM OSI 对测量时间和数据可用时间的区分](https://www.asam.net/static_downloads/ASAM_OSI_reference-documentation_v3.5.0/structosi3_1_1SensorData.html)，以及 [aiSim 的外部渲染、车辆动力学和传感器接口](https://aimotive.com/en/aisim-specifications)。平台 v1 使用本项目的 Python 与 HTTP 数据格式。
+
+### 同道路换后端
+
+`POST /api/sessions` 的 `"scenario":"solo"` 只生成自车。直行、分叉、碰撞场景各自声明前车，Simulator 工厂收到的是场景的 `ScenarioActor` 列表。平台状态可表示零参与者和非四轮车型。
+
+- 网格相机 provider 为 `roadworld.mesh_camera:open_camera`。在隔离环境安装 Pyrender，启动前设置 `PYOPENGL_PLATFORM=egl`。它直接加载路包的接触网格，以 OpenGL 输出 RGB 和光轴深度。画面用于几何闭环对照。
+- Chrono provider 为 `roadworld.chrono_adapter:ChronoSimulator`。用独立 Python 3.12 环境安装含 Vehicle 模块的 Project Chrono 发布构建，例如 `projectchrono::pychrono=9.0.1=py312hf1de3a3_6463`。配置 `options.python` 指向该环境的 Python；手动解包官方 SDK 时另传 `sdk_prefix`。它用 HMMWV 动力学、刚性轮胎及 Bullet 碰撞。车身采用与 PhysX 参考车等尺寸的碰撞盒，过滤自车轮胎与该盒之间的接触。它加载同一三角网为刚性地形，10 ms 平台物理步内用 1 ms 内部步长。此适配器支持前进、转向和制动。
+- 用 `python -m tools.compare_backends --baseline URL --renderer URL --simulator URL --out .artifacts/backend-comparison` 运行对照。每个服务使用同一个路包和相同的 `--camera-width`。支持先测任一候选。Chrono 与 PhysX 使用不同的参考车型，实测差异不能归因于求解器本身。
+
+### 场景编辑器
+
+驾驶台的「场景编辑器」入口也可直接打开 [本机场景编辑器](http://127.0.0.1:8927/scenario-editor/)。在实采接触网格的俯视图放置自车与前车，调整前车初速、制动触发时间、减速度和场景时限。场景可按名称保存在当前浏览器。运行结束后驾驶台显示碰撞、最小中心距、制动触发时间与刹停位置，轨迹导出包含场景定义和判据。
+
+文件交换复用 `scenariogeneration`。当前 `.xosc` 范围为 OpenSCENARIO XML 1.0 的两个参考车辆、世界坐标起点、初始速度、按仿真时间触发的线性制动和定时结束。下载的 OpenDRIVE 1.7 `.xodr` 是同坐标系的参考道路，用于配套交换。闭环仍使用实采接触网格，参考道路的车道、断面及拓扑未做实测重建。前车沿给定航向按脚本运动，自车沿用手动或外部控制源。
+
+### esminiLib 场景执行验证
+
+这个独立入口在 esmini 官方 `e6mini.xodr` 上复用切入场景的换道动作。宿主用 PhysX Vehicle2 解算自车，esminiLib 编排运动学旁车。运行先检查原版时距用例，再在同一个距离触发用例中对比正常接近和提前制动。
+
+将 [esmini v3.12.1 Linux demo](https://github.com/esmini/esmini/releases/tag/v3.12.1) 解压到 `.deps/esmini-3.12.1/`，或将解压后的 `esmini-demo` 目录传给 `--esmini`。适配器校验该发布包的动态库，以匹配 C ABI。使用已有含 NumPy 的 PhysX 运行环境：
+
+```bash
+./.deps/sc-env/bin/python tools/verify_esmini_cutin.py
+```
+
+默认在 `.artifacts/esmini-cutin/` 写入逐步 CSV、派生 `.xosc` 和 `summary.json`。CSV 每行记录该步发布的上一已提交自车状态、esmini 回读状态以及同一步生效的旁车姿态。该入口使用由 OpenDRIVE 采样生成的测试接触带。Waymo 场景编辑器和实采路网对齐属于单独的集成。
+
+驾驶台的 [旁车切入编辑器](http://127.0.0.1:8927/scenario-editor/cutin.html) 使用同一个执行器。可调整两车车道与道路里程、旁车速度、切入阈值、提前制动时间和运行时长。一次运行会产生两组轨迹，页面可切换结果并跳到触发帧。草稿保存在当前浏览器。车道视图按 e6mini 路网的道路坐标展开。

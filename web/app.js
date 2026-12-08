@@ -2,13 +2,20 @@
   "use strict";
 
   const TICK_SECONDS = 0.05;
-  const simulationMode = new URLSearchParams(location.search).get("mode");
+  const query = new URLSearchParams(location.search);
+  const simulationMode = query.get("mode");
+  let editorScenario = null;
+  if (query.get("scenario") === "editor") {
+    try { editorScenario = JSON.parse(sessionStorage.getItem("roadworld.editorScenario")); }
+    catch { editorScenario = null; }
+  }
+  let autoStartEditor = Boolean(editorScenario);
   const MAX_STEER_RAD = 0.5;
   const FPS_WINDOW_MS = 1500;
   const MAX_ERRORS = 3;
   const MAX_SYNC_STEPS = 4;
 
-  const SCENARIO_LABELS = { straight: "直行道路", collision: "碰撞测试" };
+  const SCENARIO_LABELS = { straight: "直行道路", collision: "碰撞测试", editor: editorScenario?.name || "编辑场景" };
   const VIEW_LABELS = { chase: "车后跟拍", cockpit: "车载前向" };
   const CONTROL_KEYS = {
     KeyW: "throttle", ArrowUp: "throttle",
@@ -19,13 +26,14 @@
   const SUBSYSTEMS = [
     ["sub-road", "道路", "road"],
     ["sub-physics", "物理", "physics"],
-    ["sub-camera", "高斯相机", "camera"],
+    ["sub-camera", "相机", "camera"],
     ["sub-lidar", "几何扫描", "lidar"],
   ];
   const TERMINAL_META = {
     task_finished: { pill: ["ready", "任务已结束"], tone: "info", prefix: "任务已结束（仿真时间" },
     outside_contact_domain: { pill: ["warn", "已驶出有效路面"], tone: "warn" },
     physics_failure: { pill: ["error", "物理异常终止"], tone: "danger", prefix: "物理引擎异常终止（physics_failure" },
+    controller_failure: { pill: ["error", "驾驶算法异常终止"], tone: "danger", prefix: "驾驶算法异常终止（controller_failure" },
     sensor_failure: { pill: ["error", "传感器异常终止"], tone: "danger", prefix: "传感器渲染异常终止（sensor_failure" },
   };
 
@@ -42,7 +50,7 @@
 
   // 单一目标态（desired）：仅由用户交互更新，驱动主循环收敛
   const desired = {
-    scenario: "straight",
+    scenario: editorScenario ? "editor" : "straight",
     view: "cockpit",
     gear: "forward",
     paused: true,
@@ -291,8 +299,12 @@
     }
     el("hud-scenario").textContent = SCENARIO_LABELS[desired.scenario] || desired.scenario;
     el("hud-view").textContent = shown.view ? VIEW_LABELS[shown.view] || shown.view : "—";
-    el("scenario-hint").textContent =
-      desired.scenario === "collision"
+    const manual = auth.snap?.capabilities?.manual_control !== false;
+    el("scenario-hint").textContent = !manual ?
+      (auth.snap.control_source === "external" ? "外部进程通过会话 API 提交控制。" : "当前由配置的驾驶算法控制车辆。") :
+      desired.scenario === "editor"
+        ? "前车按场景脚本制动。你可以驾驶自车，结束后查看判据和导出轨迹。"
+        : desired.scenario === "collision"
         ? "碰撞测试就绪：按住 W / ↑（或触屏“油门”）加速前冲，撞击前方目标后触发真实底盘碰撞反馈。"
         : "当前为直行道路场景：W/↑ 加速、S/↓ 制动、A/D 转向；可在「场景」菜单切换碰撞测试。";
 
@@ -307,8 +319,8 @@
     const recording = auth.snap?.recording;
     const recordingActive = recording?.status === "recording";
     for (const btn of viewButtons) btn.disabled = recordingActive || loop.taskAction?.action === "recording";
-    const reverseWanted = desired.gear === "reverse";
     const reverseActual = auth.snap?.vehicle?.bus?.gear === "reverse";
+    const reverseWanted = manual ? desired.gear === "reverse" : reverseActual;
     const gearIndicator = el("gear-indicator");
     gearIndicator.dataset.reverse = String(reverseActual);
     gearIndicator.textContent = reverseWanted === reverseActual ? (reverseActual ? "R 倒车" : "D 前进")
@@ -345,7 +357,8 @@
 
     el("btn-pause").disabled = !active || !desired.taskStarted || terminal;
     el("btn-pause").hidden = !desired.taskStarted || terminal;
-    el("touch-controls").hidden = !desired.touchVisible;
+    el("touch-controls").hidden = !manual || !desired.touchVisible;
+    el("btn-touch-toggle").disabled = !manual;
     el("btn-touch-toggle").setAttribute("aria-pressed", String(desired.touchVisible));
     if (terminal) el("hud-fps").textContent = "已终止";
     else if (!desired.taskStarted) el("hud-fps").textContent = "待开始";
@@ -372,18 +385,26 @@
     if (terminal) {
       const reason = snapStatus.terminal || null;
       const meta = TERMINAL_META[reason];
-      const [pillTone, pillText] = meta ? meta.pill : [snapStatus.error ? "error" : "warn", snapStatus.error ? "引擎异常终止" : "运行已终止"];
+      const [pillTone, pillText] = reason === "scenario_complete" ? ["ready", "场景已完成"] : meta ? meta.pill : [snapStatus.error ? "error" : "warn", snapStatus.error ? "引擎异常终止" : "运行已终止"];
       setPill(pillTone, pillText);
       const t = timeVal.toFixed(2);
-      const msg =
+      const result = snap.scenario_result;
+      const scenarioSummary = result ? [
+        reason === "scenario_complete" ? "场景执行完成" : `场景结束（${reason}）`,
+        result.collision ? "与前车碰撞" : "未与前车碰撞",
+        result.min_center_distance_m === null ? null : `最小中心距 ${result.min_center_distance_m.toFixed(2)} m`,
+        result.brake_time_s === null ? null : `制动触发 ${result.brake_time_s.toFixed(2)} s`,
+        result.stop_position_m ? `刹停 X=${result.stop_position_m[0].toFixed(2)} m` : null,
+      ].filter(Boolean).join(" · ") : null;
+      const msg = scenarioSummary || (
         reason === "task_finished"
           ? `任务已结束（t=${t}s）`
           : reason === "outside_contact_domain"
           ? `车辆已驶出有效路面接触域，本次运行已终止（t=${t}s）`
           : reason
           ? `${meta ? meta.prefix : `运行已终止（${reason}`}${snapStatus.error ? `）：${snapStatus.error}` : `，t=${t}s）`}`
-          : snapStatus.error ? `仿真引擎已停止：${snapStatus.error}` : `当前运行已停止（t=${t}s）`;
-      setBanner(meta ? meta.tone : snapStatus.error ? "danger" : "warn", msg, "重置场景", () => requestReset(desired.scenario, desired.view, true));
+          : snapStatus.error ? `仿真引擎已停止：${snapStatus.error}` : `当前运行已停止（t=${t}s）`);
+      setBanner(reason === "scenario_complete" ? (result?.collision ? "warn" : "info") : meta ? meta.tone : snapStatus.error ? "danger" : "warn", msg, "重置场景", () => requestReset(desired.scenario, desired.view, true));
       return;
     }
 
@@ -498,7 +519,7 @@
           !(snapshot.run_id === shown.runId && typeof snapshot.tick === "number" && snapshot.tick < shown.tick)
         ) {
           img.className = "camera-feed";
-          img.alt = "StreetCrafter 道路高斯逐帧渲染驾驶画面";
+          img.alt = "仿真相机驾驶画面";
           img.dataset.srcUrl = cam.url;
           el("camera-slot").replaceChildren(img);
           el("camera-slot").hidden = false;
@@ -517,7 +538,12 @@
       loop.syncExhausted = false;
     }
     showLidar(snapshot);
-    projectUI();
+    if (autoStartEditor && snapshot.scenario === "editor" && hasFrame() && !isTerminal()) {
+      autoStartEditor = false;
+      startTask();
+    } else {
+      projectUI();
+    }
   }
 
   function loseSession(err) {
@@ -605,17 +631,23 @@
     renderSubsystems(status);
     if (!status?.ready) {
       return failBoot("pending", "等待后端场景就绪", "后端暂无可用场景或正在初始化",
-        status?.error || "道路、物理引擎或 StreetCrafter 相机尚未全部就绪，系统正自动等待后端准备完成。",
+        status?.error || "道路、物理引擎或相机尚未全部就绪，系统正自动等待后端准备完成。",
         "立即重检", "warn", status?.error ? `后端状态提示: ${status.error}` : null, 2000);
     }
 
+    const renderer = status.camera?.provider === "streetcrafter" ? "StreetCrafter" : status.camera?.backend || "相机";
+    const simulator = status.physics?.backend || "物理引擎";
+    el("brand-spec").textContent = `${renderer} · 几何 LiDAR 预览`;
+    el("provenance-line").textContent = `视觉 ${renderer} · 道路 ${status.road?.id || "实采重建"} · 物理 ${simulator}`;
+
     const reqResetSeq = desired.resetSeq;
     const reqViewSeq = desired.viewSeq;
-    setPlaceholder("正在创建实车驾驶会话", `初始化${SCENARIO_LABELS[desired.scenario]}场景与 StreetCrafter 逐帧相机渲染`, { elapsed: true });
+    setPlaceholder("正在创建实车驾驶会话", `初始化${SCENARIO_LABELS[desired.scenario]}场景与 ${renderer} 相机`, { elapsed: true });
     setPill("pending", "创建会话中");
 
     let snapshot;
     const sessionOptions = { scenario: desired.scenario, view: desired.view };
+    if (desired.scenario === "editor") sessionOptions.editor = editorScenario;
     if (simulationMode === "sync") sessionOptions.synchronous_mode = true;
     if (simulationMode === "async") sessionOptions.asynchronous_mode = true;
     try { snapshot = await fetchJson("/api/sessions", sessionOptions, 35000); }
@@ -710,10 +742,11 @@
     const expectedTick = auth.snap.tick;
     const asynchronous = auth.snap.asynchronous_mode;
     const neutral = asynchronous ? desired.paused || document.hidden : syncMode && (desired.paused || !hasFrame());
-    const control = neutral ? { steering_rad: 0, throttle: 0, brake: 0,
-      ...(desired.gear === "reverse" ? { gear: "reverse" } : {}) } : stepControlState();
-
-    const payload = { control, view: reqView, run_id: reqRunId };
+    const payload = { view: reqView, run_id: reqRunId };
+    if (auth.snap.capabilities?.manual_control !== false) {
+      payload.control = neutral ? { steering_rad: 0, throttle: 0, brake: 0,
+        ...(desired.gear === "reverse" ? { gear: "reverse" } : {}) } : stepControlState();
+    }
     if (asynchronous) {
       payload.paused = shouldPauseAsync();
     } else {
@@ -889,7 +922,8 @@
   }
 
   function toggleGear() {
-    if (!hasSession() || !desired.taskStarted || isTerminal() || !auth.snap.capabilities?.reverse) return;
+    if (!hasSession() || !desired.taskStarted || isTerminal() || !auth.snap.capabilities?.reverse ||
+      auth.snap.capabilities?.manual_control === false) return;
     clearAllInputs();
     desired.gear = desired.gear === "reverse" ? "forward" : "reverse";
     projectUI();
@@ -1038,6 +1072,7 @@
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.code in CONTROL_KEYS) {
+        if (auth.snap?.capabilities?.manual_control === false) return;
         e.preventDefault();
         if (!pressedKeys.has(e.code)) {
           pressedKeys.add(e.code);
@@ -1079,7 +1114,8 @@
       const snapshot = auth.snap;
       if (!snapshot?.asynchronous_mode || snapshot.paused) return;
       const url = `/api/sessions/${encodeURIComponent(snapshot.session_id)}/control`;
-      const body = JSON.stringify({ run_id: snapshot.run_id, paused: true, control: {} });
+      const body = JSON.stringify({ run_id: snapshot.run_id, paused: true,
+        ...(snapshot.capabilities?.manual_control === false ? {} : { control: {} }) });
       fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true })
         .catch(() => {});
     });

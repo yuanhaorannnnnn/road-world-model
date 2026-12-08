@@ -1,0 +1,26 @@
+#road { display: block; width: 100%; background: #0c1119; padding: 30px 14px 18px; font: 12px system-ui, sans-serif; }
+#road text { fill: var(--muted); }
+#road rect { fill: currentColor; }
+#road .pavement { fill: #26394a; stroke: #52667a; }
+#road .divider { stroke: #9aa9b8; stroke-dasharray: 10 8; }
+#road .trail { fill: none; stroke-width: 2; opacity: .65; }
+#road .ego-line { stroke: var(--ego); }
+#road .npc-line { stroke: var(--lead); }
+#road .ego-mark { color: var(--ego); }
+#road .npc-mark { color: var(--lead); }
+#road g > path { fill: #101620; }
+#clock { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#results { padding: 13px 15px; border-top: 1px solid var(--line); }
+.result-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.result-grid button { display: grid; gap: 5px; text-align: left; white-space: normal; }
+.result-grid button[aria-pressed="true"] { border-color: #3f9acc; }
+.result-grid span { color: var(--muted); font-size: 12px; }
+.player { display: flex; align-items: center; gap: 9px; margin-top: 12px; }
+.player input { flex: 1; accent-color: var(--ego); }
+aside select { min-width: 86px; }
+
+#road[data-editable="true"] { user-select: none; touch-action: none; }
+#road[data-editable="true"] .vehicle-marker { cursor: grab; }
+#road[data-editable="true"] .vehicle-marker:active { cursor: grabbing; }
+#road[data-editable="true"] .vehicle-marker:focus { outline: none; }
+#road[data-editable="true"] .vehicle-marker:focus rect { stroke: #fff; stroke-width: 2; }

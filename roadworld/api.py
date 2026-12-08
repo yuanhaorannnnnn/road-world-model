@@ -18,8 +18,12 @@ from threading import Lock
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
-from .runtime import ARCHIVED_TRACES, RequestError, SCENARIOS, Session, VIEWS, choice, fields
+from .protocol import RequestError, choice, fields
+from .cutin_editor import DEFAULT_CUTIN, run_cutin
+from .runtime import ARCHIVED_TRACES, SCENARIOS, Session, VIEWS
 from .scene import RoadSurface
+from .scenario_editor import contact_tiles, default_document, editor_document
+from .openx import export_reference_xodr, export_xosc, import_xosc
 from .recording import recording_zip
 
 
@@ -71,8 +75,11 @@ class Application:
         return RoadSurface(Path(road["path"]) / road["contact"]["coverage"])
 
     def create_session(self, payload):
-        fields(payload, ("scenario", "view", "synchronous_mode", "asynchronous_mode"))
-        scenario = choice(payload.get("scenario", "straight"), "scenario", SCENARIOS)
+        fields(payload, ("scenario", "view", "synchronous_mode", "asynchronous_mode", "editor"))
+        scenario = choice(payload.get("scenario", "straight"), "scenario", (*SCENARIOS, "editor"))
+        if (scenario == "editor") != ("editor" in payload):
+            raise RequestError("editor data is required only for the editor scenario")
+        editor = editor_document(payload["editor"]) if scenario == "editor" else None
         view = choice(payload.get("view", "chase"), "view", VIEWS)
         synchronous_mode = payload.get("synchronous_mode", False)
         if type(synchronous_mode) is not bool:
@@ -95,9 +102,11 @@ class Application:
                     raise RequestError("all session slots were used recently, retry shortly", 503)
             try:
                 session = Session(self.engines, scenario, view, synchronous_mode=synchronous_mode,
-                                  asynchronous_mode=asynchronous_mode, recording_root=self.recordings)
+                                  asynchronous_mode=asynchronous_mode, recording_root=self.recordings, editor=editor)
+            except RequestError:
+                raise
             except Exception as error:
-                raise RequestError(f"PhysX session creation failed: {error}", 503) from error
+                raise RequestError(f"simulation session creation failed: {error}", 503) from error
             snapshot = session.snapshot()
             if evict is not None:
                 self.sessions.pop(evict.session.session_id).session.close()
@@ -180,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
         path = [segment for segment in parsed.path.split("/") if segment]
         if not path or path[0] != "api":
             if method == "GET":
-                return self._file(parsed.path)
+                return self._file(parsed.path + "index.html" if parsed.path == "/scenario-editor/" else parsed.path)
             raise RequestError("method not allowed", 405)
         app = self.server.app
         if path == ["api", "status"] and method == "GET":
@@ -195,6 +204,13 @@ class Handler(BaseHTTPRequestHandler):
             z, normal = app.road_surface.heights((x, y))
             return self._json({"position": [x, y, float(z)] if isfinite(z) else None,
                                "normal": normal.tolist() if isfinite(z) else None})
+        if path == ["api", "scenario-editor", "cutin"]:
+            if method == "GET":
+                return self._json(DEFAULT_CUTIN)
+            if method == "POST":
+                return self._json(run_cutin(self._body()))
+        if len(path) == 3 and path[:2] == ["api", "scenario-editor"]:
+            return self._handle_editor(method, path[2], app)
         if path == ["api", "sessions"] and method == "POST":
             return self._json(app.create_session(self._body()), status=HTTPStatus.CREATED)
         if method == "GET" and len(path) == 4 and path[:2] == ["api", "recordings"] and path[3] == "download":
@@ -206,6 +222,27 @@ class Handler(BaseHTTPRequestHandler):
             return self._write(204, b"", "application/json")
         with app.session(path[2]) as session:
             return self._handle_session(method, path[3] if len(path) == 4 else None, params, session)
+
+    def _handle_editor(self, method, action, app):
+        if app.engines is None:
+            raise RequestError("road world is unavailable", 503)
+        road_id = app.status["road"]["id"]
+        height_at = app.engines.height_at
+        if method == "GET" and action == "default":
+            return self._json(default_document(app.engines))
+        if method == "GET" and action == "coverage":
+            return self._json({"id": road_id, "tiles": contact_tiles(app.road_surface)})
+        if method == "GET" and action == "road":
+            xml = export_reference_xodr(road_id, app.road_surface, app.engines.spawn[1])
+            return self._write(200, xml.encode(), "application/xml",
+                               (("Content-Disposition", f'attachment; filename="{road_id}.xodr"'),))
+        if method == "POST" and action == "import":
+            data = self._body()
+            fields(data, ("xosc",))
+            return self._json(import_xosc(data.get("xosc"), road_id, height_at))
+        if method == "POST" and action == "export":
+            return self._json({"xosc": export_xosc(editor_document(self._body()), road_id, height_at)})
+        raise RequestError("endpoint not found", 404)
 
     def _recording_download(self, ident):
         if not re.fullmatch(r"[0-9a-f]{32}", ident):
@@ -298,15 +335,22 @@ def main(argv=None):
     parser.add_argument("--road", type=Path, default=DEFAULT_ROAD)
     parser.add_argument("--checkpoint", type=Path, help="defaults to the checkpoint declared by the road manifest")
     parser.add_argument("--camera-config", type=Path)
+    parser.add_argument("--components", type=Path, help="select renderer, simulator and/or control source from JSON")
     parser.add_argument("--camera-width", type=int, help="override the calibrated source camera width (96–1920)")
     parser.add_argument("--recordings-dir", type=Path, default=DEFAULT_RECORDINGS)
     parser.add_argument("--lidar-azimuth-steps", type=int, default=60)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 
+    from .components import component_config
     from .engines import open_engines
 
-    engines, status = open_engines(args.road, args.checkpoint, args.camera_config, args.camera_width, args.lidar_azimuth_steps)
+    try:
+        components = component_config(args.components)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    engines, status = open_engines(args.road, args.checkpoint, args.camera_config, args.camera_width,
+                                   args.lidar_azimuth_steps, components=components)
     if not status["ready"]:
         LOG.error("Simulation initialization incomplete: %s", status["error"])
     def stop(_signum, _frame):

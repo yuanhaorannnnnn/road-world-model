@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>场景编辑器 · 实采道路</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <form id="editor">
+    <header>
+      <div class="heading">
+        <a href="/">‹ 驾驶台</a>
+        <h1>场景编辑器</h1>
+      </div>
+      <nav aria-label="场景操作">
+        <a class="button" href="./cutin.html">旁车切入</a>
+        <button type="button" id="save">保存草稿</button>
+        <select id="saved" aria-label="已保存场景"><option value="">已保存场景</option></select>
+        <button type="button" id="load" disabled>加载</button>
+        <button type="button" id="import">导入 .xosc</button>
+        <input type="file" id="import-file" accept=".xosc,.xml" hidden>
+        <button type="button" id="export">导出 .xosc</button>
+        <a class="button" href="/api/scenario-editor/road">下载参考 .xodr</a>
+        <button type="submit" class="run" id="run" disabled>运行场景 →</button>
+      </nav>
+    </header>
+    <main>
+      <section class="workspace" aria-label="车辆布置">
+        <div class="map-head">
+          <div>
+            <h2>道路俯视 · <span id="road-id">加载中</span></h2>
+            <p>拖动车辆设置起点。高亮区域为接触网格覆盖范围。</p>
+          </div>
+          <button type="button" id="fit">适应视图</button>
+        </div>
+        <canvas id="map" aria-label="俯视路面和车辆位置。也可在参数面板中编辑位置。"></canvas>
+        <div class="legend"><span class="ego">自车</span><span class="lead">前车</span><span id="separation"></span></div>
+      </section>
+      <aside aria-label="场景参数">
+        <label class="name">场景名称 <input name="name" required maxlength="80" placeholder="前车制动"></label>
+        <fieldset><legend class="ego">自车起点</legend>
+          <div class="pose">
+            <label>X (m)<input name="ego.x_m" type="number" step="any" required></label>
+            <label>Y (m)<input name="ego.y_m" type="number" step="any" required></label>
+            <label>航向 (rad)<input name="ego.yaw_rad" type="number" step="any" required></label>
+          </div>
+        </fieldset>
+        <fieldset><legend class="lead">前车起点</legend>
+          <div class="pose">
+            <label>X (m)<input name="lead.x_m" type="number" step="any" required></label>
+            <label>Y (m)<input name="lead.y_m" type="number" step="any" required></label>
+            <label>航向 (rad)<input name="lead.yaw_rad" type="number" step="any" required></label>
+          </div>
+        </fieldset>
+        <fieldset><legend>前车制动</legend>
+          <label>初始速度 (m/s) <input name="lead.speed_mps" type="number" required min="0.1" max="20" step="any"></label>
+          <label>触发时间 (s) <input name="brake.time_s" type="number" required min="0" step="any"></label>
+          <label>减速度 (m/s²) <input name="brake.deceleration_mps2" type="number" required min="0.1" max="12" step="any"></label>
+        </fieldset>
+        <fieldset><legend>运行结束</legend>
+          <label>仿真时限 (s) <input name="duration_s" type="number" required min="0.1" max="60" step="any"></label>
+          <p id="estimate"></p>
+        </fieldset>
+      </aside>
+    </main>
+    <footer id="status" role="status" aria-live="polite">正在读取道路与场景。</footer>
+  </form>
+</body>
+</html>

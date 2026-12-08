@@ -151,7 +151,7 @@ def _project(optical, intrinsics):
 def _ground_shadow(image, depth, camera, intrinsics, vehicle):
     pose = np.asarray(vehicle.pose, dtype=np.float32)
     radius, wheel_z = _wheel_support(vehicle)
-    if vehicle.wheel_poses is not None:
+    if vehicle.wheel_poses is not None and len(vehicle.wheel_poses):
         centers = np.asarray(vehicle.wheel_poses, dtype=np.float32)[:, :3, 3]
         wheel_z = float((centers.mean(axis=0) - pose[:3, 3]) @ pose[:3, 2])
     ground_z = wheel_z - radius

@@ -65,6 +65,10 @@ if ! "$python_bin" -c 'import torch, nvdiffrast, nvdiffrast.torch; from simple_k
         "simple_knn @ git+https://gitlab.inria.fr/bkerbl/simple-knn.git@$knn_revision" \
         "nvdiffrast @ git+https://github.com/NVlabs/nvdiffrast.git@$dr_revision"
 fi
+# Use the upstream ASAM XML generator in the scene-editor exchange service.
+if ! "$python_bin" -c 'from importlib.metadata import version; assert version("scenariogeneration") == "0.16.3"' 2>/dev/null; then
+    "$python_bin" -m pip install 'scenariogeneration==0.16.3'
+fi
 # Validate the upstream import chain and its precompiled GPU cubemap operation.
 "$python_bin" - --config "$root/roadworld/sc_inference.yaml" <<'PY'
 import torch

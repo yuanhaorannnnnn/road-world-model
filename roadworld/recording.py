@@ -10,6 +10,8 @@ from threading import Event, Lock, Thread
 from uuid import uuid4
 from zipfile import ZipFile
 
+from .protocol import simulation_header
+
 
 LOG = logging.getLogger(__name__)
 MAX_PENDING_FRAMES = 32
@@ -22,7 +24,7 @@ class CameraRecording:
         self.path.mkdir(parents=True)
         self.data = {
             "schema": "roadworld.camera-recording.v1",
-            "id": self.ident, "session_id": session_id, "run_id": run_id,
+            "id": self.ident, **simulation_header(session_id, run_id),
             "scenario": scenario, "view": view, "road_id": road_id,
             "started_at": datetime.now(timezone.utc).isoformat(),
             "start_time_s": start_time_s, "frame_count": 0, "status": "recording",

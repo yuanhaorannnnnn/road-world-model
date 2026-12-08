@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>旁车切入 · 场景编辑器</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./cutin.css?v=precision-1">
+  <script src="./cutin.js?v=precision-1" defer></script>
+</head>
+<body>
+  <form id="editor">
+    <header>
+      <div class="heading">
+        <a href="./">‹ 前车制动</a>
+        <h1>旁车切入</h1>
+      </div>
+      <nav aria-label="场景操作">
+        <button id="save" type="button" disabled>保存草稿</button>
+        <button id="load" type="button" disabled>加载草稿</button>
+        <button id="reset" type="button" disabled>恢复默认</button>
+        <button id="run" type="submit" class="run" disabled>运行对照 →</button>
+      </nav>
+    </header>
+    <main>
+      <section class="workspace" aria-label="切入场景回放">
+        <div class="map-head">
+          <div>
+            <h2>车道预览 · e6mini.xodr</h2>
+            <p id="map-help">拖动车辆设置起点，跨线换道。选中车辆后，←/→ 移动 0.1 m，Shift + ←/→ 移动 0.01 m。</p>
+          </div>
+          <button id="edit-start" type="button" hidden>编辑起点</button>
+          <output id="clock">起始位置</output>
+        </div>
+        <svg id="road" viewBox="0 0 680 198" role="group" aria-label="两车在相邻车道的位置">
+          <path class="pavement" d="M54 40H654V152H54Z"/>
+          <path class="divider" d="M54 96H654"/>
+          <text x="10" y="72">−2</text>
+          <text x="10" y="128">−3</text>
+          <g id="road-scale"></g>
+          <polyline id="ego-trail" class="trail ego-line"/>
+          <polyline id="npc-trail" class="trail npc-line"/>
+          <g id="ego-car" class="ego-mark vehicle-marker" data-actor="ego" role="slider" aria-label="自车起点"><rect x="-11" y="-7" width="22" height="14" rx="3"/><path d="M2 -3l5 3-5 3Z"/></g>
+          <g id="npc-car" class="npc-mark vehicle-marker" data-actor="npc" role="slider" aria-label="旁车起点"><rect x="-11" y="-7" width="22" height="14" rx="3"/><path d="M2 -3l5 3-5 3Z"/></g>
+        </svg>
+        <div class="legend"><span class="ego">自车</span><span class="lead">旁车</span><span id="gap"></span></div>
+        <section id="results" hidden aria-label="对照结果">
+          <div class="result-grid">
+            <button id="approach" type="button" aria-pressed="true">
+              <strong>正常接近</strong><span id="approach-result"></span>
+            </button>
+            <button id="early_brake" type="button" aria-pressed="false">
+              <strong>提前制动</strong><span id="brake-result"></span>
+            </button>
+          </div>
+          <div class="player">
+            <button id="play" type="button">播放</button>
+            <input id="timeline" type="range" min="0" value="0" aria-label="回放进度">
+            <button id="jump" type="button">跳到触发</button>
+          </div>
+        </section>
+      </section>
+      <aside aria-label="切入参数">
+        <fieldset><legend class="ego">自车起点</legend>
+          <label>车道 <select name="ego_lane"><option value="-3">-3</option><option value="-2">-2</option></select></label>
+          <label>道路里程 s (m) <input name="ego_s_m" type="number" min="20" max="75" step="any" required></label>
+        </fieldset>
+        <fieldset><legend class="lead">旁车起点</legend>
+          <label>车道 <select name="npc_lane"><option value="-2">-2</option><option value="-3">-3</option></select></label>
+          <label>道路里程 s (m) <input name="npc_s_m" type="number" min="25" max="105" step="any" required></label>
+          <label>恒定车速 (m/s) <input name="npc_speed_mps" type="number" min="1" max="6" step="any" required></label>
+        </fieldset>
+        <fieldset><legend>触发与对照</legend>
+          <label>切入距离 (m) <input name="threshold_m" type="number" min="5" max="30" step="any" required></label>
+          <label>提前制动 (s) <input name="early_brake_s" type="number" min="0" max="12" step="any" required></label>
+          <label>运行时长 (s) <input name="duration_s" type="number" min="4" max="14" step="any" required></label>
+        </fieldset>
+      </aside>
+    </main>
+    <footer id="status" role="status" aria-live="polite">正在读取默认场景。</footer>
+  </form>
+</body>
+</html>
