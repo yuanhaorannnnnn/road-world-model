@@ -9,6 +9,8 @@ from .scene import file_sha256
 ESMINI_RELEASE = "v3.12.1"
 _ESMINI_LINUX_SHA256 = "a0eaf13045a6f0f5b5ff30d516f7f15394d25cd0404d78f9d2d90bbaa4d99119"
 _EXTERNAL_CONTROLLER = 1
+# SE_PositionMode in v3.12.1: Z relative to road, absolute heading/pitch/roll.
+_HOST_ATTITUDE = 7 | (3 << 4) | (3 << 8) | (3 << 12)
 _SESSION = Lock()
 _Int = C.c_int
 _RoadId = C.c_uint32
@@ -65,6 +67,7 @@ class EsminiRuntime:
             "SE_GetQuitFlag": (_Int, ()),
             "SE_StepDT": (_Int, (_Double,)),
             "SE_ReportObjectPosXYH": (_Int, (_Int, _Double, _Double, _Double)),
+            "SE_ReportObjectPosMode": (_Int, (_Int, _Double, _Double, _Double, _Double, _Double, _Double, _Int)),
             "SE_ReportObjectSpeed": (_Int, (_Int, _Double)),
             "SE_RegisterConditionCallback": (None, (_Condition,)),
             "SE_RegisterStoryBoardElementStateChangeCallback": (None, (_Storyboard,)),
@@ -133,11 +136,19 @@ class EsminiRuntime:
                     "sample the current lane")
         return info
 
-    def report_external_ego(self, actor_id, rear_x, rear_y, yaw, speed_mps):
+    def report_external_ego(self, actor_id, rear_x, rear_y, yaw, speed_mps, *, pitch_roll=None):
         """Publish the host's rear-axle XY/yaw and speed. OpenDRIVE supplies road Z."""
         if self.state(actor_id).controller != _EXTERNAL_CONTROLLER:
             raise ValueError("only an actor owned by ExternalController may receive a host state")
-        self._check(self.library.SE_ReportObjectPosXYH(actor_id, rear_x, rear_y, yaw), "publish external ego pose")
+        if pitch_roll is None:
+            result = self.library.SE_ReportObjectPosXYH(actor_id, rear_x, rear_y, yaw)
+        else:
+            # Mixing world yaw with road-aligned pitch/roll can rotate the
+            # reported heading on banked roads. Keep the host attitude intact.
+            pitch, roll = pitch_roll
+            result = self.library.SE_ReportObjectPosMode(actor_id, rear_x, rear_y, 0., yaw,
+                                                         pitch, roll, _HOST_ATTITUDE)
+        self._check(result, "publish external ego pose")
         self._check(self.library.SE_ReportObjectSpeed(actor_id, speed_mps), "publish external ego speed")
 
     def step(self, delta_s):

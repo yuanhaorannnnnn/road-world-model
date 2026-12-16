@@ -32,7 +32,7 @@ DURATION_S = DEFAULT_CUTIN["duration_s"]
 REAR_AXLE_X = -1.59  # native/physics/vehicle.cpp, reference PhysX vehicle
 
 
-def derivative(source, destination, config=DEFAULT_CUTIN):
+def derivative(source, destination, config=DEFAULT_CUTIN, *, road=None):
     """Adapt only the trusted upstream fixture. The editor doesn't consume this XML."""
     root = ET.parse(source)
     for entry, attribute in [("CatalogLocations/VehicleCatalog/Directory", "path"),
@@ -41,6 +41,8 @@ def derivative(source, destination, config=DEFAULT_CUTIN):
         node.set(attribute, str((source.parent / node.get(attribute)).resolve()))
     network = root.find("RoadNetwork")
     network.remove(network.find("SceneGraphFile"))
+    if road is not None:
+        network.find("LogicFile").set("filepath", str(road.resolve(strict=True)))
     root.find("./FileHeader").set("description", "Distance-triggered cut-in with external ego")
 
     ego = root.find(".//ScenarioObject[@name='Ego']")
@@ -117,11 +119,15 @@ def host_control(runtime, ego_id, vehicle, elapsed, early_brake, triggered, conf
                           float(np.clip(-error_mps * .15, 0, .5)))
 
 
-def run(library, scenario, *, early_brake, trace_path=None, config=DEFAULT_CUTIN):
+def run(library, scenario, *, early_brake, trace_path=None, config=DEFAULT_CUTIN, contact_mesh=None, host_attitude=False):
     with EsminiRuntime(library, scenario) as runtime:
         ego_id, npc_id = runtime.object_id("Ego"), runtime.object_id("OverTaker")
         initial_ego, initial_npc = runtime.state(ego_id), runtime.state(npc_id)
-        vertices, triangles = fixture_mesh(runtime, ego_id)
+        if contact_mesh is None:
+            vertices, triangles = fixture_mesh(runtime, ego_id)
+        else:
+            with np.load(contact_mesh) as mesh:
+                vertices, triangles = mesh["vertices"], mesh["triangles"]
         spawn = (initial_ego.x - REAR_AXLE_X * math.cos(initial_ego.yaw),
                  initial_ego.y - REAR_AXLE_X * math.sin(initial_ego.yaw),
                  initial_ego.z + NOMINAL_SPAWN_CLEARANCE)
@@ -139,7 +145,13 @@ def run(library, scenario, *, early_brake, trace_path=None, config=DEFAULT_CUTIN
                 speed = ego["bus"]["longitudinal_speed_mps"]
                 command = host_control(runtime, ego_id, ego, step * FIXED_DT, early_brake,
                                        any(name == TRIGGER for name, _ in runtime.conditions), config)
-                runtime.report_external_ego(ego_id, x, y, ego["yaw"], speed)
+                pitch_roll = None
+                if host_attitude:
+                    qx, qy, qz, qw = ego["orientation"]
+                    pitch = math.asin(np.clip(2 * (qw * qy - qz * qx), -1., 1.))
+                    roll = math.atan2(2 * (qw * qx + qy * qz), 1 - 2 * (qx * qx + qy * qy))
+                    pitch_roll = (pitch, roll)
+                runtime.report_external_ego(ego_id, x, y, ego["yaw"], speed, pitch_roll=pitch_roll)
                 runtime.step(FIXED_DT)
                 synced, scenario_npc = runtime.state(ego_id), runtime.state(npc_id)
                 center = obstacle_center(scenario_npc)
@@ -160,6 +172,25 @@ def run(library, scenario, *, early_brake, trace_path=None, config=DEFAULT_CUTIN
                     "npc_sync_error_m": math.dist(center, native_npc["position"]),
                     "collision": any(c["actor_id"] == npc.id for c in state.vehicle["chassis_contacts"]),
                 })
+                if contact_mesh is not None:
+                    # Host inputs refer to the preceding tick, actor poses to the completed step.
+                    wheels = state.vehicle["wheels"]
+                    after_x, after_y = rear_xy(state.vehicle)
+                    records[-1].update(
+                        ego_after_x_m=after_x, ego_after_y_m=after_y,
+                        host_time_s=ego["time"], ego_yaw_rad=ego["yaw"], ego_synced_yaw_rad=synced.yaw,
+                        ego_synced_pitch_rad=synced.pitch, ego_synced_roll_rad=synced.roll,
+                        ego_pitch_rad=pitch_roll[0] if pitch_roll else None,
+                        ego_roll_rad=pitch_roll[1] if pitch_roll else None,
+                        npc_box_yaw_rad=native_npc["yaw"], throttle=command.throttle, steering_rad=command.steering_rad,
+                        ego_contact_count=sum(w["contact"] for w in wheels),
+                        ego_lane_offset_m=synced.lane_offset, ego_road_z_m=synced.z,
+                        npc_road_z_m=scenario_npc.z, npc_yaw_rad=scenario_npc.yaw,
+                        npc_box_x_m=native_npc["position"][0], npc_box_y_m=native_npc["position"][1],
+                        npc_box_bottom_m=native_npc["position"][2] - scenario_npc.height / 2,
+                        npc_half_length_m=scenario_npc.length / 2, npc_half_width_m=scenario_npc.width / 2,
+                        npc_center_x_m=scenario_npc.center_x, npc_center_y_m=scenario_npc.center_y,
+                    )
             if trace_path is not None:
                 with trace_path.open("w", newline="") as stream:
                     writer = csv.DictWriter(stream, records[0].keys())
