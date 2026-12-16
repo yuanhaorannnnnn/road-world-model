@@ -376,63 +376,78 @@ export function createEvaluateView(ctx) {
   function renderDivergenceCards(job) {
     const divs = job?.divergences || [];
     if (!divs.length) return "";
+    const cellById = Object.fromEntries((job.cells || []).map((c) => [c.id, c]));
+    const reportUrl = job.report || job.report_url;
     return `
       <section class="te-sheet">
         <div class="te-sheet-head">
           <span class="mono" style="font-weight:700">FIRST-DIVERGENCE CAUSAL CHAIN · 模型首次差异归因</span>
           <div style="display:flex;gap:6px;align-items:center">
             <span class="te-tag te-tag-orange">${divs.length} PAIRS</span>
-            ${job.report_url ? `<a class="te-btn te-btn-sm te-btn-dark" href="${job.report_url}" target="_blank">离线归因 HTML</a>` : ""}
+            ${reportUrl ? `<a class="te-btn te-btn-sm te-btn-dark" href="${reportUrl}" target="_blank">离线归因 HTML</a>` : ""}
             ${job.download ? `<a class="te-btn te-btn-sm" href="${job.download}">下载 ZIP</a>` : ""}
           </div>
         </div>
         <div class="te-sheet-body" style="gap:16px">
-          ${divs.map((d) => `
+          ${divs.map((d) => {
+            const ca = cellById[d.a] || {};
+            const cb = cellById[d.b] || {};
+            const labelA = d.kind === "scenario" ? `${ca.model || d.a} · ${ca.scenario || ""}` : (ca.model || d.a);
+            const labelB = d.kind === "scenario" ? `${cb.model || d.b} · ${cb.scenario || ""}` : (cb.model || d.b);
+            const cmdStr = d.command_delta
+              ? `Δsteer ${Number(d.command_delta.steering_rad || 0).toFixed(3)} · Δthr ${Number(d.command_delta.throttle || 0).toFixed(2)} · Δbrk ${Number(d.command_delta.brake || 0).toFixed(2)}`
+              : "未检出控制分叉";
+            const outGap = d.outcome_delta?.min_center_distance_m;
+            const outStr = outGap != null ? `Δ最小距 ${outGap >= 0 ? "+" : ""}${Number(outGap).toFixed(2)} m` : (d.outcome_delta?.terminal || []).join(" / ");
+            const actT = d.actuation_s ?? d.scheduled_actuation_s;
+            return `
             <div style="display:flex;flex-direction:column;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line)">
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-                <strong style="font-size:13.5px">${escapeHtml(d.world_title || d.world_id || "—")} · ${escapeHtml(d.scenario_id || d.scenario || "—")}</strong>
-                <div style="display:flex;gap:6px">
-                  <span class="te-tag te-tag-dark">${escapeHtml(d.model_a || d.baseline || "A")}</span>
-                  <span class="mono" style="font-size:11px;align-self:center">VS</span>
-                  <span class="te-tag te-tag-orange">${escapeHtml(d.model_b || d.candidate || "B")}</span>
+                <strong style="font-size:13.5px">${escapeHtml(d.world || ca.world || "—")} · ${escapeHtml(d.kind === "model" ? (ca.scenario || "—") : "场景反事实对照")}</strong>
+                <div style="display:flex;gap:6px;align-items:center">
+                  ${d.same_inputs_through_command ? `<span class="te-tag">SAME INPUT → DIFF CMD</span>` : ""}
+                  <span class="te-tag te-tag-dark">A: ${escapeHtml(labelA)}</span>
+                  <span class="mono" style="font-size:11px">VS</span>
+                  <span class="te-tag te-tag-orange">B: ${escapeHtml(labelB)}</span>
                 </div>
               </div>
               <div class="te-causal-grid mono">
                 <div class="te-causal-step">
                   <div class="te-kicker"><span>01 INPUT DIFF</span></div>
                   <strong style="font-size:16px">${fmtSec(d.first_input_diff_s)}</strong>
-                  <span style="font-size:10.5px;color:var(--ink-2)">观测帧首次出现差异</span>
+                  <span style="font-size:10.5px;color:var(--ink-2)">${d.input_channels?.length ? d.input_channels.join(", ") : "同输入"}</span>
                 </div>
                 <div class="te-causal-step highlight">
                   <div class="te-kicker"><span>02 COMMAND DIFF</span></div>
                   <strong style="font-size:16px">${fmtSec(d.first_command_diff_s)}</strong>
-                  <span style="font-size:10.5px;opacity:0.78">${escapeHtml(d.command_summary || "转向 / 油门 / 刹车分叉")}</span>
+                  <span style="font-size:10.5px;opacity:0.84">${escapeHtml(cmdStr)}</span>
                 </div>
                 <div class="te-causal-step">
-                  <div class="te-kicker"><span>03 ACTUATION (+30MS)</span></div>
-                  <strong style="font-size:16px">${fmtSec(d.actuation_s)}</strong>
-                  <span style="font-size:10.5px;color:var(--ink-2)">底盘执行器生效时刻</span>
+                  <div class="te-kicker"><span>03 ACTUATION (+${d.actuator_delay_ms ?? 30}MS)</span></div>
+                  <strong style="font-size:16px">${fmtSec(actT)}</strong>
+                  <span style="font-size:10.5px;color:var(--ink-2)">${d.actuation_s != null ? "执行器实际生效" : "计划生效时刻"}</span>
                 </div>
                 <div class="te-causal-step">
                   <div class="te-kicker"><span>04 PHYSICS OUTCOME</span></div>
                   <strong style="font-size:16px">${fmtSec(d.first_motion_diff_s)}</strong>
-                  <span style="font-size:10.5px;color:var(--ink-2)">${escapeHtml(d.outcome_summary || "运动与安全后果分离")}</span>
+                  <span style="font-size:10.5px;color:var(--ink-2)">${escapeHtml(outStr || "运动分离")}</span>
                 </div>
               </div>
-              ${d.frame_a_jpeg_base64 && d.frame_b_jpeg_base64 ? `
+              ${d.thumbnails?.a && d.thumbnails?.b ? `
                 <div class="te-pair-frames">
                   <div class="te-pair-frame">
-                    <img src="data:image/jpeg;base64,${d.frame_a_jpeg_base64}" alt="Model A frame">
-                    <div class="te-pair-cap mono"><span>A · ${escapeHtml(d.model_a || "")}</span><span>${fmtSec(d.frame_time_s ?? d.first_command_diff_s)}</span></div>
+                    <img src="data:image/jpeg;base64,${d.thumbnails.a}" alt="Model A frame">
+                    <div class="te-pair-cap mono"><span>A · ${escapeHtml(labelA)}</span><span>${fmtSec(d.thumbnails.time_s)}</span></div>
                   </div>
                   <div class="te-pair-frame">
-                    <img src="data:image/jpeg;base64,${d.frame_b_jpeg_base64}" alt="Model B frame">
-                    <div class="te-pair-cap mono"><span>B · ${escapeHtml(d.model_b || "")}</span><span>${fmtSec(d.frame_time_s ?? d.first_command_diff_s)}</span></div>
+                    <img src="data:image/jpeg;base64,${d.thumbnails.b}" alt="Model B frame">
+                    <div class="te-pair-cap mono"><span>B · ${escapeHtml(labelB)}</span><span>${fmtSec(d.thumbnails.time_s)}</span></div>
                   </div>
                 </div>
               ` : ""}
             </div>
-          `).join("")}
+          `;
+          }).join("")}
         </div>
       </section>
     `;
@@ -526,27 +541,29 @@ export function createEvaluateView(ctx) {
                 <span class="te-tag te-tag-orange">INTERRUPTED ${counts.interrupted ?? 0}</span>
                 <span class="te-tag">UNSUPPORTED ${counts.unsupported ?? 0}</span>
               ` : `<span class="te-tag">AWAITING RUN</span>`}
-              ${job && ["queued", "running"].includes(job.status) ? `<button class="te-btn te-btn-sm" data-action="cancel-matrix">取消</button>` : ""}
-              ${job?.report_url ? `<a class="te-btn te-btn-sm te-btn-dark" href="${job.report_url}" target="_blank">离线归因 HTML</a>` : ""}
+              ${job && ["queued", "running", "verifying"].includes(job.status) ? `<button class="te-btn te-btn-sm" data-action="cancel-matrix">取消</button>` : ""}
+              ${(job?.report || job?.report_url) ? `<a class="te-btn te-btn-sm te-btn-dark" href="${job.report || job.report_url}" target="_blank">离线归因 HTML</a>` : ""}
               ${job?.download ? `<a class="te-btn te-btn-sm te-btn-orange" href="${job.download}">下载 ZIP</a>` : ""}
             </div>
           </div>
           ${cells.length ? `
             <div style="overflow-x:auto">
               <table class="te-table">
-                <thead><tr><th>世界</th><th>场景</th><th>模型</th><th>结果分类</th><th>最远里程 / 最小车距</th><th>说明 / 终止原因</th></tr></thead>
+                <thead><tr><th>世界</th><th>场景</th><th>模型</th><th>结果分类</th><th>行驶里程 / 最小车距</th><th>说明 / 终止原因</th></tr></thead>
                 <tbody>
                   ${cells.map((c) => {
                     const stLabel = c.status || "interrupted";
                     const cls = stLabel === "completed" ? "te-tag-dark" : stLabel === "unsupported" ? "" : "te-tag-orange";
+                    const travel = c.travel_m ?? c.progress_m;
+                    const gap = c.min_center_distance_m ?? c.min_gap_m;
                     return `
                       <tr>
-                        <td><strong>${escapeHtml(c.world_title || c.world_id || "—")}</strong></td>
-                        <td class="mono">${escapeHtml(c.scenario_id || c.scenario || "—")}</td>
-                        <td class="mono">${escapeHtml(c.model_id || "—")}</td>
+                        <td><strong>${escapeHtml(c.world_title || c.world || c.world_id || "—")}</strong></td>
+                        <td class="mono">${escapeHtml(c.scenario || c.scenario_id || "—")}</td>
+                        <td class="mono">${escapeHtml(c.model || c.model_id || "—")}</td>
                         <td><span class="te-tag ${cls}">${escapeHtml(stLabel.toUpperCase())}</span></td>
-                        <td class="mono">${c.progress_m != null ? `${Number(c.progress_m).toFixed(1)} m` : "—"} / ${c.min_gap_m != null ? `${Number(c.min_gap_m).toFixed(2)} m` : "—"}</td>
-                        <td style="color:var(--ink-2)">${escapeHtml(c.reason || c.termination_reason || c.error || "正常完成")}</td>
+                        <td class="mono">${travel != null ? `${Number(travel).toFixed(1)} m` : "—"} / ${gap != null ? `${Number(gap).toFixed(2)} m` : "—"}</td>
+                        <td style="color:var(--ink-2)">${escapeHtml(c.reason || c.terminal || c.error || "正常完成")}</td>
                       </tr>
                     `;
                   }).join("")}
