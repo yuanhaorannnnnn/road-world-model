@@ -1,0 +1,155 @@
+/* Roadworld Studio v2 — Unified Backend API Client
+ * Connects directly to existing /api/* endpoints and gracefully detects
+ * upcoming Task A1 endpoints (/api/models, /api/synthesize/jobs).
+ */
+
+export function worldQuery(world, extra = {}) {
+  const q = new URLSearchParams();
+  if (world?.id) q.set("world", world.id);
+  if (world?.version) q.set("version", world.version);
+  for (const [k, v] of Object.entries(extra)) {
+    if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  }
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
+export async function apiJson(path, options = {}) {
+  const init = {
+    method: options.method || "GET",
+    headers: { Accept: "application/json", ...(options.headers || {}) },
+  };
+  if (options.body !== undefined) {
+    init.body = typeof options.body === "string" ? options.body : JSON.stringify(options.body);
+    init.headers["Content-Type"] = "application/json";
+  }
+  const res = await fetch(path, init);
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { raw: text };
+  }
+  if (!res.ok) {
+    const msg = data?.error || data?.detail || `HTTP ${res.status}`;
+    const err = new Error(msg);
+    err.status = res.status;
+    err.payload = data;
+    throw err;
+  }
+  return data;
+}
+
+export async function loadWorlds() {
+  return apiJson("/api/worlds");
+}
+
+export async function loadStatus(world) {
+  return apiJson(`/api/status${worldQuery(world)}`);
+}
+
+export async function loadRoadProfile(world, pathMode = "route", offsetM = 3.5) {
+  return apiJson(`/api/road/profile${worldQuery(world, { path: pathMode, offset_m: offsetM })}`);
+}
+
+export async function renderRoadView(world, body) {
+  return apiJson(`/api/road/view${worldQuery(world)}`, { method: "POST", body });
+}
+
+export async function listComparisons() {
+  return apiJson("/api/comparisons");
+}
+
+export async function runScanExperiment(world) {
+  return apiJson(`/api/experiments/scan${worldQuery(world)}`, { method: "POST", body: {} });
+}
+
+export async function runInputProbeExperiment(world, probe = "image") {
+  return apiJson(`/api/experiments/inputs${worldQuery(world)}`, {
+    method: "POST",
+    body: { probe },
+  });
+}
+
+export async function runTransferSweep(worldIds, params) {
+  return apiJson("/api/experiments/transfer", {
+    method: "POST",
+    body: { worlds: worldIds, params },
+  });
+}
+
+export async function createDriveSession(world, opts = {}) {
+  return apiJson(`/api/sessions${worldQuery(world)}`, {
+    method: "POST",
+    body: {
+      scenario: opts.scenario || "straight",
+      camera: opts.camera || "cockpit",
+      synchronous_mode: true,
+    },
+  });
+}
+
+export async function advanceDriveSession(sessionId, payload) {
+  return apiJson(`/api/sessions/${encodeURIComponent(sessionId)}/advance`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function deleteDriveSession(sessionId) {
+  try {
+    await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+  } catch {
+    // best effort cleanup
+  }
+}
+
+/* Task A1 Model Hub & Synthesize Queue APIs */
+export async function listModels() {
+  return apiJson("/api/models");
+}
+
+export async function probeModel(payload) {
+  return apiJson("/api/models/probe", { method: "POST", body: payload });
+}
+
+export async function listSynthesizeJobs() {
+  return apiJson("/api/synthesize/jobs");
+}
+
+export async function submitSynthesizeJob(recipe) {
+  return apiJson("/api/synthesize/jobs", { method: "POST", body: recipe });
+}
+
+export async function getSynthesizeJob(jobId) {
+  return apiJson(`/api/synthesize/jobs/${encodeURIComponent(jobId)}`);
+}
+
+export async function cancelSynthesizeJob(jobId) {
+  return apiJson(`/api/synthesize/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", body: {} });
+}
+
+export async function probeA1Capabilities() {
+  const caps = {
+    modelHub: false,
+    synthesizeJobs: false,
+    models: [],
+    jobs: [],
+  };
+  try {
+    const m = await listModels();
+    caps.modelHub = true;
+    caps.models = Array.isArray(m?.models) ? m.models : [];
+  } catch {
+    caps.modelHub = false;
+  }
+  try {
+    const j = await listSynthesizeJobs();
+    caps.synthesizeJobs = true;
+    caps.jobs = Array.isArray(j?.jobs) ? j.jobs : [];
+  } catch {
+    caps.synthesizeJobs = false;
+  }
+  return caps;
+}

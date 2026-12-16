@@ -16,6 +16,16 @@
 <link rel="stylesheet" href="/roof.css">
 <link rel="stylesheet" href="/buildings.css">
 <link rel="stylesheet" href="/takeover.css">
+<style>
+  html.rw-embed .identity,
+  html.rw-embed #arrange,
+  html.rw-embed #drive { display: none !important; }
+  html.rw-embed main button,
+  html.rw-embed main a,
+  html.rw-embed .switch,
+  html.rw-embed .tools { border-radius: 0 !important; }
+</style>
+<script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("rw-embed");</script>
 <script src="/world.js"></script>
 <script src="/preview/district.bundle.js" type="module"></script>
 </head>
