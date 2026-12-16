@@ -9,7 +9,7 @@ import numpy as np
 from scipy.ndimage import binary_erosion, distance_transform_edt
 from scipy.spatial.transform import Rotation
 
-from roadworld.box_projection import box, polygon
+from roadworld.box_projection import box, polygon, compound_box, compound_polygons
 from roadworld.camera import inspection_mount, mounted_pose
 from roadworld.composite import driving_vehicles, render_vehicles
 from roadworld.lidar import LidarConfig, LidarRenderer, VisibleGeometry
@@ -25,8 +25,9 @@ OBSERVER = inspection_mount()
 
 def silhouette(mask, poly):
     proxy = np.zeros(mask.shape, np.uint8)
-    if len(poly) >= 3:
-        cv2.fillConvexPoly(proxy, np.rint((poly - 0.5) * 256).astype(np.int32), 1, shift=8)
+    for part in (poly if isinstance(poly, list) else [poly]):
+        if len(part) >= 3:
+            cv2.fillConvexPoly(proxy, np.rint((part - 0.5) * 256).astype(np.int32), 1, shift=8)
     proxy = proxy.astype(bool)
     union = int((mask | proxy).sum())
     if not union:
@@ -89,7 +90,7 @@ def errors(state, scanner):
     return out
 
 
-def visual(state, gpu=False):
+def visual(state, car, gpu=False):
     ego = pose_matrix(state["position"], state["orientation"])
     other = state["obstacles"][0]
     actor = pose_matrix(other["position"], other["orientation"])
@@ -102,12 +103,16 @@ def visual(state, gpu=False):
     _, _, ids = render(
         np.zeros((360, 640, 3), np.uint8), np.full((360, 640), np.nan, np.float32), camera, K, vehicles
     )
-    result = {}
-    for key, item in (
-        ("ego", box(EGO_VEHICLE_ID, ego, CHASSIS_HALF_EXTENTS, CHASSIS_CENTER)),
-        ("traffic", box(FRONT_VEHICLE_ID, actor, other["half_extents"])),
+    result = {"single_box": {}, "compound": {}}
+    for key, track, pose, half, center, parts in (
+        ("ego", EGO_VEHICLE_ID, ego, CHASSIS_HALF_EXTENTS, CHASSIS_CENTER, car.ego_parts),
+        ("traffic", FRONT_VEHICLE_ID, actor, other["half_extents"], (0, 0, 0), car.obstacle_parts[0]),
     ):
-        result[key] = silhouette(ids == item["track_id"], polygon(item, camera, K))
+        mask = ids == track
+        result["single_box"][key] = silhouette(mask, polygon(box(track, pose, half, center), camera, K))
+        if car.collider_model == "compound":
+            item = compound_box(track, pose, parts)
+            result["compound"][key] = silhouette(mask, compound_polygons(item, camera, K))
     return result
 
 
@@ -141,15 +146,21 @@ def run(case, gpu=False):
                 ),
             )
             if tick % 50 == 0:
-                data["visual"] = visual(state, gpu)
+                data["visual"] = visual(state, car, gpu)
             rows.append(data)
     peaks = {
         mode: {k: max(row[mode][k] for row in rows) for k in rows[0][mode]}
         for mode in ("coupled", "planar")
     }
+    models = {name: summarize(rows, name) for name in ("single_box", "compound")}
+    return dict(peaks=peaks, collider_model=car.collider_model, collider_shapes_ego=len(car.ego_parts),
+                silhouette={**models[car.collider_model], **models}, samples=rows)
+
+
+def summarize(rows, model):
     stats = {}
     for kind in ("ego", "traffic"):
-        samples = [(r["time_s"], r["visual"][kind]) for r in rows if r.get("visual", {}).get(kind)]
+        samples = [(r["time_s"], r["visual"][model][kind]) for r in rows if r.get("visual", {}).get(model, {}).get(kind)]
         values = [v["iou"] for _, v in samples]
         edges = [v["edge_p95_px"] for _, v in samples if v["edge_p95_px"] is not None]
         if samples:
@@ -161,7 +172,7 @@ def run(case, gpu=False):
                 edge_frames=len(edges),
                 max_edge_p95_px=max(edges, default=None),
             )
-    return dict(peaks=peaks, silhouette=stats, samples=rows)
+    return stats
 
 
 def main():
@@ -181,6 +192,7 @@ def main():
         silhouette_mount=OBSERVER.tolist(),
         cases={key: run(key, args.gpu) for key in ("brake", "ramp", "curb", "pass")},
     )
+    report["collider_model"] = report["cases"]["pass"]["collider_model"]
     args.out.write_text(json.dumps(report, allow_nan=False, indent=2))
     for case, data in report["cases"].items():
         print(case, data["peaks"], data["silhouette"])

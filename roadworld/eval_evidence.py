@@ -47,6 +47,8 @@ def report(manifest):
         "<p>每格独立复跑。仅 completed 通过完整时长与一致性检查。距离按两车平面中心计算，破折号表示无记录。</p>",
         '<div class="scroll"><table><tr><th>格</th><th>世界</th><th>场景</th><th>模型</th><th>状态</th><th>触发 s</th><th>结束 s</th><th>最近 m</th><th>碰撞</th><th>原因</th></tr>',
     ]
+    if "lidar_mode" in manifest:
+        html.insert(-1, f'<p>LiDAR · {fmt(manifest["lidar_mode"])}　·　未做硬件标定</p>')
     for c in cells.values():
         values = [
             c[k]
@@ -134,6 +136,7 @@ def write(root, spec, records, builds, cancel):
         target.write_bytes(data)
         files[name] = digest(data)
     manifest = dict(schema=FORMAT, spec=spec, builds=builds, files=files, **result)
+    manifest["lidar_mode"] = spec.get("lidar_mode", "geometric")
     (root / "manifest.json").write_bytes(encode(manifest))
     (root / "report.html").write_bytes(report(manifest))
     return manifest
@@ -161,6 +164,11 @@ def _check(names, read):
             raise ValueError("checksum mismatch: " + name)
         files[name] = digest(data)
     expected = dict(schema=FORMAT, spec=spec, builds=manifest["builds"], files=files, **result)
+    if "lidar_mode" in manifest or "lidar_mode" in spec:
+        expected["lidar_mode"] = spec.get("lidar_mode", "geometric")
+        if any(b.get("lidar_mode") != expected["lidar_mode"]
+               for b in manifest["builds"]["worlds"].values() if "error" not in b):
+            raise ValueError("LiDAR build mode mismatch")
     if (
         names != set(files) | {"manifest.json", "report.html"}
         or read("manifest.json") != encode(expected)

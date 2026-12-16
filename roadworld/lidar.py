@@ -1,7 +1,7 @@
-"""Geometric spinning LiDAR in a right-handed, metres-based world.
+"""Spinning LiDAR in a right-handed, metres-based world.
 
 An intersection is a geometry prediction. Empty space remains unknown unless
-coverage has been verified. Optional intensities are surface attributes.
+coverage has been verified. Physical returns are optional, approximate and uncalibrated.
 """
 
 from dataclasses import dataclass, field
@@ -13,6 +13,16 @@ from numba import njit
 
 from .beam_motion import BeamMotion
 from .protocol import WORLD_FRAME_ID
+from .lidar_materials import Material, beam_uniform, physical_response, surface_materials, vehicle_materials
+
+MODES = ("geometric", "physical")
+
+
+def return_models(mode, has_intensity=False):
+    if mode == "physical":
+        return dict(return_model="physical_material_raydrop_v1", intensity_model="physical_material_approx")
+    return dict(return_model="nearest_opaque_geometry",
+                intensity_model="surface_attribute_only" if has_intensity else "unavailable")
 
 
 @njit(cache=True)
@@ -116,7 +126,7 @@ def _raycast(origins, directions, limits, distances, boxes, nodes, primitives, r
 
 class _SurfaceIndex:
     @classmethod
-    def from_ordered_discs(cls, points, normals, radius_m, intensity):
+    def from_ordered_discs(cls, points, normals, radius_m, intensity, materials):
         """Bottom-up BVH for large spatially ordered surveys.
 
         The encoder has already clustered the samples. Each leaf holds a
@@ -134,6 +144,7 @@ class _SurfaceIndex:
         if not np.isfinite(sizes).all() or np.any(sizes <= 0):
             raise ValueError("invalid radii")
         index = cls.__new__(cls)
+        index.materials = materials
         index.intensity = _intensities(intensity, count)
         index.primitives = np.zeros((count, 3, 3), dtype=float)
         index.radius_sq = np.square(sizes)
@@ -180,7 +191,7 @@ class _SurfaceIndex:
         index.boxes, index.nodes = bounds, nodes
         return index
 
-    def __init__(self, primitives, radius_sq, lower, upper, intensity):
+    def __init__(self, primitives, radius_sq, lower, upper, intensity, materials):
         centers = (lower + upper) * 0.5
         boxes, nodes, order = [], [], []
         epsilon = 1e-7
@@ -208,13 +219,29 @@ class _SurfaceIndex:
         self.nodes = np.asarray(nodes)
         self.primitives = np.ascontiguousarray(primitives[order])
         self.radius_sq = np.ascontiguousarray(radius_sq[order])
+        self.materials = np.ascontiguousarray(materials[order])
         self.intensity = np.ascontiguousarray(intensity[order])
 
-    def update_hits(self, origins, directions, limits, distances, intensities):
+    def update_hits(self, origins, directions, limits, distances, intensities,
+                    normals=None, materials=None, rotations=None):
         indices = _raycast(origins, directions, limits, distances, self.boxes, self.nodes,
                            self.primitives, self.radius_sq)
         hit = indices >= 0
-        intensities[hit] = self.intensity[indices[hit]]
+        # The traversal returns the winning BVH indices. Resolve only those faces,
+        # preserving nearest-hit tie order and avoiding full-scene triangle normals.
+        winners = indices[hit]
+        intensities[hit] = self.intensity[winners]
+        if normals is not None and len(winners):
+            faces = self.primitives[winners]
+            n = faces[:, 1].copy()
+            tri = self.radius_sq[winners] == 0
+            if tri.any():
+                cross = np.cross(n[tri], faces[tri, 2])
+                n[tri] = cross / np.linalg.norm(cross, axis=1)[:, None]
+            if rotations is not None:
+                n = np.einsum("nij,nj->ni", rotations[hit], n)
+            normals[hit] = n
+            materials[hit] = self.materials[winners]
         return hit
 
 
@@ -254,13 +281,15 @@ class VisibleGeometry:
 
     def __init__(self, points=None, normals=None, radius_m=None, *, intensity=None,
                  vertices=None, faces=None, triangle_intensity=None, bounds=None,
-                 unknown_boxes=None, coverage_complete=False, spatial_order=None):
+                 unknown_boxes=None, coverage_complete=False, spatial_order=None,
+                 material_class=None, survey_class=None, rgb=None, triangle_material_class=None):
         parts = []
         if spatial_order is not None:
             if (spatial_order != "roadworld.ordered-discs.v1" or points is None or normals is None
                     or vertices is not None or faces is not None or triangle_intensity is not None):
                 raise ValueError("expected a spatially ordered disc-only survey")
-            self._surface = _SurfaceIndex.from_ordered_discs(points, normals, radius_m, intensity)
+            materials = surface_materials(normals, material_class, survey_class, rgb)
+            self._surface = _SurfaceIndex.from_ordered_discs(points, normals, radius_m, intensity, materials)
         elif points is not None:
             points = np.asarray(points, dtype=np.float64)
             normals = np.asarray(normals, dtype=np.float64)
@@ -277,9 +306,18 @@ class VisibleGeometry:
                 primitives = np.stack((points, normals, np.zeros_like(points)), axis=1)
                 extent = radii[:, None] * np.sqrt(np.maximum(0.0, 1.0 - normals**2))
                 parts.append((primitives, radii**2, points - extent, points + extent,
-                              _intensities(intensity, len(points))))
+                              _intensities(intensity, len(points)),
+                              surface_materials(normals, material_class, survey_class, rgb)))
         if vertices is not None or faces is not None:
-            parts.append(_mesh_data(vertices, faces, triangle_intensity))
+            data = _mesh_data(vertices, faces, triangle_intensity)
+            if points is None:
+                if triangle_material_class is None:
+                    triangle_material_class = material_class
+                face_rgb, face_survey = rgb, survey_class
+            else:
+                face_rgb = face_survey = None
+            normals = np.cross(data[0][:, 1], data[0][:, 2])
+            parts.append((*data, surface_materials(normals, triangle_material_class, face_survey, face_rgb)))
         if spatial_order is None:
             if not parts:
                 raise ValueError("visible geometry contains no supported surfaces")
@@ -303,6 +341,8 @@ class VisibleGeometry:
                 intensity=arrays.get("intensity"), vertices=arrays.get("vertices"),
                 faces=arrays.get("faces"), triangle_intensity=arrays.get("triangle_intensity"),
                 bounds=arrays.get("lidar_valid_bounds"), unknown_boxes=arrays.get("unknown_boxes"),
+                material_class=arrays.get("material_class"), survey_class=arrays.get("survey_class"),
+                rgb=arrays.get("rgb"), triangle_material_class=arrays.get("triangle_material_class"),
                 coverage_complete=arrays.get("coverage_complete", False),
                 spatial_order=arrays["spatial_order"].item() if "spatial_order" in arrays else None,
             )
@@ -327,8 +367,14 @@ class LidarConfig:
     device_profile: str = "declared geometry preview; uncalibrated"
     max_range_m: float = 60.0
     min_range_m: float = 0.1
+    return_mode: str = "geometric"
+    raydrop_seed: int = 0
 
     def __post_init__(self):
+        if self.return_mode not in MODES:
+            raise ValueError("expected geometric or physical return_mode")
+        if type(self.raydrop_seed) is not int or not 0 <= self.raydrop_seed < 2**64:
+            raise ValueError("raydrop_seed must be an unsigned 64-bit integer")
         fields = ("beam_phase", "ring", "azimuth_rad", "elevation_rad")
         values = [np.array(getattr(self, name), copy=True) for name in fields]
         phase, ring, azimuth, elevation = values
@@ -367,12 +413,13 @@ PoseAt = Callable[[float], np.ndarray]
 class LidarActor:
     """Opaque actor-local proxy mesh read at each beam's emission time."""
 
-    def __init__(self, actor_id: str, vertices, faces, pose_at: PoseAt, intensity=None):
+    def __init__(self, actor_id: str, vertices, faces, pose_at: PoseAt, intensity=None, *, material_kinds=None):
         if not isinstance(actor_id, str) or not actor_id:
             raise ValueError("actor_id must be a nonempty string")
         self.actor_id = actor_id
         self.pose_at = pose_at
-        self._surface = _SurfaceIndex(*_mesh_data(vertices, faces, intensity))
+        data = _mesh_data(vertices, faces, intensity)
+        self._surface = _SurfaceIndex(*data, vehicle_materials(material_kinds, len(faces)))
 
 
 def _validate_poses(poses):
@@ -437,10 +484,24 @@ class LidarScan:
     origins_world_m: np.ndarray
     directions_world: np.ndarray
     points_world_m: np.ndarray
+    normals_world: np.ndarray | None = None
+    material_ids: np.ndarray | None = None
+    raydrop_seed: int | None = None
 
     def as_dict(self):
         hit = self.status == "hit"
         intensity_valid = np.isfinite(self.intensities)
+        metadata = return_models("geometric", intensity_valid.any())
+        if self.material_ids is not None:
+            dropped = self.status == "raydrop"
+            raw = hit | dropped
+            count = int(dropped.sum())
+            total = int(raw.sum())
+            counts = np.bincount(self.material_ids[raw])
+            metadata = dict(lidar_mode="physical", hardware_calibrated=False, raydrop_seed=self.raydrop_seed,
+                            raw_hit_count=total, raydrop_count=count, raydrop_fraction=count / max(total, 1),
+                            material_summary={Material(i).name: int(v) for i, v in enumerate(counts) if v},
+                            **return_models("physical"))
         return {
             "device_id": self.device_id,
             "device_profile": self.device_profile,
@@ -456,12 +517,12 @@ class LidarScan:
             "ranges_m": _nullable(self.ranges_m, hit, float),
             "intensities": _nullable(self.intensities, intensity_valid, float),
             "intensity_valid": intensity_valid.tolist(),
-            "intensity_model": "surface_attribute_only" if intensity_valid.any() else "unavailable",
+            "intensity_model": metadata.pop("intensity_model"),
             "hit_actor_ids": self.hit_actor_ids.tolist(),
             "origins_world_m": self.origins_world_m.tolist(),
             "directions_world": self.directions_world.tolist(),
             "points_world_m": _nullable(self.points_world_m, hit, np.ndarray.tolist),
-            "return_model": "nearest_opaque_geometry",
+            **metadata,
         }
 
 
@@ -493,7 +554,10 @@ class LidarRenderer:
         ray_limits = np.minimum(limits, unknown_at)
         distances = np.full(len(times), np.inf)
         intensity = np.full(len(times), np.nan)
-        scene._surface.update_hits(origins, directions, ray_limits, distances, intensity)
+        physical = config.return_mode == "physical"
+        normals = np.full_like(directions, np.nan) if physical else None
+        materials = np.zeros(len(times), np.uint8) if physical else None
+        scene._surface.update_hits(origins, directions, ray_limits, distances, intensity, normals, materials)
         actor_ids = np.full(len(times), None, dtype=object)
         for actor in actors:
             poses = _beam_poses(actor.pose_at, times)
@@ -502,7 +566,8 @@ class LidarRenderer:
                 "nij,nj->ni", local_from_world, origins - poses[:, :3, 3]))
             local_directions = np.ascontiguousarray(np.einsum("nij,nj->ni", local_from_world, directions))
             nearer = actor._surface.update_hits(
-                local_origins, local_directions, ray_limits, distances, intensity)
+                local_origins, local_directions, ray_limits, distances, intensity,
+                normals, materials, poses[:, :3, :3])
             actor_ids[nearer] = actor.actor_id
 
         status = np.full(len(times), "unknown_coverage", dtype="<U24")
@@ -514,10 +579,19 @@ class LidarRenderer:
         valid = hit & (distances >= config.min_range_m)
         status[hit & ~valid] = "below_min_range"
         status[valid] = "hit"
+        if physical:
+            beams = np.flatnonzero(valid)
+            cosine = abs(np.einsum("ij,ij->i", directions[valid], normals[valid]))
+            intensity[valid], probability = physical_response(
+                materials[valid], cosine, distances[valid], config.max_range_m)
+            dropped = beams[beam_uniform(config.raydrop_seed, start_s, beams) >= probability]
+            status[dropped] = "raydrop"
+            valid[dropped] = False
         distances[~valid] = np.nan
         intensity[~valid] = np.nan
         actor_ids[~valid] = None
         points = origins + distances[:, None] * directions
         return LidarScan(config.device_id, config.device_profile, float(start_s), float(end_s),
                          times, config.ring, config.azimuth_rad, config.elevation_rad,
-                         status, distances, intensity, actor_ids, origins, directions, points)
+                         status, distances, intensity, actor_ids, origins, directions, points,
+                         normals, materials, config.raydrop_seed if physical else None)

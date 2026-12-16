@@ -34,6 +34,7 @@ def main(argv=None):
     action.add_argument("--spec", type=Path)
     action.add_argument("--verify", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--lidar-mode", choices=("geometric", "physical"))
     parser.add_argument("--library", action="append")
     parser.add_argument(
         "--appearance", default=os.getenv("ROADWORLD_APPEARANCE", "assets/generated/appearance")
@@ -54,6 +55,8 @@ def main(argv=None):
         for p in args.register:
             hub.register(json.loads(p.read_bytes()))
         spec = json.loads(args.spec.read_bytes())
+        if args.lidar_mode:
+            spec["lidar_mode"] = args.lidar_mode
         worlds = catalog(
             spec,
             args.library

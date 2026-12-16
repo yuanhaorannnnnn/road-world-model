@@ -78,8 +78,10 @@ def variants(recipe):
             "min_support",
             "low_support",
             "lidar_steps",
+            "lidar_mode",
         ),
     )
+    choice(recipe.get("lidar_mode", "geometric"), "lidar_mode", ("geometric", "physical"))
     if recipe.get("schema") != RECIPE:
         raise RequestError("expected " + RECIPE)
     _pin({k: recipe.get(k) for k in ("world_id", "world_version")})
@@ -177,8 +179,9 @@ def bindings(recipe, catalog):
     return result
 
 
-def _open(world, width, steps, appearance):
-    engine, status = open_engines(world.package, None, None, width, steps, appearance_dir=appearance)
+def _open(world, width, steps, appearance, lidar_mode="geometric"):
+    engine, status = open_engines(world.package, None, None, width, steps, appearance_dir=appearance,
+                                  lidar_mode=lidar_mode)
     if not engine:
         raise ValueError(status.get("error", "sensors unavailable"))
     if status["road"]["manifest_sha256"] != world.version:
@@ -344,6 +347,8 @@ def _build(engine):
         *names,
         "synthesize.py",
         "box_projection.py",
+        "lidar_materials.py",
+        "vehicle_collider.py",
         "novel_view.py",
         "route.py",
         "path_driver.py",
@@ -359,6 +364,9 @@ def _build(engine):
         physx_sha256=file_sha256(library_path()),
         numpy=np.__version__,
         lidar_beams=engine.status["lidar"]["beams"],
+        lidar_mode=engine.status["lidar"]["mode"],
+        lidar=engine.status["lidar"],
+        collider_model=engine.status["physics"].get("collider_model"),
         camera={
             k: v
             for k, v in camera.items()
@@ -389,6 +397,7 @@ def generate(recipe, catalog, out, *, appearance=None, progress=lambda *_: None,
     manifest = dict(
         schema=MANIFEST,
         recipe=recipe,
+        lidar_mode=recipe.get("lidar_mode", "geometric"),
         recipe_sha256=digest(encode(recipe)),
         world_id=recipe["world_id"],
         world_version=recipe["world_version"],
@@ -410,7 +419,8 @@ def generate(recipe, catalog, out, *, appearance=None, progress=lambda *_: None,
         check()
         key = (world.key, v["width"])
         if key != previous:
-            engine = _open(world, v["width"], recipe.get("lidar_steps", 60), appearance)
+            engine = _open(world, v["width"], recipe.get("lidar_steps", 60), appearance,
+                           recipe.get("lidar_mode", "geometric"))
             previous = key
         build = _build(engine)
         build_id = digest(encode(build))
@@ -473,6 +483,7 @@ def generate(recipe, catalog, out, *, appearance=None, progress=lambda *_: None,
     check()
     manifest.update(samples=count, elapsed_s=perf_counter() - start)
     manifest["samples_per_s"] = count / manifest["elapsed_s"]
+    (out / "build.json").write_bytes(encode(dict(lidar_mode=manifest["lidar_mode"], builds=manifest["builds"])))
     raw = encode(manifest)
     (out / "manifest.json").write_bytes(raw)
     (out / "manifest.sha256").write_text(digest(raw) + "\n")
@@ -484,6 +495,40 @@ def _require(ok, message):
         raise ValueError(message)
 
 
+def _verify_returns(scan, mode, n):
+    from .lidar import return_models
+    from .lidar_materials import Material
+
+    allowed = {"hit", "unknown_coverage", "no_return", "outside_valid_domain", "below_min_range"}
+    physical = mode == "physical"
+    if physical:
+        allowed.add("raydrop")
+    _require(scan.get("lidar_mode", "geometric") == mode
+             and len(scan["status"]) == n and set(scan["status"]) <= allowed,
+             "invalid LiDAR status or mode")
+    fields = ("intensities", "intensity_valid", "ranges_m", "points_world_m", "hit_actor_ids")
+    _require(all(len(scan[k]) == n for k in fields), "invalid LiDAR payload length")
+    for i, status in enumerate(scan["status"]):
+        value = scan["intensities"][i]
+        _require(scan["intensity_valid"][i] is (value is not None), "invalid intensity flag")
+        if status != "hit":
+            _require(all(scan[k][i] is None for k in fields if k != "intensity_valid"),
+                     "non-hit carries a measurement")
+        elif physical:
+            _require(type(value) in (float, int) and 0 <= value <= 1, "invalid physical intensity")
+    if physical:
+        dropped = scan["status"].count("raydrop")
+        raw = scan["status"].count("hit") + dropped
+        counts = scan["material_summary"]
+        _require(scan.get("hardware_calibrated") is False
+                 and all(scan.get(k) == v for k, v in return_models(mode).items())
+                 and scan["raw_hit_count"] == raw and scan["raydrop_count"] == dropped
+                 and scan["raydrop_fraction"] == dropped / max(raw, 1)
+                 and set(counts) <= set(Material.__members__)
+                 and all(type(v) is int and v > 0 for v in counts.values())
+                 and sum(counts.values()) == raw, "invalid physical return metadata")
+
+
 def _verify_frame(path, recipe, build, expected_time, state):
     frame = json.loads((path / "labels.json").read_bytes())
     scan = json.loads((path / "lidar.json").read_bytes())
@@ -493,6 +538,7 @@ def _verify_frame(path, recipe, build, expected_time, state):
         "sensor clocks differ",
     )
     n = build["lidar_beams"]
+    _verify_returns(scan, recipe.get("lidar_mode", "geometric"), n)
     times = np.asarray(scan["beam_times_s"])
     _require(
         len(times) == n and (times >= scan["sample_start_s"]).all() and (times < expected_time).all(),
@@ -620,6 +666,14 @@ def verify(directory):
         "incomplete sample inventory",
     )
     traces = {f"v{i:04d}-physics.json" for i in range(len(plan))}
+    mode = r.get("lidar_mode", "geometric")
+    _require(m.get("lidar_mode", "geometric") == mode
+             and all(b.get("lidar_mode", "geometric") == mode for b in m["builds"].values()),
+             "LiDAR build mode mismatch")
+    if "lidar_mode" in m:  # legacy v1 archives have only the embedded build inventory
+        traces.add("build.json")
+        _require((root / "build.json").read_bytes() == encode(dict(lidar_mode=mode, builds=m["builds"])),
+                 "build inventory mismatch")
     _require(
         {p.name for p in root.iterdir()} == set(frames) | traces | {"manifest.json", "manifest.sha256"},
         "unexpected dataset contents",
@@ -677,3 +731,6 @@ def verify(directory):
                     "inconsistent trajectory",
                 )
     return dict(verified=True, recipe_sha256=m["recipe_sha256"], frames=len(frames), filtered=len(dropped))
+
+
+verify_dataset = verify

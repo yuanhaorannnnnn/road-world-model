@@ -288,7 +288,7 @@ def placement(doc, height_at, clearance, *, route=None):
             speed = spec.get("initial_mps", speed)
         if spec["behavior"] == "yield":
             speed = spec.get("initial_mps", _target(spec, all_boxes[spec["id"]], all_boxes)[0])
-        actors.append(ScenarioActor(spec["id"], (x, y, z + half[2]), half, yaw, speed))
+        actors.append(ScenarioActor(spec["id"], (x, y, z + half[2]), half, yaw, speed, spec.get("model", "saloon")))
     for (an, a), (bn, b) in combinations(boxes, 2):
         if overlaps(a, b):
             raise RequestError(f"{an} 和 {bn} 在起点重叠。", 422)

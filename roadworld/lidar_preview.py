@@ -31,7 +31,8 @@ def png(scan):
     forward_x, forward_y = forward_x / length, forward_y / length
     counts = Counter(scan["status"])
     actors = 0
-    for status, point, actor in zip(scan["status"], scan["points_world_m"], scan["hit_actor_ids"]):
+    physical = scan.get("lidar_mode") == "physical"
+    for i, (status, point, actor) in enumerate(zip(scan["status"], scan["points_world_m"], scan["hit_actor_ids"])):
         if status != "hit":
             continue
         dx, dy = point[0] - origin[0], point[1] - origin[1]
@@ -39,9 +40,14 @@ def png(scan):
         y = center_y - scale * (forward_x * dx + forward_y * dy)
         radius = 2 if actor else 1
         actors += bool(actor)
-        draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill="#ffb579" if actor else "#62d7dd")
+        color = (255, 181, 121) if actor else (98, 215, 221)
+        if physical:
+            color = tuple(round(c * (.48 + .52 * scan["intensities"][i])) for c in color)
+        draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=color)
+    label = f"Physical LiDAR  |  {counts['raydrop']} dropped" if physical else "Geometry LiDAR"
+    category = "vehicle hits" if physical else "front vehicle"
     draw.text(
-        (12, 252), f"Geometry LiDAR  |  {counts['hit']} hits  |  {actors} front vehicle", fill="#b6cad4"
+        (12, 252), f"{label}  |  {counts['hit']} hits  |  {actors} {category}", fill="#b6cad4"
     )
     draw.text(
         (12, 272), f"{counts['unknown_coverage']} unknown  |  {counts['outside_valid_domain']} outside",

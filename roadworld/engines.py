@@ -282,33 +282,30 @@ def _prepare_camera(
     return render, capture_time, status, inspect, prepare
 
 
-def _prepare_lidar(package, manifest, azimuth_steps):
+def _prepare_lidar(package, manifest, azimuth_steps, lidar_mode="geometric"):
     if not 8 <= azimuth_steps <= 720:
         raise ValueError("LiDAR azimuth steps must be in [8, 720]")
 
-    from .composite import VehicleInstance, vehicle_triangles
-    from .lidar import LidarActor, LidarConfig, LidarRenderer, VisibleGeometry
+    from functools import lru_cache, partial
+    from .composite import VehicleInstance, _surfaces
+    from .lidar import LidarActor, LidarConfig, LidarRenderer, VisibleGeometry, return_models
 
     scene = VisibleGeometry.from_npz(package / manifest["lidar"]["surface"])
-    config = LidarConfig.preview(azimuth_steps=azimuth_steps)
-    renderer = LidarRenderer(scene, config)
-    actor_triangles, _ = vehicle_triangles(VehicleInstance(np.eye(4), FRONT_HALF_EXTENTS, FRONT_VEHICLE_ID))
-    indices = np.arange(actor_triangles.size // 3).reshape(-1, 3)
-    actor_template = LidarActor(
-        str(FRONT_VEHICLE_ID), actor_triangles.reshape(-1, 3), indices, lambda _: np.eye(4)
-    )
-
-    from functools import lru_cache
+    config = LidarConfig.preview(azimuth_steps=azimuth_steps, return_mode=lidar_mode)
+    has_intensity = bool(np.isfinite(scene._surface.intensity).any())
 
     @lru_cache(maxsize=48)
     def vehicle(key, size, model):
-        triangles, _ = vehicle_triangles(
+        triangles, _, kinds = _surfaces(
             VehicleInstance(np.eye(4), tuple(v * 0.5 for v in size), key, model=model)
         )
         indices = np.arange(triangles.size // 3).reshape(-1, 3)
-        return LidarActor(str(key), triangles.reshape(-1, 3), indices, lambda _: np.eye(4))
+        return LidarActor(str(key), triangles.reshape(-1, 3), indices, lambda _: np.eye(4),
+                          material_kinds=kinds)
 
-    def render(start, end, body_pose_at, actor_pose_at, *, participants=None):
+    actor_template = vehicle(FRONT_VEHICLE_ID, tuple(2 * v for v in FRONT_HALF_EXTENTS), "saloon")
+
+    def render(renderer, start, end, body_pose_at, actor_pose_at, *, participants=None):
         actors = ()
         if participants is not None:
             actors = []
@@ -322,7 +319,15 @@ def _prepare_lidar(package, manifest, azimuth_steps):
             actors = (actor,)
         return ScanPacket(renderer.render(start, end, body_pose_at, actors=actors), config.max_range_m)
 
-    return Scanner(render), {
+    def for_mode(mode):
+        # Share immutable geometry; each scan retains its acquisition-time config.
+        renderer = LidarRenderer(scene, replace(config, return_mode=mode))
+        return Scanner(partial(render, renderer), for_mode), dict(
+            mode=mode, **return_models(mode, has_intensity))
+
+    scanner, metadata = for_mode(lidar_mode)
+    return scanner, {
+        **metadata,
         "ready": True,
         "backend": "recorded surfels + metric actor meshes",
         "device_id": config.device_id,
@@ -401,6 +406,13 @@ def _dynamics(package, manifest, status, components):
         if front_spawn
         else None,
     }
+    if factory is None:
+        from .physics import has_compound_collider
+        from .vehicle_collider import ego_parts
+
+        compound = options.get("compound", True) and has_compound_collider()
+        status["physics"].update(collider_model="compound" if compound else "single_box",
+                                 collider_shapes_ego=len(ego_parts()) if compound else 1)
     return physics, route
 
 
@@ -408,7 +420,7 @@ def _sensor_unavailable(*_args, **_kwargs):
     raise RuntimeError("observation requested from a dynamics-only trial")
 
 
-def open_dynamics(package, *, components=None, expected_version=None, scan_steps=None):
+def open_dynamics(package, *, components=None, expected_version=None, scan_steps=None, lidar_mode="geometric"):
     """An isolated state-feedback trial. Never install these engines in the live catalog.
 
     Recheck the complete road package before importing the configured simulator.
@@ -425,7 +437,8 @@ def open_dynamics(package, *, components=None, expected_version=None, scan_steps
     physics_factory, height_at, spawn, front_spawn, yaw = physics
     scanner = _sensor_unavailable
     if scan_steps is not None:
-        scanner, status["lidar"] = _prepare_lidar(package, manifest, scan_steps)
+        scanner, status["lidar"] = _prepare_lidar(package, manifest, scan_steps, lidar_mode)
+        status["lidar_mode"] = lidar_mode
     return Engines(
         physics_factory,
         height_at,
@@ -449,6 +462,7 @@ def open_engines(
     *,
     components=None,
     appearance_dir=None,
+    lidar_mode="geometric",
 ):
     components = components or {}
     package = Path(package).resolve()
@@ -504,7 +518,8 @@ def open_engines(
             package, manifest, checkpoint, camera_config, camera_width, provider, factory, options
         )
     with _initialization("lidar", status, errors):
-        render_lidar, status["lidar"] = _prepare_lidar(package, manifest, lidar_azimuth_steps)
+        render_lidar, status["lidar"] = _prepare_lidar(package, manifest, lidar_azimuth_steps, lidar_mode)
+        status["lidar_mode"] = lidar_mode
     with _initialization("control_source", status, errors):
         controller, factory, options = resolve_component(components, "control_source", "external")
         controller_factory = None if factory is None else lambda: factory(**options)
@@ -561,3 +576,7 @@ def open_engines(
         probe.close()
     status["ready"] = True
     return engines, status
+
+
+# Also expose the singular spelling for clients opening one world.
+open_engine = open_engines

@@ -34,6 +34,7 @@ def main(argv=None):
     actions.add_argument("--recipe", type=Path)
     actions.add_argument("--verify", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--lidar-mode", choices=("geometric", "physical"))
     parser.add_argument(
         "--library", action="append", help="operator world root, repeat for layers/galleries"
     )
@@ -47,6 +48,8 @@ def main(argv=None):
     if not args.out:
         parser.error("--out is required for generation")
     recipe = json.loads(args.recipe.read_bytes())
+    if args.lidar_mode:
+        recipe["lidar_mode"] = args.lidar_mode
     roots = args.library or [
         os.getenv("ROADWORLD_LIBRARY", "assets/generated/worlds"),
         "assets/generated/examples",

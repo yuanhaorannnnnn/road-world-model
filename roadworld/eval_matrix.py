@@ -53,7 +53,8 @@ def maneuver(s):
 
 
 def grid(spec):
-    fields(spec, ("schema", "worlds", "models", "scenarios", "width", "lidar_steps"))
+    fields(spec, ("schema", "worlds", "models", "scenarios", "width", "lidar_steps", "lidar_mode"))
+    choice(spec.get("lidar_mode", "geometric"), "lidar_mode", ("geometric", "physical"))
     if spec.get("schema") != SCHEMA:
         raise RequestError("expected " + SCHEMA)
     for key, lo, hi in (("width", 96, 1920), ("lidar_steps", 8, 720)):
@@ -386,13 +387,17 @@ def generate(spec, catalog, hub, out, *, appearance=None, cancel=lambda: False, 
         if key not in builds:
             try:
                 engine = _open(
-                    catalog[key], spec.get("width", 512), spec.get("lidar_steps", 120), appearance
+                    catalog[key], spec.get("width", 512), spec.get("lidar_steps", 120), appearance,
+                    spec.get("lidar_mode", "geometric"),
                 )
                 camera = engine.status["camera"]
                 builds[key] = {
                     k: camera.get(k)
                     for k in ("provider", "runtime", "width", "height", "appearance_sha256")
                 }
+                builds[key].update(lidar_mode=engine.status["lidar"]["mode"],
+                                   lidar=engine.status["lidar"],
+                                   collider_model=engine.status["physics"].get("collider_model"))
             except (ValueError, RuntimeError, OSError) as exc:
                 logging.getLogger(__name__).warning("matrix activation %s: %s", key, exc)
                 engine = None
@@ -423,7 +428,9 @@ def generate(spec, catalog, hub, out, *, appearance=None, cancel=lambda: False, 
         else None,
         source_sha256={
             f: file_sha256(Path(__file__).with_name(f))
-            for f in ("eval_matrix.py", "runtime.py", "model_hub.py", "maneuver.py")
+            for f in ("eval_matrix.py", "runtime.py", "model_hub.py", "maneuver.py",
+                      "engines.py", "lidar.py", "lidar_materials.py", "vehicle_collider.py",
+                      "physics.py", "physx_adapter.py", "composite.py", "composite_mesh.py")
         },
     )
     return write(Path(out), spec, records, meta, cancel)

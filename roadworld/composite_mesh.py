@@ -58,6 +58,49 @@ def profile(t, xy):
     return Curve(*zip(*xy))(t)
 
 
+def roof_height(xx, model):
+    """Normalised longitudinal crown shared by mesh and collision sections."""
+    zz = profile(
+        xx,
+        [
+            (-1, 0.654),
+            (-0.97, 0.686),
+            (-0.863, 0.70),
+            (-0.82, 0.733),
+            (-0.50, 0.923),
+            (-0.357, 0.977),
+            (-0.17, 1.0),
+            (0.024, 0.992),
+            (0.14, 0.966),
+            (0.27, 0.907),
+            (0.58, 0.661),
+            (0.675, 0.63),
+            (0.947, 0.531),
+            (1, 0.470),
+        ],
+    )
+    # These shells are used by both measurement passes and the GLB authoring tool.
+    if model != "saloon":
+        shoulder_x, rear, arch_x, nose = {
+            "compact": (-0.69, 0.91, 0.17, 0.555),
+            "estate": (-0.865, 0.965, 0.21, 0.59),
+            "van": (-0.94, 0.982, 0.49, 0.815),
+        }[model]
+        zz = profile(
+            xx,
+            [
+                (-1.0, 0.654),
+                (shoulder_x, rear),
+                (-0.14, 1.0),
+                (arch_x, 0.974),
+                (nose, 0.655),
+                (0.925, 0.54),
+                (1.0, 0.47),
+            ],
+        )
+    return zz
+
+
 @lru_cache(maxsize=32)
 def body_geometry(half_extents, axle_locations, wheel_radius, wheel_center_z, model="saloon"):
     length, half_width, height = half_extents
@@ -151,44 +194,7 @@ def body_geometry(half_extents, axle_locations, wheel_radius, wheel_center_z, mo
         )
     # roof and windshield continuous surface
     xx = np.unique(np.r_[seq(-1, 1, 76), -0.871, -0.831, -0.42, -0.41, -0.362, 0.121, 0.145, 0.547, 0.572])
-    zz = profile(
-        xx,
-        [
-            (-1, 0.654),
-            (-0.97, 0.686),
-            (-0.863, 0.70),
-            (-0.82, 0.733),
-            (-0.50, 0.923),
-            (-0.357, 0.977),
-            (-0.17, 1.0),
-            (0.024, 0.992),
-            (0.14, 0.966),
-            (0.27, 0.907),
-            (0.58, 0.661),
-            (0.675, 0.63),
-            (0.947, 0.531),
-            (1, 0.470),
-        ],
-    )
-    # These shells are used by both measurement passes and the GLB authoring tool.
-    if model != "saloon":
-        shoulder_x, rear, arch_x, nose = {
-            "compact": (-0.69, 0.91, 0.17, 0.555),
-            "estate": (-0.865, 0.965, 0.21, 0.59),
-            "van": (-0.94, 0.982, 0.49, 0.815),
-        }[model]
-        zz = profile(
-            xx,
-            [
-                (-1.0, 0.654),
-                (shoulder_x, rear),
-                (-0.14, 1.0),
-                (arch_x, 0.974),
-                (nose, 0.655),
-                (0.925, 0.54),
-                (1.0, 0.47),
-            ],
-        )
+    zz = roof_height(xx, model)
     ww = profile(xx, outline) * 0.817
     low = profile(xx, belt)
     tt = np.unique(np.r_[seq(-1, 1, 31), -0.903, -0.88, -0.836, -0.79, 0.79, 0.836, 0.88, 0.903])

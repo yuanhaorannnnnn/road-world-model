@@ -3,7 +3,7 @@
 World and actor frames are right-handed metres (+X forward, +Y left, +Z up).
 Poses use xyzw body-to-world quaternions and yaw radians, positive to the left.
 `spawn` is the chassis/COM origin, about 0.54 m above level supported road.
-The chassis collision box is centered at (0, 0, 0.24) in that frame.
+The legacy chassis box is centered at (0, 0, 0.24) in that frame.
 The reference calibration and friction are sample assumptions for software-in-the-loop.
 """
 
@@ -104,6 +104,10 @@ def _native():
         "rw_obstacle_pose": (None, (_Ptr, _U32, C.POINTER(_Pose))),
         "rw_obstacle_target": (None, (_Ptr, _U32, _Vec3, C.c_float)),
     }
+    if hasattr(lib, "rw_create_compound"):
+        signatures["rw_create_compound"] = (
+            _Ptr, signatures["rw_create_oriented"][1] + (C.POINTER(_Box), C.POINTER(_U32), _U32)
+        )
     for name, (result, arguments) in signatures.items():
         fn = getattr(lib, name)
         fn.restype, fn.argtypes = result, arguments
@@ -111,6 +115,10 @@ def _native():
         lib.rw_step_gear.restype, lib.rw_step_gear.argtypes = C.c_int, (_Ptr, C.c_float, C.c_float, C.c_float, C.c_int)
         lib.rw_is_reverse.restype, lib.rw_is_reverse.argtypes = C.c_int, (_Ptr,)
     return lib
+
+
+def has_compound_collider():
+    return hasattr(_native(), "rw_create_compound")
 
 
 def _vec3(values, name: str) -> _Vec3:
@@ -142,12 +150,15 @@ class PhysXVehicle:
     `vertices` are an Nx3 float array and `triangles` are Mx3 vertex indices.
     Use upward winding for road surfaces. Optional boxes are (center, half_extents)
     pairs or (center, half_extents, yaw) triples with yaw in radians. Their kinematic
-    targets move native colliders in the next physics step.
+    targets move native colliders in the next physics step. obstacle_models
+    supplies the matching shells (default saloon). compound=False selects
+    the legacy ABI for a paired contact baseline.
     Road-only wheel queries avoid applying a second force to these box contacts.
     The default wheel query is a Vehicle2 sweep. Use `query="raycast"` for comparisons.
     """
 
-    def __init__(self, vertices, triangles, spawn=(0.0, 0.0, NOMINAL_SPAWN_CLEARANCE), yaw=0.0, obstacles=(), *, query="sweep"):
+    def __init__(self, vertices, triangles, spawn=(0.0, 0.0, NOMINAL_SPAWN_CLEARANCE), yaw=0.0,
+                 obstacles=(), *, query="sweep", obstacle_models=None, compound=True):
         self._lock = RLock()
         self._world = None
         self._spawn = (_vec3(spawn, "spawn"), _yaw(yaw))
@@ -176,10 +187,27 @@ class PhysXVehicle:
             obstacle_yaw.append(_yaw(heading[0]) if heading else 0.0)
         self._obstacle_extents = [list(box.half) for box in boxes]
         self._lib = _native()
-        self._world = self._lib.rw_create_oriented(
+        create = self._lib.rw_create_oriented
+        self.collider_model = "single_box"
+        self.ego_parts = ((CHASSIS_CENTER, CHASSIS_HALF_EXTENTS),)
+        self.obstacle_parts = [(((0., 0., 0.), half),) for half in self._obstacle_extents]
+        extra = ()
+        if compound and has_compound_collider():
+            from .vehicle_collider import ego_parts, traffic_parts
+
+            self.collider_model = "compound"
+            models = ["saloon"] * len(boxes) if obstacle_models is None else obstacle_models
+            self.ego_parts = ego_parts()
+            self.obstacle_parts = [traffic_parts(half, model)
+                                   for half, model in zip(self._obstacle_extents, models, strict=True)]
+            groups = [self.ego_parts, *self.obstacle_parts]
+            parts = [_Box(_vec3(c, "center"), _vec3(h, "half_extents")) for group in groups for c, h in group]
+            extra = ((_Box * len(parts))(*parts), (_U32 * len(groups))(*map(len, groups)), len(parts))
+            create = self._lib.rw_create_compound
+        self._world = create(
             points.ctypes.data, len(points), faces.ctypes.data, len(faces),
             *self._spawn, (_Box * len(boxes))(*boxes), len(boxes), query == "sweep",
-            (C.c_float * len(boxes))(*obstacle_yaw),
+            (C.c_float * len(boxes))(*obstacle_yaw), *extra,
         )
         if not self._world:
             raise RuntimeError(self._lib.rw_error().decode())
