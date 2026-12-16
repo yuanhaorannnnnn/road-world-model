@@ -1,0 +1,39 @@
+.scene-tools,.sun-head,#sun-presets,.sun-manual,.sun-values label,.sun-shade{display:flex;align-items:center}
+.scene-tools{gap:7px}
+#sun-open{width:38px;height:38px;background:var(--glass);border-radius:50%;border:1px solid #fff2;backdrop-filter:blur(20px)}
+#sun-open:hover:not(:disabled),#sun-open[aria-expanded=true]{background:#203947;color:var(--mint)}
+#sun-open svg{width:19px;height:19px}
+#sun-panel{width:min(353px,90vw);padding:16px 19px 18px;background:#0d1a27ed;
+  border:1px solid #bdd8ee2d;border-radius:16px;position:absolute;top:46px;right:0;
+  box-shadow:0 16px 46px #0313243b;backdrop-filter:blur(28px);max-height:calc(100dvh - 248px);
+  overflow:auto;color:#e8f4fe}
+.appearance:has(#sun-panel:not([hidden])){z-index:6}
+.appearance:has(#sun-panel:not([hidden])) :is(.checks,#surface-note,#retry){visibility:hidden}
+.sun-head{gap:7px}
+#sun-heading{font-size:16px;font-weight:570;margin:0 auto 0 0}
+.sun-head button{color:#c3d1e2;height:30px;padding:0 7px}
+.sun-head svg{width:16px;height:16px}
+#sun-presets{justify-content:space-between;gap:4px;margin:14px 0 12px;padding:3px;background:#050d168c;border-radius:10px}
+#sun-presets button{height:32px;flex:1;color:#cddae4;border-radius:7px}
+#sun-presets button[aria-pressed=true]{background:#f1f6fa;color:#101d29}
+.sun-manual{gap:23px}
+#sun-compass{touch-action:none;cursor:crosshair;user-select:none;flex:0 0 42%}
+#sun-compass svg{display:block;width:100%;height:auto;stroke-width:1;fill:none;stroke:none;overflow:visible}
+#sun-compass text{font-size:10px;font-weight:550;fill:#c5d4e1;text-anchor:middle;dominant-baseline:central}
+.sun-ring{fill:#263948}
+.sun-horizon{stroke:#6e94ae70}
+#sun-ray{stroke:#aff7de;stroke-dasharray:2.5 2}
+#sun-point{fill:#fff3cf;filter:drop-shadow(0 0 6px #fceedaaa)}
+.sun-values{flex:1;min-width:0}
+.sun-values label{font-size:12px;color:#c5d6e6;justify-content:space-between;line-height:1.4}
+.sun-values output{color:#fff;font-variant-numeric:tabular-nums}
+.sun-values input,.sun-shade input{accent-color:var(--mint);cursor:pointer}
+.sun-values input{display:block;width:100%;height:20px;margin:0}
+.sun-values input:not(:last-child){margin-bottom:7px}
+.sun-passes{display:flex;gap:20px;flex-wrap:wrap}
+.sun-shade{font-size:13px;gap:8px;cursor:pointer;margin-top:12px}
+.sun-shade input{margin:0;width:16px;height:16px}
+#sun-panel p{font-size:12px;color:#b5c8d6;line-height:1.5;margin:13px 0 0;padding-top:11px;border-top:1px solid #fff2}
+@media(max-width:710px){#sun-open{width:32px;height:32px}.scene-tools{gap:4px}#sun-panel{top:37px}}
+@media(max-width:520px){#sun-open{display:none}}
+@media(max-height:640px){#sun-panel{max-height:calc(100dvh - 153px);top:42px}}

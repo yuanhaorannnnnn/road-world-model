@@ -1,0 +1,122 @@
+/* The live driver and replay share a viewport, but never a transport. */
+#screen:not([data-live]) :is(#take-label,#take-save,#take-exit,#take-card,#take-actions,#take-restore,#take-state,#take-tag),
+#screen[data-live] :is(#modes,#proof,#arrange,#drive,#locator,#take-go,#copy,.checks,.scene-tools,#sun-panel,#surface-note,.timeline,#markers),
+#screen[data-live=ready] #take-restore,#screen[data-live=waiting] :is(#take-card,#take-actions,#take-state,.instruments,#position,#take-save,#guide),
+#screen[data-mode=pair] #take-go{display:none}
+#take-go{
+  background:var(--mint);border-radius:21px;color:#0f312c;padding:7px 14px 7px 12px;
+  margin-left:1px;box-shadow:0 2px 8px #001f261f
+}
+#take-go:not(:disabled):hover{background:white;color:#0d3941}
+#take-go svg{width:17px;height:17px}
+#take-label,#take-actions,#take-inputs,.take-compare,#take-restore{display:flex;align-items:center}
+#take-label{
+  position:absolute;left:50%;transform:translateX(-50%);font-weight:550;font-size:14px;
+  border-radius:22px;border:1px solid #ffffff30;background:#0c1c29cc;
+  min-height:39px;padding:0 17px;gap:9px;backdrop-filter:blur(18px);white-space:nowrap
+}
+#take-label i{height:7px;width:7px;background:var(--mint);border-radius:50%;box-shadow:0 0 0 3px #9efbdd21}
+#take-start{font-weight:430;font-size:12px;color:#bed0de;letter-spacing:.02em}
+#screen[data-live] #location{cursor:default;pointer-events:none;opacity:1}
+#screen[data-live] #location svg{visibility:hidden}
+#screen[data-live] #wash{background:linear-gradient(0deg,#06111df5,#04101ccd 103px,transparent 275px),
+  linear-gradient(180deg,#020c16bb,transparent 210px)}
+#take-restore{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);flex-direction:column;
+  padding:28px 30px 18px;gap:12px;background:#0c1725ec;border-radius:21px;
+  width:min(465px,90vw);text-align:center;backdrop-filter:blur(21px);
+  box-shadow:0 10px 40px #04142640;border:1px solid #fff2
+}
+#take-title{font-size:20px;font-weight:520;letter-spacing:-.035em}
+#take-progress{font-size:14px;color:var(--mint)}
+#take-meter{appearance:none;width:100%;height:4px;border:none;background:none;accent-color:var(--mint)}
+#take-meter::-webkit-progress-bar{background:#ffffff36;border-radius:3px}
+#take-meter::-webkit-progress-value{background:var(--mint);border-radius:3px;transition:width .15s ease-out}
+#take-restore small{font-size:12px;color:#bed0de;line-height:1.75}
+#take-restore button{min-height:33px;padding-inline:17px;border:1px solid #fff3}
+#take-card{
+  width:clamp(268px,21vw,332px);position:absolute;left:var(--edge);bottom:calc(var(--lower) + 8px);
+  background:rgba(9,23,36,.85);border:1px solid #ffffff2b;backdrop-filter:blur(22px) saturate(1.25);
+  border-radius:16px;padding:12px 17px 15px;box-shadow:0 5px 25px #05132624
+}
+.take-compare{justify-content:space-between;gap:8px;font-size:13px}
+#take-reference{padding:4px 7px;gap:5px;font-size:12px;margin-right:-5px;color:#d4e2f4}
+#take-reference[aria-pressed=true]{color:#96dcff;background:#5eaeff1c}
+#take-reference svg{width:14px;height:14px}
+#take-distance{display:block;font-size:clamp(24px,2vw,32px);font-weight:470;line-height:1.17;letter-spacing:-.035em;
+  margin:7px 0 6px}
+#take-speeds{font-size:12px;color:#e0ecf3}
+#take-speeds span{color:var(--mint);margin-right:11px}
+#take-graph{width:100%;height:51px;display:block;margin:5px 0 7px}
+#take-receipt{display:block;font-size:12px;color:#cee1eb;line-height:1.45}
+#take-card[data-warning=true] :is(#take-distance,#take-receipt){color:#ffcf86}
+#take-tag{color:#051d30;background:#b4e4ff;z-index:1}
+#take-tag:after{background:#b4e4ff}
+#take-actions{min-height:43px;gap:11px}
+#take-actions button:not(#take-play):not(#take-step):not([data-input]):not(#take-auto):not(#take-manual){
+  min-height:35px;padding-inline:13px;border-radius:22px
+}
+#take-play{width:43px;height:43px;padding:0}
+#take-play svg{width:21px;height:21px}
+#take-step{height:35px;width:32px;border-radius:18px}
+#take-time{font-size:15px;min-width:74px;letter-spacing:.018em}
+#take-actions .switch{box-shadow:none}
+#take-actions .switch button{padding-inline:14px}
+#take-brake{color:#fff3da;border:1px solid #ffdd9c73;background:#301a076b;font-size:13px}
+#take-brake[data-braking=true]{background:#ffcb80;color:#422500}
+#take-inputs{gap:5px;margin-left:6px}
+#take-inputs button{min-width:30px;height:30px;border:1px solid #fffa;border-radius:6px;touch-action:none;
+  font-weight:550;user-select:none;-webkit-user-select:none}
+#take-inputs button[aria-pressed=true]{color:#061e23;background:var(--mint)}
+#take-inputs span{margin-left:6px;font-size:12px;color:#c0d1e0}
+#take-again{margin-left:auto}
+#take-again svg{width:16px;height:16px}
+#take-state{font-size:12px;color:#d9e5ee}
+#screen[data-live] #credit{flex:1;text-align:right}
+#screen[data-live] #rail{min-height:27px}
+#screen[data-live] #position{flex-shrink:0}
+#screen[data-live=waiting] #workspace{pointer-events:none}
+#screen[data-live=waiting] #take-restore{pointer-events:auto}
+@media(max-width:1090px){
+  #take-inputs span{display:none}
+  #take-actions{gap:8px}
+  #take-card{width:248px}
+}
+@media(max-width:923px){
+  #screen[data-live] #route-pos,#screen[data-live] #credit,#take-inputs{display:none}
+  #take-inputs button{min-width:28px}
+  #take-go{font-size:12px;padding-inline:11px}
+}
+@media(max-height:710px){
+  #take-card{padding:9px 13px 12px}
+  #take-graph{height:32px;margin-block:4px}
+  #take-distance{font-size:22px;margin-block:3px}
+  #take-actions{min-height:35px}
+  #take-restore{padding:17px}
+}
+@media(max-width:790px){
+  #take-label{top:46px;height:30px;min-height:auto;font-size:12px}
+  #take-go{padding:6px 9px}
+  #take-go svg{display:none}
+  #screen[data-live] #location{max-width:100%}
+  #take-again,#take-save svg{display:none}
+  #take-actions{gap:7px}
+  #take-actions .switch button{padding-inline:9px}
+}
+@media(max-width:639px){
+  #take-card{width:180px;bottom:auto;top:var(--upper);right:var(--edge);left:auto;padding:8px 10px}
+  #take-graph,#take-reference,#take-speeds,#take-again,#take-step,#take-time,#screen[data-live] #guide{display:none}
+  #take-distance{font-size:18px;margin:5px 0}
+  #take-receipt,#take-state,.take-compare{font-size:10px}
+  #screen[data-live] #chapter{font-size:17px}
+  #screen[data-live] .anchor{max-width:40%}
+  #take-play{width:30px;height:30px}
+  #take-play svg{width:15px;height:15px}
+  #take-actions{gap:6px}
+  #take-actions #take-brake{padding-inline:7px!important;font-size:11px;margin-left:auto}
+  #take-actions .switch{padding:2px}
+  #take-actions .switch button{font-size:11px;padding-inline:7px}
+  #take-go{font-size:11px}
+  #take-exit svg,#screen[data-live] .identity h1{display:none}
+}
+@media(max-height:520px){#take-graph,#take-speeds,#take-reference,#take-receipt{display:none}}

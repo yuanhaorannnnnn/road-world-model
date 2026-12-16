@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101822">
+<title>街区漫游 · Roadworld</title>
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/district.css">
+<link rel="stylesheet" href="/paint.css">
+<link rel="stylesheet" href="/elevations.css">
+<link rel="stylesheet" href="/daylight.css">
+<link rel="stylesheet" href="/wheels.css">
+<link rel="stylesheet" href="/axis.css">
+<link rel="stylesheet" href="/gauge.css">
+<link rel="stylesheet" href="/roof.css">
+<link rel="stylesheet" href="/buildings.css">
+<link rel="stylesheet" href="/takeover.css">
+<script src="/world.js"></script>
+<script src="/preview/district.bundle.js" type="module"></script>
+</head>
+<body>
+<main id="screen">
+  <div id="stage"></div>
+  <div id="wash" aria-hidden="true"></div>
+  <div id="loading" role="status">
+    <div id="progress"></div>
+    <h2 id="loading-title">正在读取街区</h2>
+    <p id="loading-text">核对世界版本与轨迹</p>
+    <div id="resume" hidden>
+      <button class="solid" data-icon="reset" id="reload">重新加载</button>
+      <button data-icon="camera" id="show-offline" hidden>查看离线取景</button>
+    </div>
+  </div>
+  <header>
+    <div class="identity">
+      <a id="library" href="/index.html" aria-label="返回世界库" title="返回世界库" data-icon="logo"><span>Roadworld</span></a>
+      <h1 id="title">街区漫游</h1>
+    </div>
+    <nav aria-label="工作区" class="switch" id="modes">
+      <button id="tour" aria-pressed="true" data-icon="path">全线回放</button>
+      <button id="pair" aria-pressed="false" data-icon="switch">切入对照</button>
+      <button id="book" data-icon="camera" aria-haspopup="dialog">取景册</button>
+    </nav>
+    <div id="take-label"><i></i>闭环接管 <span id="take-start"></span></div>
+    <div class="header-actions">
+      <button id="proof" data-icon="measure" title="验证依据" aria-haspopup="dialog">依据</button>
+      <a id="arrange" data-icon="sliders">编排</a>
+      <a id="drive" class="solid" data-icon="car">进入驾驶</a>
+      <button id="take-save" data-icon="export" title="下载起点、输入与仿真结果">导出本次</button>
+      <button id="take-exit" data-icon="back" class="solid">返回回放</button>
+    </div>
+  </header>
+  <section id="workspace" hidden>
+    <div class="anchor">
+      <button id="location" aria-label="选择路段" aria-haspopup="dialog">
+        <small id="kilometres"></small>
+        <span id="chapter"></span>
+        <svg><use href="/icons.svg#down"/></svg>
+      </button>
+      <button id="back-to-car" hidden data-icon="back">回到车辆</button>
+      <button id="gauge-return" hidden data-icon="measure">返回截面</button>
+    </div>
+    <div class="appearance">
+      <div class="scene-tools">
+        <div id="layers" role="group" aria-label="比较同一视角" class="switch">
+          <button id="street" aria-pressed="true">重建街景</button>
+          <button id="survey" aria-pressed="false">航测网格</button>
+        </div>
+        <button id="sun-open" aria-controls="sun-panel" aria-expanded="false" data-icon="sun"
+          title="调整光照 · L" aria-label="调整光照"></button>
+      </div>
+      <small id="surface-note"></small>
+      <div class="checks">
+        <button id="paint-open" data-icon="target" aria-haspopup="dialog" hidden>核对标线</button>
+        <button id="facade-open" data-icon="layers2" aria-haspopup="dialog" hidden>立面对照</button>
+        <button id="building-open" data-icon="grid" aria-controls="building-panel" aria-expanded="false"
+          title="查看沿线建筑档案 · I" hidden>建筑档案</button>
+      </div>
+      <button id="retry" hidden data-icon="reset">重载缺失图块</button>
+      <section id="sun-panel" aria-labelledby="sun-heading" hidden>
+        <div class="sun-head">
+          <h2 id="sun-heading">模拟光照</h2>
+          <button id="sun-reset" data-icon="reset">默认</button>
+          <button id="sun-close" data-icon="x" aria-label="收起光照"></button>
+        </div>
+        <div id="sun-presets" role="group" aria-label="选择光照"></div>
+        <div class="sun-manual">
+          <div id="sun-compass" title="拖动太阳，改变方位和高度" aria-hidden="true">
+            <svg viewBox="0 0 132 132" width="132" height="132">
+              <circle class="sun-ring" cx="66" cy="66" r="47"/>
+              <circle class="sun-horizon" cx="66" cy="66" r="47"/>
+              <circle class="sun-horizon" cx="66" cy="66" r="30"/>
+              <path class="sun-horizon" d="M66 19v94M19 66h94"/>
+              <path id="sun-ray"/>
+              <circle id="sun-point" cx="66" cy="66" r="6"/>
+              <circle fill="#b3fbe6" cx="66" cy="66" r="2"/>
+              <text x="66" y="9">N</text><text x="123" y="66">E</text>
+              <text x="66" y="123">S</text><text x="9" y="66">W</text>
+            </svg>
+          </div>
+          <div class="sun-values">
+            <label for="sun-bearing">方位<output id="sun-az"></output></label>
+            <input type="range" min="0" max="359" step="1" id="sun-bearing">
+            <label for="sun-height">高度<output id="sun-el"></output></label>
+            <input type="range" min="5" max="82" step="1" id="sun-height">
+            <label for="sun-cloud">云量<output id="sun-sky"></output></label>
+            <input type="range" min="0" max="100" step="1" id="sun-cloud">
+          </div>
+        </div>
+        <div class="sun-passes">
+          <label class="sun-shade" id="shade-option" hidden>
+            <input id="sun-occlusion" type="checkbox" checked>接触阴影
+          </label>
+          <label class="sun-shade" id="reflect-option" hidden title="玻璃与车漆近似反射周围街景，湖面映出当前机位可见的环境。">
+            <input id="sun-reflect" type="checkbox" checked>街景反射
+          </label>
+        </div>
+        <p>只改变三维视窗。传感器输入和车辆轨迹保持原样。</p>
+      </section>
+    </div>
+    <section id="building-panel" aria-label="建筑档案" hidden>
+      <div class="property-head">
+        <button id="building-search" data-icon="search" aria-expanded="false" aria-controls="building-find">查找建筑</button>
+        <button id="building-highlight" data-icon="eye" aria-pressed="true" title="标出选中楼体" aria-label="标出选中楼体"></button>
+        <button id="building-save" data-icon="export" aria-label="导出建筑档案" title="下载位置、登记资料和窗洞候选"></button>
+        <button id="building-close" data-icon="x" aria-label="关闭建筑档案" title="关闭 · Esc"></button>
+      </div>
+      <div id="building-find" hidden>
+        <input type="search" id="building-query" placeholder="街名、用途或 EGID" aria-label="查找建筑"
+          autocapitalize="off" autocomplete="off" spellcheck="false" aria-controls="building-results">
+        <div id="building-results" role="group" aria-label="匹配的建筑"></div>
+        <p id="building-none" hidden>没有匹配的建筑。试试街名或 EGID。</p>
+      </div>
+      <div id="building-main">
+        <div id="building-filters" role="group" aria-label="筛选建筑">
+          <button data-group="all"></button><button data-group="views"></button><button data-group="retired"></button>
+        </div>
+        <div class="property-page">
+          <button id="building-prev" data-icon="prev" aria-label="上一栋" title="上一栋 · ←"></button>
+          <span id="building-index"></span>
+          <button id="building-next" data-icon="next" aria-label="下一栋" title="下一栋 · →"></button>
+        </div>
+        <h2 id="building-name" aria-live="polite"></h2>
+        <p id="building-caption"></p>
+        <canvas id="building-plan" title="建筑轮廓朝北。点按邻近建筑切换档案。" aria-label="附近建筑与驾驶导引线，北朝上"></canvas>
+        <p id="building-alert" hidden></p>
+        <dl id="building-stats"></dl>
+        <p id="building-source"></p>
+        <div class="property-actions">
+          <button id="building-look" data-icon="target"><span id="building-centre">定位建筑</span></button>
+          <button id="building-compare" data-icon="layers2" hidden>核对立面</button>
+          <button id="building-roof" data-icon="layers2" hidden>屋顶剖面</button>
+          <button id="building-station" data-icon="path">回到道路</button>
+        </div>
+      </div>
+    </section>
+    <section id="wheel-check" hidden aria-labelledby="wheel-heading">
+      <div class="wheel-row">
+        <h2 id="wheel-heading">车轮与路面</h2>
+        <button id="wheel-save" data-icon="export" title="保存四轮截面" aria-label="保存四轮截面"></button>
+        <button id="wheel-close" data-icon="x" title="回到跟车视角" aria-label="关闭车轮核对"></button>
+      </div>
+      <div id="wheel-tabs" role="group" aria-label="选择车轮">
+        <button>左前</button><button>右前</button><button>左后</button><button>右后</button>
+      </div>
+      <div class="wheel-row wheel-time">
+        <button id="wheel-prev" data-icon="prev" aria-label="上一控制帧"></button>
+        <span id="wheel-time"></span>
+        <button id="wheel-next" data-icon="next" aria-label="下一控制帧"></button>
+      </div>
+      <div class="wheel-value">
+        <span>与显示路面高差</span><strong id="wheel-asphalt"></strong>
+      </div>
+      <div class="wheel-value">
+        <span>与物理接触面高差</span><strong id="wheel-support"></strong>
+      </div>
+      <p id="wheel-note"></p>
+      <div class="wheel-row wheel-links">
+        <button id="wheel-jump">最大显示高差</button><button id="wheel-ground">最大接触面高差</button>
+      </div>
+    </section>
+    <svg id="wheel-probe" aria-hidden="true" hidden>
+      <g>
+        <line id="wheel-axis"/>
+        <line id="wheel-level"/>
+        <circle id="wheel-centre" r="5"/>
+        <circle id="wheel-base" r="3"/>
+      </g>
+    </svg>
+    <div class="tags" aria-hidden="true">
+      <div id="ego-tag" hidden>自车</div>
+      <div id="actor-tag" hidden>邻车</div>
+      <div id="take-tag" hidden>原轨迹</div>
+    </div>
+    <button id="locator" aria-label="打开全线地图" aria-haspopup="dialog" title="打开全线地图">
+      <canvas id="local-map"></canvas>
+      <span data-icon="expand">全线</span>
+    </button>
+    <section id="pair-panel" hidden>
+      <div id="runs" role="group" aria-label="驾驶策略">
+        <button id="normal" aria-pressed="true">
+          <span>正常接近</span><b id="normal-value"></b><small id="normal-event"></small>
+        </button>
+        <button id="braking" aria-pressed="false">
+          <span>提前制动</span><b id="braking-value"></b><small id="braking-event"></small>
+        </button>
+      </div>
+      <div class="reference">
+        <div class="ref-controls"><span>分界线</span>
+          <div role="group" aria-label="事后平移分界线" class="switch" id="shift">
+            <button data-shift="1" title="沿行驶方向向左移 1 m">左移 1 m</button>
+            <button data-shift="0" aria-pressed="true">原位</button>
+            <button data-shift="-1" title="沿行驶方向向右移 1 m">右移 1 m</button>
+          </div>
+        </div>
+        <button id="crossing" title="查看越线时刻"></button>
+        <small id="crossing-note"></small>
+      </div>
+    </section>
+    <div id="take-restore" role="status">
+      <h2 id="take-title">正在复现原轨迹</h2>
+      <p id="take-progress"></p>
+      <progress value="0" max="1" id="take-meter"></progress>
+      <small>从起点重跑物理仿真，核对每一步车辆状态、轮心与控制输入。</small>
+      <button id="take-retry" data-icon="reset" hidden>重新复现</button>
+      <button id="take-cancel">取消</button>
+    </div>
+    <div id="take-card">
+      <div class="take-compare">
+        <span>与原轨迹同刻对照</span><button id="take-reference" title="显示或隐藏原轨迹车辆" data-icon="eye" aria-pressed="true">原车</button>
+      </div>
+      <strong id="take-distance"></strong>
+      <div id="take-speeds"></div>
+      <canvas id="take-graph" width="596" height="110" aria-label="最近 6 秒车速，绿色为接管，白色为原轨迹"></canvas>
+      <span id="take-receipt"></span>
+    </div>
+    <div id="controls">
+      <div class="instruments">
+        <div id="telemetry"><span><b id="speed">0</b> km/h</span>
+          <span id="input"></span><span id="route-pos"></span>
+          <button id="take-go" data-icon="car" hidden title="从当前控制时刻复现物理状态并接管 · T">从此接管</button>
+        </div>
+        <div class="instruments-end">
+          <div id="lenses" class="switch" role="group" aria-label="镜头">
+            <button id="follow" aria-pressed="true">跟车</button>
+            <button id="driver" aria-pressed="false">前视</button>
+            <button id="orbit" aria-pressed="false">环视</button>
+          </div>
+          <div class="tools">
+            <button id="home" aria-label="复位镜头" title="复位镜头 · R" data-icon="reset"></button>
+            <button id="copy" aria-label="复制本地视角链接" title="复制本地视角链接" data-icon="link"></button>
+            <button id="focus" aria-label="隐藏界面" title="隐藏界面 · H" data-icon="clean"></button>
+            <button id="maximize" aria-label="全屏" title="全屏 · F" data-icon="expand"></button>
+          </div>
+        </div>
+      </div>
+      <div class="timeline">
+        <button id="play" class="solid" data-icon="play" title="开始回放 · 空格" aria-label="开始回放"></button>
+        <div class="transport">
+          <button id="previous" data-icon="prev" title="上一个位置" aria-label="上一个位置"></button>
+          <button id="next" data-icon="next" title="下一个位置" aria-label="下一个位置"></button>
+        </div>
+        <output id="time" for="seek"></output>
+        <div id="scrubber">
+          <div id="ticks" aria-hidden="true"></div>
+          <input type="range" id="seek" aria-label="回放时间" min="0" max="1" step="any" value="0">
+          <span id="tip" hidden></span>
+        </div>
+        <span id="duration"></span>
+        <select id="rate" aria-label="回放速度" title="回放速度"></select>
+      </div>
+      <div id="take-actions">
+        <button id="take-play" data-icon="play" class="solid" title="开始或暂停 · 空格" aria-label="开始或暂停"></button>
+        <button id="take-step" data-icon="next" title="前进一个控制周期 · 句号" aria-label="前进一个控制周期"></button>
+        <output id="take-time"></output>
+        <div class="switch" id="take-modes" role="group" aria-label="驾驶方式">
+          <button id="take-auto" title="用当前车辆状态跟踪导引线 · C">自动循迹</button>
+          <button id="take-manual" title="用键盘驾驶 · WASD">手动驾驶</button>
+        </div>
+        <button id="take-brake" title="制动 1 秒，随后恢复循迹 · B">制动 1 s</button>
+        <div id="take-inputs" role="group" aria-label="长按控制或使用键盘">
+          <button data-input="a" aria-label="左转">A</button>
+          <button data-input="w" aria-label="油门">W</button>
+          <button data-input="s" aria-label="制动">S</button>
+          <button data-input="d" aria-label="右转">D</button>
+          <span>转向 · 油门 · 制动</span>
+        </div>
+        <button id="take-again" data-icon="reset" title="从同一时刻重新接管">再试一次</button>
+      </div>
+      <div id="rail">
+        <div id="position"><i></i><span id="status" role="status"></span></div>
+        <div id="markers"></div>
+        <span id="take-state" role="status"></span>
+        <span id="credit"></span>
+        <button id="guide" title="快捷键与操作说明" aria-label="操作说明" data-icon="keyboard"></button>
+      </div>
+    </div>
+  </section>
+  <button id="reveal" data-icon="exit" hidden>显示界面</button>
+  <div id="toast" hidden role="status"></div>
+</main>
+<dialog id="map" class="paper" aria-labelledby="map-title">
+  <div class="paper-head"><h2 id="map-title">全线地图</h2><button id="axis-open" hidden>几何覆盖</button><button class="close" data-icon="x" aria-label="关闭地图"></button></div>
+  <div class="chart-area">
+    <div id="chart" aria-label="点选地图，跳到最近的主线位置"><canvas id="atlas"></canvas>
+      <span id="direction">↑ N</span><small id="chart-credit"></small></div>
+    <div id="sections" aria-label="沿线路段"></div>
+  </div>
+</dialog>
+<dialog id="roof" class="paper" aria-labelledby="roof-title">
+  <div class="paper-head">
+    <div class="roof-identity">
+      <span id="roof-context">屋顶剖面</span>
+      <h2 id="roof-title"></h2>
+    </div>
+    <div class="tools">
+      <button id="roof-locate" data-icon="target">定位建筑</button>
+      <button id="roof-save" title="导出当前剖面及各层观测" aria-label="导出屋顶剖面" data-icon="export" disabled></button>
+      <button class="close" aria-label="关闭屋顶剖面" data-icon="x"></button>
+    </div>
+  </div>
+  <div id="roof-message" role="status">
+    <span id="roof-status">正在读取航测投影和高度…</span>
+    <button id="roof-retry" hidden>重新读取</button>
+  </div>
+  <div id="roof-body" hidden>
+    <section class="roof-sky" aria-label="沿剖面选点">
+      <canvas id="roof-map" aria-label="朝北的航测投影，青色为剖面线，点选附近的采样"></canvas>
+      <div class="roof-switch" role="group" aria-label="航测可见面">
+        <button data-surface="upper" aria-pressed="true">最高面</button>
+        <button data-surface="lower" aria-pressed="false">最低面</button>
+      </div>
+      <div class="roof-film-note">
+        <span id="roof-source"></span>
+        <span id="roof-scale" aria-label="图上比例尺"></span>
+      </div>
+    </section>
+    <section class="roof-detail" aria-label="各层高程">
+      <div class="roof-row">
+        <select aria-label="选择剖面" id="roof-line"></select>
+        <span id="roof-main"></span>
+        <button id="roof-multiple" title="跳到下一段有多个航测交面的位置"></button>
+        <button id="roof-largest" title="跳到街景模型与航测最高面绝对高差最大的位置">最大高差</button>
+      </div>
+      <div class="roof-keys" role="group" aria-label="切换图上数据层">
+        <button data-roof-key="model" aria-pressed="true">街景模型</button>
+        <button data-roof-key="aerial" aria-pressed="true">航测网格</button>
+        <button data-roof-key="solid" aria-pressed="true">市政屋顶</button>
+        <button data-roof-key="laser" aria-pressed="true">激光回波</button>
+      </div>
+      <canvas id="roof-graph" aria-label="沿 AB 线的高程剖面，点选图表或使用左右键逐点查看"></canvas>
+      <div class="roof-point">
+        <button data-icon="prev" aria-label="上一个剖面点" id="roof-prev"></button>
+        <strong id="roof-position"></strong>
+        <input type="range" min="0" max="1" value="0" step="1" aria-label="沿线采样位置" id="roof-at">
+        <button data-icon="next" aria-label="下一个剖面点" id="roof-next"></button>
+      </div>
+      <div class="roof-summary"><span>街景模型 − 航测最高面</span><strong id="roof-delta"></strong></div>
+      <dl id="roof-values">
+        <div><dt>街景模型</dt><dd id="roof-z-model"></dd></div>
+        <div><dt>航测最高面</dt><dd id="roof-z-aerial"></dd></div>
+        <div><dt>市政屋顶</dt><dd id="roof-z-solid"></dd></div>
+        <div><dt>2024 回波</dt><dd id="roof-z-laser"></dd></div>
+      </dl>
+      <div class="roof-intersections">
+        <span id="roof-count"></span>
+        <div id="roof-stack" tabindex="0" aria-label="从高到低的全部航测交点"></div>
+      </div>
+      <p id="roof-note"></p>
+    </section>
+  </div>
+  <footer id="roof-foot" hidden>
+    <span id="roof-crs"></span>
+    <span id="roof-offset"></span>
+    <span id="roof-paired"></span>
+  </footer>
+</dialog>
+<dialog id="axis" class="paper" aria-labelledby="axis-title">
+  <div class="paper-head">
+    <h2 id="axis-title">几何覆盖</h2>
+    <div class="tools">
+      <button id="axis-download" disabled title="导出这条轴线的样本" aria-label="导出轴线样本" data-icon="export"></button>
+      <button class="close" data-icon="x" aria-label="关闭几何覆盖"></button>
+    </div>
+  </div>
+  <p id="axis-message" role="status">正在核对测点…</p>
+  <div id="axis-grid" hidden>
+    <div id="axis-pane">
+      <canvas id="axis-map" aria-label="点选地图查看最近的轴线测点，也可以使用右侧滑块"></canvas>
+      <div class="axis-choice" role="group" aria-label="选取显示范围">
+        <button data-zoom="all">全线</button>
+        <button data-zoom="branch">本段</button>
+        <button data-zoom="point">局部</button>
+        <button data-zoom="profile">纵剖面</button>
+      </div>
+      <div class="axis-kinds" role="group" aria-label="选择要核对的几何层">
+        <button data-measure="contact">接触面</button>
+        <button data-measure="ground">地面层</button>
+        <button data-measure="aerial">航测投影</button>
+      </div>
+      <div id="axis-coordinate"></div>
+      <small id="axis-credit"></small>
+    </div>
+    <section id="axis-read">
+      <select id="axis-list" aria-label="选择市政轴线"></select>
+      <div id="axis-title-row"><span id="axis-field"></span><strong id="axis-present"></strong></div>
+      <canvas id="axis-strip" aria-label="整条轴线的连续覆盖和缺测位置"></canvas>
+      <div class="axis-caption"><span id="axis-hits"></span><span id="axis-gaps"></span></div>
+      <div id="axis-buttons">
+        <button id="axis-prev" aria-label="上一个样本">−</button>
+        <span id="axis-position"></span>
+        <button id="axis-next" aria-label="下一个样本">+</button>
+        <button id="axis-missing">下一处缺测</button>
+      </div>
+      <input type="range" id="axis-at" min="0" step="1" aria-label="所选轴线上的距离">
+      <dl id="axis-values"></dl>
+      <p id="axis-note"></p>
+      <button id="axis-drive"></button>
+      <small>市政轴线按 0.5 m 取样并保留终点。两条轴线可能重叠。接触面只说明该坐标能查询到物理高度。</small>
+    </section>
+  </div>
+</dialog>
+<dialog id="gauge" class="paper" aria-labelledby="gauge-title">
+  <div class="paper-head">
+    <h2 id="gauge-title">轨道复核</h2>
+    <div class="tools">
+      <button id="gauge-save" disabled title="导出当前截面的读数与来源" aria-label="导出当前截面" data-icon="export"></button>
+      <button class="close" aria-label="关闭轨道复核" data-icon="x"></button>
+    </div>
+  </div>
+  <div id="gauge-opening" role="status">
+    <p id="gauge-status">正在核对轨道截面…</p>
+    <button id="gauge-retry" hidden>重新读取</button>
+  </div>
+  <div id="gauge-work" hidden>
+    <section id="gauge-sheet" aria-label="正射影像和轨道线">
+      <canvas id="gauge-plan" aria-label="点选附近的钢轨，查看相应截面"></canvas>
+      <div id="gauge-legend">
+        <span>模型内缘</span>
+        <button id="gauge-refs" aria-pressed="true">VBZ 钢轨</button>
+        <button id="gauge-photo" aria-pressed="true">航片</button>
+      </div>
+      <div id="gauge-scale">
+        <button aria-pressed="false" data-size="26">街区</button>
+        <button aria-pressed="true" data-size="12">局部</button>
+        <button aria-pressed="false" data-size="5">近看</button>
+      </div>
+      <small id="gauge-credit"></small>
+    </section>
+    <section id="gauge-detail">
+      <div class="gauge-switches" aria-label="跳到代表位置">
+        <button data-case="mid" title="查看最大中心差">中心差</button>
+        <button data-case="gap" title="查看最大间距差">间距差</button>
+        <button data-case="cross">跨轨疑点</button>
+        <button data-case="multi">多解</button>
+        <button data-case="empty">缺测</button>
+      </div>
+      <select id="gauge-axis" aria-label="选择市政轨道轴线"></select>
+      <div class="gauge-sample">
+        <button id="gauge-prev" aria-label="上一个截面" data-icon="prev"></button>
+        <input id="gauge-at" type="range" min="0" value="0" step="1" aria-label="沿当前轴线选择截面">
+        <button id="gauge-next" aria-label="下一个截面" data-icon="next"></button>
+        <span id="gauge-no"></span>
+      </div>
+      <div class="gauge-readings">
+        <div>中心相差<strong id="gauge-mid"></strong></div>
+        <div>间距相差<strong id="gauge-gap"></strong></div>
+      </div>
+      <canvas id="gauge-rule" role="img" aria-label="模型内缘与运营方图层交点相对轨道中心的距离"></canvas>
+      <dl id="gauge-values"></dl>
+      <label id="gauge-control"><input type="checkbox" id="gauge-wrong">查看错用 1.435 m 轨距的结果</label>
+      <p id="gauge-note"></p>
+      <button id="gauge-view" class="solid" data-icon="target">进入三维机位</button>
+    </section>
+  </div>
+</dialog>
+<dialog id="sources" class="paper" aria-labelledby="source-title">
+  <div class="paper-head">
+    <h2 id="source-title">验证依据</h2>
+    <div class="tools">
+      <button id="export" title="下载当前依据与数据指纹" aria-label="下载依据" data-icon="export"></button>
+      <button class="close" data-icon="x" aria-label="关闭验证依据"></button>
+    </div>
+  </div>
+  <div class="scroll" id="facts"></div>
+</dialog>
+<dialog id="album" aria-labelledby="shot-title">
+  <div class="paper-head">
+    <div class="shot-heading"><h2 id="shot-title">取景册</h2><span id="shot-tag"></span></div>
+    <div class="shot-controls">
+      <button id="shot-prev" data-icon="prev" aria-label="上一张" title="上一张 · ←"></button>
+      <span id="shot-counter" aria-live="polite"></span>
+      <button id="shot-next" data-icon="next" aria-label="下一张" title="下一张 · →"></button>
+    </div>
+    <div class="shot-controls">
+      <button id="shot-zoom" aria-label="放大取景" title="放大后拖动平移，滚轮也可缩放">1×</button>
+      <button id="shot-overview" aria-pressed="false" aria-controls="filmstrip">全部取景</button>
+      <button class="close" aria-label="关闭取景册" data-icon="x"></button>
+    </div>
+  </div>
+  <div class="plate" id="shot-image">
+    <img id="picture" alt="">
+    <div id="before" hidden><img id="prior" alt=""></div>
+    <div id="plate-keys" hidden><span id="old-title"></span><span id="new-title"></span></div>
+    <input type="range" id="reveal-view" aria-label="拖动比较前后两层" min="0" max="100" value="40" hidden>
+    <div id="shot-status" role="status" hidden>
+      <span id="picture-error"></span><button id="shot-retry" hidden>重试</button>
+    </div>
+  </div>
+  <div class="shot-actions">
+    <div class="shot-about"><span id="shot-position"></span><p id="shot-note"></p></div>
+    <button id="visit" class="solid" data-icon="target">进入这个视角</button>
+  </div>
+  <div id="filmstrip" role="group" aria-label="取景列表"></div>
+</dialog>
+<dialog id="facade" aria-labelledby="facade-title">
+  <div class="facade-head">
+    <div class="facade-mast">
+      <h2 id="facade-title">建筑立面</h2>
+      <span id="facade-counter"></span>
+    </div>
+    <div class="facade-selector">
+      <button id="facade-prev" data-icon="prev" title="上一面" aria-label="上一面"></button>
+      <select id="facade-choice" aria-label="按里程选立面"></select>
+      <button id="facade-next" data-icon="next" title="下一面" aria-label="下一面"></button>
+    </div>
+    <div class="facade-ops">
+      <button id="facade-link" data-icon="link" title="复制当前本机对照链接" aria-label="复制本机对照链接"></button>
+      <button id="facade-save" data-icon="export" title="导出取景参数和资料指纹" aria-label="导出立面记录"></button>
+      <button class="close" data-icon="x" aria-label="关闭立面对照"></button>
+    </div>
+  </div>
+  <div class="facade-sheet">
+    <div class="facade-bar">
+      <div>
+        <h3 id="facade-name" aria-live="polite"></h3>
+        <span id="facade-place"></span>
+      </div>
+      <div class="facade-controls">
+        <div role="group" aria-label="立面对比方式">
+          <button id="facade-two" aria-pressed="true">并排</button>
+          <button id="facade-wipe" aria-pressed="false">叠合</button>
+        </div>
+        <div role="group" aria-label="缩放两侧">
+          <button id="facade-out" data-icon="minus" title="缩小" aria-label="缩小"></button>
+          <button id="facade-fit" title="适应窗口" aria-label="适应窗口">1×</button>
+          <button id="facade-in" data-icon="plus" title="放大" aria-label="放大"></button>
+        </div>
+      </div>
+    </div>
+    <div id="facade-board">
+      <canvas id="facade-image" tabindex="0" role="img" aria-label="两个同尺度的建筑正投影" aria-describedby="facade-help"></canvas>
+      <div class="facade-keys">
+        <a id="facade-original" data-icon="export" title="保存带缺测透明通道的航测投影">航测投影</a>
+        <div id="facade-openings" hidden>
+          <button id="facade-backward" hidden title="上一处开口" aria-label="上一处开口" data-icon="prev"></button>
+          <button id="facade-outlines" aria-pressed="false" title="在两侧同时标出手工判读的门窗和开口"></button>
+          <button id="facade-forward" hidden title="下一处开口" aria-label="下一处开口" data-icon="next"></button>
+        </div>
+        <a id="facade-render" data-icon="export" title="保存同一平面的模型渲染">重建立面</a>
+      </div>
+      <div id="facade-status" role="status"></div>
+      <button id="facade-retry" hidden data-icon="reset">重试</button>
+      <input id="facade-cut" type="range" min="0" max="100" value="50" step=".5" hidden aria-label="左侧航测投影占比">
+      <div class="facade-readings">
+        <span id="facade-tick"></span>
+        <span id="facade-position"></span>
+        <span id="facade-help">移动指针核对同一点，点按锁定</span>
+      </div>
+    </div>
+    <div class="facade-footer">
+      <div class="facade-count">
+        <span id="facade-share"></span>
+        <span>航测投影覆盖</span>
+        <div><i id="facade-fill"></i></div>
+      </div>
+      <div class="facade-summary">
+        <div id="facade-stats"></div>
+        <p id="facade-basis">斜纹处缺少投影，覆盖区域可能有遮挡。模型使用同一份航测资料，无法独立验证精度。</p>
+      </div>
+      <div class="facade-lenses">
+        <button id="facade-visit" data-icon="arrow">在街景中查看</button>
+        <button id="facade-detail" hidden data-icon="eye">改看局部</button>
+      </div>
+    </div>
+    <span id="facade-feedback" role="status" hidden></span>
+  </div>
+</dialog>
+<dialog id="paint" class="paper" aria-labelledby="paint-title">
+  <div class="paper-head">
+    <div class="paint-name"><h2 id="paint-title">标线核验</h2><span id="paint-street"></span></div>
+    <div class="tools">
+      <button id="paint-link" data-icon="link" title="复制本机核验链接" aria-label="复制本机核验链接"></button>
+      <button id="paint-save" data-icon="export" title="保存核验记录" aria-label="保存核验记录"></button>
+      <button class="close" data-icon="x" aria-label="关闭标线核验"></button>
+    </div>
+  </div>
+  <div id="paint-body">
+    <div class="paint-controls">
+      <div class="paint-index">
+        <button data-icon="prev" id="paint-back" title="上一个截面" aria-label="上一个截面"></button>
+        <select id="paint-select" aria-label="选择核验截面"></select>
+        <button data-icon="next" id="paint-next" title="下一个截面" aria-label="下一个截面"></button>
+      </div>
+      <div class="paint-jumps">
+        <button id="paint-event">越线处</button>
+        <button id="paint-worst">偏差最大</button>
+        <button id="paint-missing">缺测处</button>
+      </div>
+      <button id="paint-visit" data-icon="target">回到街景</button>
+    </div>
+    <div id="paint-feedback" role="status"></div>
+    <div id="paint-review" hidden>
+      <div class="paint-main">
+        <div class="paint-view">
+          <div class="paint-pair">
+            <figure>
+              <canvas id="paint-source" width="768" height="768" role="img" aria-label="建模影像与横向观测"></canvas>
+              <figcaption><strong>2025</strong> 建模底图</figcaption>
+              <small>SWISSIMAGE · ©swisstopo</small>
+            </figure>
+            <figure>
+              <canvas id="paint-held" width="768" height="768" role="img" aria-label="另一次航摄与横向观测"></canvas>
+              <figcaption><strong>2026</strong> 夏季留出</figcaption>
+              <small>Kanton Zürich · GIS-ZH</small>
+            </figure>
+            <div id="paint-wait" role="status"></div>
+          </div>
+          <div class="paint-legend">
+            <span class="model">预测线位</span><span class="obs">影像峰值</span>
+            <button id="paint-raw" data-icon="eye" aria-pressed="false">原图</button>
+            <button id="paint-zoom" aria-pressed="false">放大所选</button>
+          </div>
+        </div>
+        <aside>
+          <div id="paint-tests" role="group" aria-label="对全部预测线位做平移对照">
+            <button data-test="reference" aria-pressed="true">原位</button>
+            <button data-test="left_shift" aria-pressed="false">左移 1 m</button>
+            <button data-test="right_shift" aria-pressed="false">右移 1 m</button>
+          </div>
+          <div class="paint-value">
+            <div><small>2026 截面偏差</small><b id="paint-value"></b></div>
+            <span id="paint-count"></span>
+          </div>
+          <div id="paint-lines" role="group" aria-label="查看每条标线"></div>
+          <div id="paint-readout" aria-live="polite"></div>
+        </aside>
+      </div>
+      <section class="paint-transect">
+        <div class="paint-stats"><strong id="paint-support"></strong><span id="paint-compare"></span></div>
+        <div class="paint-chart">
+          <canvas id="paint-plot" width="2180" height="116" aria-hidden="true"></canvas>
+          <input type="range" id="paint-seek" aria-label="沿主线定位核验截面" min="0" max="1" step="1">
+          <output id="paint-tip" hidden></output>
+        </div>
+        <div class="paint-scale"><span>0 km</span><span>2026 绝对偏差 · 灰点为缺测</span><span id="paint-end"></span></div>
+      </section>
+      <details id="paint-method"><summary>核验方法与适用范围</summary>
+        <p id="paint-method-text"></p>
+        <p>先从横向影像提取亮度或黄色反差峰，再在同色、距离 1.6 m 以内一对一匹配。向左为正，偏差取预测位置减去影像峰位，同一截面取有符号中位数。缺测保留为空。每次平移重新匹配，可能改配到另一条线。汇总只比较三种条件都有观测的截面。</p>
+        <p>图像朝北，采样间距 10 cm。虚线间隔可以从邻近线段获得观测。车道变化、树影、磨损和相邻标线会带来误差。数值保留小数方便复算，无法据此认定实地精度或驾驶安全。</p>
+        <p id="paint-code"></p>
+      </details>
+    </div>
+  </div>
+</dialog>
+<dialog id="tips" class="paper" aria-labelledby="tips-title">
+  <div class="paper-head"><h2 id="tips-title">漫游操作</h2><button class="close" data-icon="x" aria-label="关闭说明"></button></div>
+  <div class="scroll">
+    <p>拖动画面转向。环视下按住 Shift 拖动来平移。滚轮或双指捏合缩放。</p>
+    <dl>
+      <dt>空格</dt><dd>开始或暂停回放</dd>
+      <dt>←　→</dt><dd>前后跳转。切入对照中每次 0.1 s</dd>
+      <dt>1　2　3</dt><dd>跟车、前视、环视</dd>
+      <dt id="key-take" hidden>T</dt><dd id="hint-take" hidden>从全线回放接管。空格启停，句号单步，W 油门、S 制动、A D 转向。B 试刹 1 秒，C 恢复循迹。</dd>
+      <dt>M</dt><dd>选择路段</dd>
+      <dt>L</dt><dd>在重建街景中调节光照。方位从正北开始顺时针计量。</dd>
+      <dt hidden id="key-building">I</dt><dd hidden id="hint-building">浏览建筑档案。街景暂停时也可双击建筑。展开档案后单击改选，左右键逐栋查看。定位后拖动可环绕楼体。</dd>
+      <dt hidden id="key-facade">B</dt><dd hidden id="hint-facade">回放时核对建筑。左右键翻页，点按锁定位置，拖动查看放大后的立面。</dd>
+      <dt hidden id="key-paint">V</dt><dd hidden id="hint-paint">核对标线，用左右键切换截面</dd>
+      <dt>R</dt><dd>复位镜头</dd>
+      <dt>H　F</dt><dd>隐藏界面、全屏</dd>
+      <dt>Esc</dt><dd>关闭面板或恢复界面</dd>
+    </dl>
+    <p>回放使用已保存的运动轨迹。进入驾驶会在切入实验起点新开控制会话。实时街景与仿真相机使用不同的着色方式。</p>
+    <p id="take-tips" hidden>接管定位到当前画面之前最近的 50 ms 控制边界。车速按物理步计算，转向、油门与制动有 30 ms 执行延迟。自动循迹读取车辆状态，未使用相机或激光。浅蓝色车辆仅供同刻对照，不参与碰撞。暂停时试刹会自动演示 1 秒制动与 2.5 秒恢复。导出记录可在相同版本复跑。</p>
+  </div>
+</dialog>
+</body></html>

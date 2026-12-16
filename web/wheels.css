@@ -1,0 +1,41 @@
+#screen[data-hub] :is(.appearance,#take-go,#locator,#telemetry){display:none}
+#screen[data-hub] .instruments-end{margin-left:auto}
+#wheel-check{position:absolute;top:var(--upper);right:var(--edge);z-index:4;max-width:calc(100vw - var(--edge)*2);
+  font-variant-numeric:tabular-nums;color:#edf7fe;background:#101d2ded;backdrop-filter:blur(23px);
+  box-shadow:0 17px 54px #05122147;border:1px solid #fff3;padding:18px 18px 15px;border-radius:17px;
+  width:320px;max-height:calc(100dvh - var(--upper) - var(--lower) - 8px);overflow:auto}
+.wheel-row,.wheel-value,#wheel-tabs{display:flex;align-items:center}
+.wheel-row{gap:5px}
+#wheel-heading{font-size:17px;font-weight:560;letter-spacing:-.01em;margin:0 auto 0 0}
+#wheel-check button{min-width:30px;min-height:31px;padding:4px 7px}
+#wheel-check button svg{width:16px;height:16px}
+#wheel-tabs{margin:17px 0 12px;border-radius:9px;background:#030c15a6;padding:3px}
+#wheel-tabs button{flex:1;font-size:13px}
+#wheel-tabs button[aria-pressed=true]{background:#eaf4fa;color:#142438;border-radius:7px}
+.wheel-time{justify-content:space-between;font-size:14px;color:#c6dce9;margin-bottom:12px}
+.wheel-value{border-top:1px solid #ffffff26;padding:13px 0 11px;justify-content:space-between;gap:12px;
+  font-size:12px;color:#c4d4e2}
+.wheel-value strong{font-size:21px;line-height:1.2;font-weight:550;letter-spacing:-.015em;color:var(--mint)}
+#wheel-note{margin:1px 0 10px;color:#c0d2e0;font-size:12px;line-height:1.65}
+.wheel-links{border-top:1px solid #ffffff26;padding-top:11px;justify-content:space-between}
+#wheel-check .wheel-links button{font-size:12px;background:#b5dbf611}
+#wheel-check .wheel-links button:hover{background:#b5dbf630}
+#wheel-probe{position:absolute;inset:0;pointer-events:none;width:100%;height:100%;stroke:var(--mint);
+  stroke-width:1.6;filter:drop-shadow(0 1px 2px #001b29c9)}
+#wheel-centre{fill:#0e2133;stroke-width:2}
+#wheel-axis{stroke-dasharray:4 3}
+#wheel-base{fill:var(--mint)}
+#wheel-level{stroke:white}
+@media(max-height:775px){
+  #wheel-check{padding:11px 14px;max-height:calc(100dvh - var(--upper) - 121px)}
+  #wheel-tabs{margin:9px 0}
+  .wheel-time{margin-bottom:7px}
+  .wheel-value{padding:8px 0}
+}
+@media(max-width:760px){
+  #wheel-check{top:auto;bottom:var(--lower);width:calc(100vw - var(--edge)*2);padding:9px 13px}
+  #wheel-tabs{margin:5px 0}.wheel-time{margin-bottom:2px}
+  .wheel-value{padding:4px 0}.wheel-value strong{font-size:17px}
+  .wheel-links{padding-top:5px}
+  #wheel-note{margin:2px 0 4px;font-size:11px}
+}
