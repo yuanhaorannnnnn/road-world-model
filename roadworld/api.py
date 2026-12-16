@@ -119,6 +119,9 @@ class Application:
         from .synthesize_api import Queue
 
         self.synthesis = Queue(appearance)
+        from .eval_matrix_api import Queue as EvaluationQueue
+
+        self.evaluation = EvaluationQueue(appearance)
         from .actor_library import ObjectLibrary
 
         self.objects = ObjectLibrary(objects_dir, build_mode != "off")
@@ -412,6 +415,7 @@ class Application:
         slot.session.close()
 
     def close(self):
+        self.evaluation.close()
         self.synthesis.close()
         self.benchmarks.close()
         self.objects.close()
@@ -497,6 +501,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._file("/drive.html")
                 return self._file(parsed.path + "index.html" if parsed.path.endswith("/") else parsed.path)
             raise RequestError("method not allowed", 405)
+        if path[:2] == ["api", "evaluate"]:
+            from .eval_matrix_api import handle
+
+            return handle(self, method, path[2:])
         if path[:2] == ["api", "synthesize"]:
             from .synthesize_api import handle
 
