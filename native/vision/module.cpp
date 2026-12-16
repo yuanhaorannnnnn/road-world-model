@@ -163,24 +163,52 @@ class Device {
         return key;
     }
     void environment(const Array<float> &setup, const Array<int> &bindings, const Array<int> &materials,
-                     const Array<float> &poses, bool shadows) {
+                     const Array<float> &poses, bool shadows, int layer,
+                     const py::object &fades) {
         drawing();
-        auto *v = checked_array(setup, {8});
+        bool cascades = setup.size() == 16;
+        auto *v = checked_array(setup, {cascades ? 16 : 8});
         auto *keys = checked_array(bindings, {4});
         require(v[2] > 0 && v[5] > 0, "Unsupported sun direction or shadow range");
         Environment e{{v[0], v[1], v[2]}, {v[3], v[4]}, v[5],          v[6],         v[7],
                       tex(keys[0]),       tex(keys[1]), bool(keys[2]), bool(keys[3])};
+        require(layer == 0 || (cascades && shadows && layer == 1), "Invalid shadow layer");
+        if (cascades) {
+            require(e.district && v[10] > 0 && v[11] < v[12] && v[12] < v[15] &&
+                        v[15] < v[13] && v[13] < v[14],
+                    "Invalid district charts or fade ranges");
+            e.far_chart = {v[8], v[9], 1.f / v[10]};
+            std::copy_n(v + 11, 4, e.bands.data());
+            e.model_cull = v[15];
+            e.layer = layer;
+        }
         require(e.district || shadows || background, "Scenery needs its original surfel depth");
         int n = materials.shape(0);
         auto *items = checked_array(materials, {n, 5});
         auto *matrix = checked_array(poses, {n, 4, 4});
+        Array<float> lod;
+        const float *weights = nullptr;
+        if (!fades.is_none()) {
+            require(cascades && !shadows, "Unexpected LOD parameters");
+            lod = fades.cast<Array<float>>();
+            weights = checked_array(lod, {n, 2});
+        }
         std::vector<Draw> inputs(n);
+        bool capture = false;
         for (auto &item : inputs) {
             item.mesh = &mesh(items[0]);
             item.diffuse = tex(items[1]);
             item.normal = tex(items[2]);
             item.rough = tex(items[3]);
             item.detail = tex(items[4]);
+            if (weights) {
+                item.fade = *weights++;
+                item.role = *weights++;
+                require(std::abs(item.fade) <= 1 && item.role >= 0 && item.role <= 3 &&
+                            std::floor(item.role) == item.role && (!capture || item.role == 2),
+                        "Invalid LOD weight, layer or order");
+                capture = item.role == 2;
+            }
             std::copy_n(matrix, 16, item.transform.data());
             items += 5;
             matrix += 16;
@@ -408,7 +436,9 @@ PYBIND11_MODULE(_roadworld_vision, m) {
         .def("upload", &Device::upload)
         .def("drop", &Device::drop)
         .def("texture", &Device::texture)
-        .def("environment", &Device::environment)
+        .def("environment", &Device::environment, py::arg("setup"), py::arg("bindings"),
+             py::arg("materials"), py::arg("poses"), py::arg("shadows"), py::arg("layer") = 0,
+             py::arg("fades") = py::none())
         .def("points", &Device::points)
         .def("contact", &Device::contact)
         .def("reproject", &Device::reproject)

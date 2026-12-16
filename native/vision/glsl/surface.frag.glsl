@@ -8,6 +8,12 @@ layout(location = 10) uniform vec3 chart;
 layout(location = 11) uniform bool city;
 layout(location = 12) uniform vec3 settings;
 layout(location = 13) uniform vec2 size;
+layout(location = 14) uniform float datum;
+layout(location = 15) uniform vec2 lod; // signed tree threshold, layer role
+layout(location = 16) uniform vec3 farChart;
+layout(location = 17) uniform vec4 bands; // authored -> capture, survey -> sky
+layout(location = 18) uniform float modelCull;
+layout(binding = 0, r32ui) uniform uimage2D ownership;
 
 layout(binding = 0) uniform sampler2D albedo;
 layout(binding = 1) uniform sampler2D normalMap;
@@ -17,6 +23,7 @@ layout(binding = 4) uniform sampler2D dome;
 layout(binding = 5) uniform sampler2D noiseField;
 layout(binding = 6) uniform sampler2DShadow shadowMap;
 layout(binding = 7) uniform sampler2D mirrorView;
+layout(binding = 9) uniform sampler2DShadow farShadow;
 
 layout(location = 0) in vec3 globalPoint;
 layout(location = 1) in vec2 st;
@@ -33,18 +40,85 @@ vec3 sky(vec3 d) {
     return textureLod(dome, vec2(u, city ? .5 - v : clamp(v * 2., .001, .999)), 1.).rgb;
 }
 
-float light(vec3 p, float slope) {
-    vec2 coord = (p.xy - sun.xy / sun.z * p.z - chart.xy) * chart.z + .5;
-    vec2 edge = abs(coord - .5);
-    float coverage = 1. - smoothstep(.459, .498, max(edge.x, edge.y));
-    if (coverage <= 0.) return 1.;
-    vec3 t = vec3(coord, (p.z + 512. + mix(.045, .162, 1. - slope)) / 2048.);
-    float sample0 = texture(shadowMap, t);
-    const vec2 q = vec2(1.08, .45) / 3072.;
-    float around = texture(shadowMap, t + vec3(q, 0)) + texture(shadowMap, t - vec3(q, 0)) +
-                   texture(shadowMap, t + vec3(-q.y, q.x, 0)) +
-                   texture(shadowMap, t + vec3(q.y, -q.x, 0));
-    return mix(1., sample0 * .32 + around * .17, coverage);
+float pcf(sampler2DShadow depthMap, vec2 coord, float ref) {
+    vec3 t = vec3(coord, ref);
+    vec2 q = vec2(1.08, .45) / vec2(textureSize(depthMap, 0));
+    float around = texture(depthMap, t + vec3(q, 0)) + texture(depthMap, t - vec3(q, 0)) +
+                   texture(depthMap, t + vec3(-q.y, q.x, 0)) +
+                   texture(depthMap, t + vec3(q.y, -q.x, 0));
+    return texture(depthMap, t) * .32 + around * .17;
+}
+
+float light(vec3 p, float slope, float radius) {
+    vec2 projected = p.xy - sun.xy / sun.z * (p.z - datum);
+    vec2 uv = (projected - chart.xy) * chart.z + .5;
+    float ref = (p.z + 512. + mix(.045, .162, 1. - slope)) / 2048.;
+    if (farChart.z == 0.) {
+        vec2 edge = abs(uv - .5);
+        float coverage = 1. - smoothstep(.459, .498, max(edge.x, edge.y));
+        return coverage > 0. ? mix(1., pcf(shadowMap, uv, ref), coverage) : 1.;
+    }
+    // High receivers can project outside a chart even at short range.
+    // Both the radial blend and this guard track the eye, never the snap.
+    vec2 offset = abs(projected - eye.xy);
+    float extent = max(offset.x, offset.y);
+    float end = max(smoothstep(155., 180., radius), smoothstep(180., 188., extent));
+    if (end >= 1.) return 1.;
+    float blend = max(smoothstep(36., 48., radius), smoothstep(48., 55., extent));
+    if (blend <= 0.) return pcf(shadowMap, uv, ref);
+    vec2 farUV = (projected - farChart.xy) * farChart.z + .5;
+    float distant = pcf(farShadow, farUV, ref);
+    if (blend < 1.) return mix(pcf(shadowMap, uv, ref), distant, blend);
+    return mix(distant, 1., end);
+}
+
+// A permutation of 64 ranks over a 4x4 pixel block. Each pixel gets one
+// sample per quartile. Sample zero spans all quartiles, including at 1x.
+int ordered(float weight, int phase) {
+    const int bayer[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+    ivec2 xy = ivec2(gl_FragCoord.xy) & 3;
+    int b = bayer[xy.x + 4 * xy.y] ^ phase;
+    // Swap rank bit pairs for alpha. A simple phase offset could put
+    // all half-alpha samples in just one tier at the LOD midpoint.
+    if (phase == 9) b = (b >> 2) | ((b & 3) << 2);
+    int mask = 0;
+    for (int i = 0; i < 4; ++i) {
+        int rank = 4 * ((b + 4 * i) & 15) + ((b + i) & 3);
+        if (float(rank) + .5 < weight * 64.) mask |= 1 << i;
+    }
+    return mask;
+}
+
+int coverageMask(float radius, int leaves) {
+    int role = int(lod.y);
+    if (role == 0) return leaves;
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    if (role == 1) {
+        int tier = abs(lod.x) == 1. ? 15 : ordered(abs(lod.x), 0);
+        if (lod.x < 0.) tier = (~tier) & 15;
+        int eligible = tier & leaves;
+        if (radius <= bands.x) return eligible;
+        if (radius >= modelCull) return 0;
+        int keep = ordered(1. - smoothstep(bands.x, bands.y, radius), 0);
+        // Different surfaces on the same ray need not agree on distance.
+        // High nibble = geometry present, low = retained samples. OR over
+        // overdraw is order independent. Only record raster-covered bits.
+        uint bits = uint(eligible & gl_SampleMaskIn[0]);
+        // A slightly closer photo can still be inside the transition as
+        // the model reaches zero. Release its ownership override smoothly
+        // in the invisible streaming guard, before the AABB is culled.
+        if (radius >= bands.y)
+            bits &= uint(ordered(1. - smoothstep(bands.y, modelCull, radius), 5));
+        imageAtomicOr(ownership, pixel, (bits << 4) | (bits & uint(keep)));
+        return eligible & keep;
+    }
+    int survey = radius <= bands.z ? 15 : ordered(1. - smoothstep(bands.z, bands.w, radius), 5);
+    if (role == 3 || radius >= bands.y) return survey;
+    if (radius <= bands.x) return 0;
+    int state = int(imageLoad(ownership, pixel).r);
+    int local = ordered(1. - smoothstep(bands.x, bands.y, radius), 0);
+    int keep = (state & 15) | (local & ~(state >> 4));
+    return survey & ((~keep) & 15);
 }
 
 // Tiled asphalt uses different spatial periods in the two surveys. The
@@ -146,7 +220,9 @@ void main() {
     if (dot(n, ray) > 0.) n = -n;
     vec3 rgb = base;
     float rough = material.x, metal = material.y;
-    float lit = light(p, sat(dot(n, sun)));
+    float radius = length(p.xy - eye.xy);
+    float lit = kind == 14 ? 1. : light(p, sat(dot(n, sun)), radius);
+    int leaves = 15;
     float z = 1. / gl_FragCoord.w;
     float span = length(p - eye);
     if (kind == 14) {
@@ -195,7 +271,12 @@ void main() {
             n = normalize(n + vec3(micro.xy, 0.) * (kind == 17 ? .25 : .51));
         } else if (kind == 12 || kind == 13) {
             vec4 data = texture(albedo, st);
-            if (kind == 13 && data.a < .47) discard;
+            if (kind == 13) {
+                if (gl_NumSamples == 4)
+                    leaves = ordered(data.a, 9);
+                else if (data.a < .47)
+                    discard;
+            }
             rgb *= data.rgb;
         } else if (kind == 15) {
             vec3 env = sky(reflect(ray, n));
@@ -211,6 +292,11 @@ void main() {
         if (kind == 13 || kind == 4) shaded = mix(shaded, rgb * .85, .42);
         rgb = shaded;
     }
+    // Write on every non-discard path. On a single-sample framebuffer
+    // gl_SampleMask may be ignored, so explicitly test the centre bit.
+    int mask = coverageMask(radius, leaves);
+    gl_SampleMask[0] = mask;
+    if (gl_NumSamples != 4 && (mask & 1) == 0) discard;
     float haze = city ? min(.806, 1. - exp(-max(0., span - 36.) * .00089)) : 1. - exp(-span * .00185);
     vec3 air = city ? vec3(.694, .757, .82)
                     : vec3(.702, .812, .882) + vec3(.141, .094, .047) * pow(sat(dot(ray, sun)), 7.);
