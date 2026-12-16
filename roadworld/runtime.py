@@ -7,7 +7,7 @@ import json
 import logging
 import math
 from threading import Event, RLock, Thread
-from time import monotonic
+from time import monotonic, perf_counter_ns
 from typing import Callable
 from uuid import uuid4
 import zlib
@@ -17,6 +17,7 @@ import numpy as np
 from .protocol import (NEUTRAL, ROAD_AXES, RequestError, VehicleControl,
                        choice, control_request, fields, number, sensor_header, simulation_header)
 from .recording import CameraRecording
+from .maneuver import DEFAULTS, lane_change, longitudinal, next_target, start_actor
 from .scenarios import SCENARIOS, scenario_actors
 from .scenario_editor import covered_height, lead_actor
 
@@ -37,11 +38,13 @@ SENSOR_TIMING_MS = {
 }
 EGO_VEHICLE_ID = 2
 EGO_HALF_EXTENTS = (2.25, 0.86, 0.46)
+# Fender width covers the reference track and tire. The collider is unchanged.
+EGO_VISUAL_HALF_EXTENTS = (EGO_HALF_EXTENTS[0], 1.59 / 2 + .158 + .018, EGO_HALF_EXTENTS[2])
 BRANCH_TICK = 40
 ARCHIVED_TRACES = 8
 TRACE_WINDOW_S = 60
 POSE_WINDOW_STEPS = 64
-VIEWS = ("chase", "cockpit")
+VIEWS = ("chase", "cockpit", "elevated")
 LOG = logging.getLogger(__name__)
 
 
@@ -57,7 +60,10 @@ class Retained(deque):
 
 
 def pose_matrix(position, orientation):
-    x, y, z, w = np.asarray(orientation, dtype=float) / np.linalg.norm(orientation)
+    # A BLAS dot product can change the last bits of an interpolated
+    # quaternion. That changes individual lidar rays and observation hashes.
+    q = np.asarray(orientation, dtype=float)
+    x, y, z, w = q / math.sqrt(float(np.sum(q * q)))
     matrix = np.eye(4)
     matrix[:3, :3] = (
         (1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)),
@@ -71,7 +77,7 @@ def pose_matrix(position, orientation):
 def interpolate_pose(first, second, ratio):
     position = np.asarray(first["position"]) * (1 - ratio) + np.asarray(second["position"]) * ratio
     a, b = np.asarray(first["orientation"]), np.asarray(second["orientation"])
-    dot = float(np.dot(a, b))
+    dot = float(np.sum(a * b))
     if dot < 0:
         b, dot = -b, -dot
     angle = math.acos(min(dot, 1.0))
@@ -82,15 +88,15 @@ def interpolate_pose(first, second, ratio):
     return pose_matrix(position, orientation)
 
 
-def chase_camera(ego):
+def _tracking_camera(ego, distance, lateral, height, look_ahead, target_left):
     forward = ego[:3, 0].copy()
     forward[2] = 0
     forward /= np.linalg.norm(forward)
     center = ego[:3, 3]
     up = np.array([0.0, 0.0, 1.0])
     left = np.cross(up, forward)
-    eye = center - 8.4 * forward + 1.82 * up + 1.65 * left
-    optical_forward = center + 0.8 * forward - 0.30 * up - eye
+    eye = center - distance * forward + height * up + lateral * left
+    optical_forward = center + look_ahead * forward + .05 * up + target_left * left - eye
     optical_forward /= np.linalg.norm(optical_forward)
     right = np.cross(optical_forward, up)
     right /= np.linalg.norm(right)
@@ -98,6 +104,58 @@ def chase_camera(ego):
     matrix[:3, :3] = np.column_stack((right, np.cross(optical_forward, right), optical_forward))
     matrix[:3, 3] = eye
     return matrix
+
+
+def chase_camera(ego):
+    """Unchanged low tracking pose for historic sessions and image comparisons."""
+    return _tracking_camera(ego, 12.15, .25, 1.88, 2.0, .54)
+
+
+def view_camera(ego, view):
+    """None keeps the calibrated forward camera. External poses retain all traffic."""
+    if view == "cockpit":
+        return None
+    if view == "chase":
+        return chase_camera(ego)
+    if view == "elevated":
+        return _tracking_camera(ego, 9.8, 0., 3.9, 4.8, 0.)
+    raise RequestError("unknown camera view")
+
+
+@dataclass(frozen=True)
+class ScanPacket:
+    """Keep the acquired arrays intact until a reader needs its own wire values."""
+
+    scan: object
+    max_range_m: float
+
+    def unpack(self):
+        sample = self.scan.as_dict()
+        sample["max_range_m"] = self.max_range_m
+        return sample
+
+
+@dataclass(frozen=True)
+class Scanner:
+    acquire: Callable
+
+    def __call__(self, *args, **kwargs):
+        # Preserve the public direct renderer API.
+        return self.acquire(*args, **kwargs).unpack()
+
+
+def observation_payload(data):
+    """Materialize the same bytes/JSON for delivered and pending receipts."""
+    return data.unpack() if isinstance(data, ScanPacket) else data
+
+
+def _lidar_sample(observation):
+    stamp, data = observation
+    # A controller may retain and mutate its input. No list in the delivery
+    # queue (or its metadata) may alias that input, including for plugins.
+    sample = data.unpack() if isinstance(data, ScanPacket) else deepcopy(data)
+    sample.update(deepcopy(stamp))
+    return sample
 
 
 @dataclass
@@ -113,11 +171,16 @@ class Engines:
     recorded_time_origin_s: float = 0.0
     controller: str = "manual"
     controller_factory: Callable | None = None
+    poster: bytes | None = None
+    inspect_camera: Callable | None = None
+    route: object | None = None
+    prepare_camera: Callable | None = None
 
 
 class Session:
     def __init__(self, engines, scenario="straight", view="chase", *, synchronous_mode=False, asynchronous_mode=False,
-                 recording_root=None, editor=None):
+                 recording_root=None, editor=None, maneuver=None, sensors=True, on_physics_sample=None,
+                 traffic=None,appearances=None):
         self.engines = engines
         self.synchronous_mode = synchronous_mode
         self.asynchronous_mode = asynchronous_mode
@@ -130,9 +193,15 @@ class Session:
         self.recording_root = recording_root
         self.recording = None
         self.editor = editor
+        self.traffic_document = traffic
+        self.appearances=appearances or {}
+        self.maneuver = maneuver or DEFAULTS
+        self.sensors = sensors
+        self.on_physics_sample = on_physics_sample
         self.physics, actors = self._new_physics(scenario)
         try:
             state = self._scenario_state(self.physics.state(), actors)
+            self._prepare_view(state, view)
             self._start(scenario, view, state, actors, controller=self._new_controller())
         except Exception:
             self.physics.close()
@@ -143,7 +212,25 @@ class Session:
             self._worker = Thread(target=self._run_background, name=f"roadworld-{self.session_id}", daemon=True)
             self._worker.start()
 
+    def _prepare_view(self, state, view):
+        prepare = self.engines.prepare_camera
+        if self.sensors and prepare is not None:
+            ego = pose_matrix(state.vehicle["position"], state.vehicle["orientation"])
+            prepare(ego, view_camera(ego, view))
+
     def _new_physics(self, scenario):
+        if scenario=="traffic":
+            from .traffic import placement
+            if self.traffic_document is None:
+                raise RequestError("no traffic plan in this session")
+            clearance=self.engines.spawn[2]-self.engines.height_at(*self.engines.spawn[:2])
+            initial,actors=placement(
+                self.traffic_document,self.engines.height_at,clearance,route=getattr(self.engines,"route",None)
+            )
+            return self.engines.physics_factory(actors,ego_pose=initial),actors
+        if scenario == "cutin":
+            actors = (start_actor(self.engines, self.maneuver),)
+            return self.engines.physics_factory(actors), actors
         if scenario == "editor":
             if self.editor is None:
                 raise RequestError("no editable scenario in this session")
@@ -203,17 +290,24 @@ class Session:
     def _start(self, scenario, view, state, actors, *, controller=None):
         self.run_id = uuid4().hex
         self.scenario = scenario
+        self.route=self.engines.route if scenario=="cutin" and self.maneuver.get("path")=="route" else None
         self.initial_view = self.view = view
         self.tick = self.elapsed_ms = 0
         self.error = self.terminal = None
         self.requested = self.applied = NEUTRAL
         self.scenario_actors = actors
+        self.traffic=None
+        if scenario=="traffic":
+            from .traffic import Traffic
+            self.traffic=Traffic(self.traffic_document,actors,route=getattr(self.engines,"route",None))
         self.front_actor = actors[0] if actors else None
         self.scenario_result = ({"brake_time_s": None, "stop_position_m": None, "min_center_distance_m": None,
                                  "collision": False} if scenario == "editor" else None)
+        self.trigger_ms = None
+        self.change_complete = False
         self.actor_speed_mps = self.front_actor.speed_mps if self.front_actor else 0.0
         self.actor_lateral_offset_m = 0.0
-        self.actor_goal_y = self.front_actor.position[1] if self.front_actor else 0.0
+        self.actor_goal_lateral = 0.0
         self.manual = self.asynchronous_mode or self.engines.controller != "manual"
         self.controller = controller
         self.controller_sequence = 0
@@ -222,6 +316,9 @@ class Session:
         self.requested_key = (-1.0, 0)
         self.applied_key = (-1.0, 0)
         self.pending_observations = deque()
+        # Wall-clock telemetry is for the operator only. It must never enter
+        # a policy packet, recorded evidence, simulation clock, or replay.
+        self._camera_times = deque(maxlen=31)
         self.sequence = dict.fromkeys(SENSOR_TIMING_MS, 0)
         self.delivered = {kind: deque(maxlen=8) for kind in SENSOR_TIMING_MS}
         frame_limit = 1000 * TRACE_WINDOW_S // self.tick_ms
@@ -260,7 +357,9 @@ class Session:
                 self.recording = CameraRecording(
                     self.recording_root, session_id=self.session_id, run_id=self.run_id,
                     scenario=self.scenario, view=view, start_time_s=self.elapsed_ms / 1000,
-                    road_id=self.engines.status.get("road", {}).get("id"))
+                    road_id=self.engines.status.get("road", {}).get("id"),
+                    world_version=self.engines.status.get("road", {}).get("manifest_sha256"),
+                    camera=self.engines.status.get("camera"))
             except OSError as error:
                 LOG.exception("Unable to start camera recording")
                 raise RequestError("could not open camera recording directory", 503) from error
@@ -285,13 +384,14 @@ class Session:
         fields(payload, ("scenario", "view", "run_id"))
         with self.lock:
             self._require_run(payload.get("run_id"))
-            scenario = choice(payload.get("scenario", self.scenario), "scenario", (*SCENARIOS, "editor"))
+            scenario = choice(payload.get("scenario", self.scenario), "scenario", (*SCENARIOS, "editor", "cutin", "traffic"))
             view = choice(payload.get("view", self.view), "view", VIEWS)
             previous = self.trace()
             archive = zlib.compress(json.dumps(previous, allow_nan=False, separators=(",", ":")).encode(), level=1)
             replacement, actors = self._new_physics(scenario)
             try:
                 state = self._scenario_state(replacement.state(), actors)
+                self._prepare_view(state, view)
                 controller = self._new_controller()
             except Exception:
                 replacement.close()
@@ -311,6 +411,7 @@ class Session:
         samples = self.journal["physics_samples"]
         self.vehicle = {"speed": vehicle["bus"]["speed_mps"], **vehicle}
         self.actor = None
+        self.actors = self.traffic.snapshot(state.actors) if self.traffic else {}
         if self.front_actor:
             front = state.actors[self.front_actor.id]
             speed = 0.0
@@ -324,10 +425,21 @@ class Session:
         samples.append({
             "time_s": self.elapsed_ms / 1000, "vehicle": {key: vehicle[key] for key in ("position", "orientation")},
             "actor": {key: self.actor[key] for key in ("position", "orientation")} if self.actor else None,
+            **({"actors": self.actors} if self.traffic else {}),
         })
+        if self.scenario=="cutin":
+            if self.route is not None:
+                self.ego_reference=self.route.project(self.vehicle["position"])
+                self.npc_reference=self.route.project(self.actor["position"])
+                self.cutin_gap=(self.npc_reference.station-self.ego_reference.station
+                                if self.npc_reference and self.ego_reference else None)
+            else:
+                self.cutin_gap=longitudinal(self.vehicle["position"],self.actor["position"],self.engines.yaw)
+        if self.on_physics_sample:
+            self.on_physics_sample(self)
         return {"vehicle": self.vehicle, "actor": self.actor}
 
-    def _pose_at(self, time_s, actor=False):
+    def _pose_at(self, time_s, actor=False, *, participant=None):
         milliseconds = time_s * 1000
         sample_ms = math.floor((milliseconds + 1e-6) / PHYSICS_MS) * PHYSICS_MS
         stamps = self.journal["physics_samples"]
@@ -335,10 +447,12 @@ class Session:
         if index < -min(POSE_WINDOW_STEPS, len(stamps)) or milliseconds > self.elapsed_ms + 1e-6:
             raise RuntimeError(f"missing pose for sample timestamp {time_s:.6f}s")
         entity = "actor" if actor else "vehicle"
-        pose = stamps[index][entity]
+        def sample(offset):
+            return stamps[offset]["actors"][participant] if participant is not None else stamps[offset][entity]
+        pose = sample(index)
         if index == -1 or abs(sample_ms - milliseconds) <= 1e-6:
             return pose_matrix(pose["position"], pose["orientation"])
-        return interpolate_pose(pose, stamps[index + 1][entity], (milliseconds - sample_ms) / PHYSICS_MS)
+        return interpolate_pose(pose, sample(index+1), (milliseconds - sample_ms) / PHYSICS_MS)
 
     def _wheels_at_camera_midpoint(self, midpoint_ms):
         # Exposure settings put the current midpoint on the native integration grid.
@@ -348,7 +462,7 @@ class Session:
                 return np.asarray([pose_matrix(wheel["position"], wheel["orientation"]) for wheel in wheels]).reshape(-1, 4, 4)
         raise RuntimeError(f"missing wheel poses at camera midpoint {midpoint_ms}ms")
 
-    def _enqueue(self, control, generated_s, available_s, source):
+    def _enqueue(self, control, generated_s, available_s, source, *, input_sequences=None):
         due_ms = math.ceil((available_s * 1000 + ACTUATOR_DELAY_MS - 1e-8) / PHYSICS_MS) * PHYSICS_MS
         self.actuation_order += 1
         request = {
@@ -361,6 +475,7 @@ class Session:
             "effective_time_s": None,
             "result": "queued",
             "value": control.as_dict(),
+            **({"input_sequences":input_sequences} if input_sequences is not None else {}),
         }
         self.journal["actuation"].append(request)
         self.actuation_queue.append((due_ms, self.actuation_order, control, request))
@@ -393,15 +508,74 @@ class Session:
         if winner > self.applied_key:
             self.applied_key, self.applied = winner, control
 
+    def _move_cutin(self):
+        origin = self.engines.spawn
+        x,y,_ = self.actor["position"]
+        yaw = self.engines.yaw
+        doc = self.maneuver
+        side = -(x-origin[0])*math.sin(yaw)+(y-origin[1])*math.cos(yaw)
+        elapsed = None if self.trigger_ms is None else (self.elapsed_ms+PHYSICS_MS-self.trigger_ms)/1000
+        if self.route is None:
+            dx,dy,angle = next_target(side,yaw,doc,elapsed,PHYSICS_MS/1000)
+        else:
+            query_time=(self.elapsed_ms+PHYSICS_MS)/1000
+            station=doc["distance_m"]+query_time*doc["speed_mps"]
+            target=self.route.at(station,lane_change(doc,elapsed)[0])
+            if target is None:
+                self.terminal="reference_exhausted"
+                self.journal["events"].append({
+                    "type":self.terminal,"time_s":self.elapsed_ms/1000,"query_time_s":query_time,
+                    "station_m":station,"end_m":self.route.end,
+                })
+                return
+            dx,dy=target[0]-x,target[1]-y
+            angle=math.atan2(dy,dx)
+        z = self.engines.height_at(x+dx, y+dy)
+        if z is None:
+            self.terminal = "lead_outside_contact_domain"
+            self.journal["events"].append({
+                "type": self.terminal, "time_s": self.elapsed_ms / 1000,
+                "unsupported_xy_m": [float(x+dx), float(y+dy)],
+                "query_time_s": (self.elapsed_ms + PHYSICS_MS) / 1000,
+            })
+            return
+        self.physics.set_actor_target(self.front_actor.id, (x+dx,y+dy,z+self.front_actor.half_extents[2]), angle)
+
+    def _measure_cutin(self):
+        # Both poses below are from the same completed integration step.
+        gap=self.cutin_gap
+        if gap is None:
+            self.terminal="reference_projection_unavailable"
+            self.journal["events"].append({"type":self.terminal,"time_s":self.elapsed_ms/1000})
+            return
+        kind = None
+        if self.trigger_ms is None and gap < self.maneuver["trigger_m"]:
+            self.trigger_ms = self.elapsed_ms
+            kind = "cutin_trigger"
+        elif (self.trigger_ms is not None and not self.change_complete
+              and self.elapsed_ms-self.trigger_ms >= self.maneuver["change_s"]*1000-1e-7):
+            self.change_complete = True
+            kind = "cutin_complete"
+        if kind:
+            gap_key="route_center_gap_m" if self.route else "projected_center_gap_m"
+            self.journal["events"].append({"type":kind,"time_s":self.elapsed_ms/1000,gap_key:gap})
+        if self.elapsed_ms >= self.maneuver["duration_s"]*1000-1e-7:
+            self.terminal = "scenario_complete"
+
     def _drive_actor(self):
+        if self.traffic:
+            return self.traffic.step(self,PHYSICS_MS/1000)
+        if self.scenario == "cutin":
+            return self._move_cutin()
         if self.front_actor is None:
             return
         x, y, _ = self.actor["position"]
         yaw = self.front_actor.yaw
         forward_x, forward_y = math.cos(yaw), math.sin(yaw)
-        current_lateral = (y if self.scenario == "editor" else
-                           y - (x - self.front_actor.position[0]) * math.tan(yaw))
-        lateral_delta = 0 if self.scenario == "editor" else self.actor_goal_y - current_lateral
+        # Offset is along the actor's left normal, including vertical roads in XY.
+        start_x, start_y, _ = self.front_actor.position
+        current_lateral = -(x - start_x) * forward_y + (y - start_y) * forward_x
+        lateral_delta = 0 if self.scenario == "editor" else self.actor_goal_lateral - current_lateral
         lateral_delta = float(np.clip(lateral_delta, -0.02, 0.02))
         if self.actor_speed_mps == 0 and abs(lateral_delta) < 1e-7:
             return
@@ -415,12 +589,12 @@ class Session:
             speed = max(0.0, self.actor_speed_mps - acceleration * braking_dt)
             distance = (self.actor_speed_mps + speed) * braking_dt / 2
             self.actor_speed_mps = speed if speed > 1e-9 else 0.0
-        x += distance * forward_x
-        y += distance * forward_y + lateral_delta
+        x += distance * forward_x - lateral_delta * forward_y
+        y += distance * forward_y + lateral_delta * forward_x
         height = self.engines.height_at(x, y)
         if height is None:
             self.actor_speed_mps = 0.0
-            self.actor_goal_y = current_lateral
+            self.actor_goal_lateral = current_lateral
             self.journal["events"].append({"type": "actor_outside_contact_domain", "time_s": self.elapsed_ms / 1000})
             if self.scenario == "editor":
                 self.terminal = "lead_outside_contact_domain"
@@ -472,23 +646,54 @@ class Session:
         midpoint_s = midpoint_ms / 1000
         ego_pose = self._pose_at(midpoint_s)
         actor_pose = self._pose_at(midpoint_s, actor=True) if self.front_actor else None
-        camera_override = chase_camera(ego_pose) if self.view == "chase" else None
+        camera_override = view_camera(ego_pose, self.view)
         wheel_poses = self._wheels_at_camera_midpoint(midpoint_ms) if camera_override is not None else None
+        options={}
+        if self.traffic:
+            options["participants"]=[(spec,self._pose_at(midpoint_s,participant=key))
+                                       for key,spec in self.traffic.specs.items()]
+            if self.appearances:
+                options["appearances"]=self.appearances
+        started = perf_counter_ns()
         picture, metadata = self.engines.render_camera(
-            self.engines.recorded_time_origin_s + midpoint_s, ego_pose, actor_pose, camera_override, wheel_poses
+            self.engines.recorded_time_origin_s + midpoint_s, ego_pose, actor_pose, camera_override, wheel_poses,**options
         )
+        elapsed_ms = (perf_counter_ns() - started) / 1e6
+        self._camera_times.append((self.sequence["camera"] + 1, elapsed_ms))
         return picture, dict(view=self.view, pose_time_s=midpoint_s, exposure_model="midpoint_global", **metadata)
 
-    def _front_pose_at(self, time_s):
-        return self._pose_at(time_s, actor=True)
+    def _beam_motion(self, *, actor=False, participant=None):
+        from functools import partial
+        from .beam_motion import BeamMotion
+
+        stamps = self.journal["physics_samples"]
+        entity = "actor" if actor else "vehicle"
+
+        def sample(i):
+            return stamps[i]["actors"][participant] if participant is not None else stamps[i][entity]
+
+        return BeamMotion(partial(self._pose_at, actor=actor, participant=participant),
+                          sample, self.elapsed_ms, PHYSICS_MS, min(POSE_WINDOW_STEPS, len(stamps)))
 
     def _run_lidar(self, start, end):
-        scan = self.engines.render_lidar(
-            start / 1000, end / 1000, self._pose_at,
-            self._front_pose_at if self.front_actor else None
+        # Counterfactual controllers consume the immediate, unstamped scan.
+        data, meta = self._acquire_lidar(start, end)
+        return observation_payload(data), meta
+
+    def _acquire_lidar(self, start, end):
+        options={}
+        if self.traffic:
+            options["participants"]=[(spec,self._beam_motion(participant=k))
+                                       for k,spec in self.traffic.specs.items()]
+        scanner = self.engines.render_lidar
+        acquire = scanner.acquire if isinstance(scanner, Scanner) else scanner
+        scan = acquire(
+            start / 1000, end / 1000, self._beam_motion(),
+            self._beam_motion(actor=True) if self.front_actor else None,**options
         )
+        device = scan.scan.device_id if isinstance(scan, ScanPacket) else scan.get("device_id")
         return scan, {
-            "device_id": scan.get("device_id"), "world_from_ego_at_start": self._pose_at(start / 1000).tolist(),
+            "device_id": device, "world_from_ego_at_start": self._pose_at(start / 1000).tolist(),
         }
 
     def _deliver_ready(self):
@@ -505,15 +710,31 @@ class Session:
     def _substep(self, batch_horizon_ms):
         self._apply_queued_control()
         self._drive_actor()
+        if self.terminal:
+            return
         state = self.physics.step(self.applied, PHYSICS_MS / 1000)
         self.elapsed_ms += PHYSICS_MS
         state.validate()
         self._read_physics(state)
         self._record_contacts()
+        if self.traffic:
+            self.traffic.measure(self)
+        if self.scenario == "cutin" and self.engines.height_at(*self.vehicle["position"][:2]) is None:
+            self.terminal = "outside_contact_domain"
+            self.journal["events"].append({
+                "type": self.terminal, "time_s": self.elapsed_ms / 1000,
+                "unsupported_xy_m": list(map(float,self.vehicle["position"][:2])),
+                "query_time_s": self.elapsed_ms / 1000,
+            })
+            return
         if self.scenario_result is not None:
             self._measure_editor()
+        if self.scenario == "cutin":
+            self._measure_cutin()
+        if not self.sensors:
+            return
         self._deliver_ready()
-        for kind, render in (("camera", self._run_camera), ("lidar", self._run_lidar)):
+        for kind, render in (("camera", self._run_camera), ("lidar", self._acquire_lidar)):
             period, exposure, delay = SENSOR_TIMING_MS[kind]
             if not self.terminal and (self.elapsed_ms - exposure) % period == 0:
                 self._sample(kind, render, self.elapsed_ms - exposure, period, delay, batch_horizon_ms)
@@ -560,9 +781,15 @@ class Session:
             raise RequestError("the /control endpoint requires an asynchronous session", 409)
         return self._process_command(payload, asynchronous=True)
 
-    def _process_command(self, payload, *, asynchronous):
+    def queue_replay(self, payload):
+        """Admit one recorded command without advancing a private numerical replay."""
+        if self.sensors or self.asynchronous_mode or self.controller is not None:
+            raise RequestError("replay commands require an isolated physics session", 409)
+        self._process_command(payload, asynchronous=False, replay=True)
+
+    def _process_command(self, payload, *, asynchronous, replay=False):
         common = ("control", "actor", "view", "run_id", "generated_time_s", "available_time_s")
-        fields(payload, common + (("paused",) if asynchronous else ("steps", "expected_tick", "observations")))
+        fields(payload, common if replay else common + (("paused",) if asynchronous else ("steps", "expected_tick", "observations")))
         steps = 0 if asynchronous else payload.get("steps", 1)
         if not asynchronous and (type(steps) is not int or not 1 <= steps <= 40):
             raise RequestError("steps must be an integer in [1, 40]")
@@ -595,14 +822,17 @@ class Session:
             available = number(payload.get("available_time_s", now), "available_time_s", now, now + 1.0)
             actor_payload = payload.get("actor", {})
             fields(actor_payload, ("speed_mps", "lateral_offset_m"))
-            if actor_payload and self.scenario == "editor":
+            if actor_payload and self.scenario in ("editor", "cutin","traffic"):
                 raise RequestError("the scenario controls the lead vehicle")
             if actor_payload and self.front_actor is None:
                 raise RequestError("this scenario has no front actor to control")
-            speed = number(actor_payload.get("speed_mps", self.actor_speed_mps), "speed_mps", 0.0, 20.0)
-            lateral = number(
-                actor_payload.get("lateral_offset_m", self.actor_lateral_offset_m), "lateral_offset_m", -3.5, 3.5
-            )
+            # Limits on external overrides must not reject a scripted vehicle
+            # when the only new request is an ego command.
+            speed,lateral=self.actor_speed_mps,self.actor_lateral_offset_m
+            if "speed_mps" in actor_payload:
+                speed = number(actor_payload["speed_mps"], "speed_mps", 0.0, 20.0)
+            if "lateral_offset_m" in actor_payload:
+                lateral = number(actor_payload["lateral_offset_m"], "lateral_offset_m", -3.5, 3.5)
             self.journal["commands"].append(
                 {"tick": self.tick, "time_s": now, "input": {k: v for k, v in payload.items() if k != "run_id"}}
             )
@@ -611,10 +841,12 @@ class Session:
             self.actor_speed_mps = speed
             self.actor_lateral_offset_m = lateral
             if "lateral_offset_m" in actor_payload:
-                self.actor_goal_y = self.front_actor.position[1] + lateral
+                self.actor_goal_lateral = lateral
             if control is not None:
                 self.manual = True
                 self._enqueue(control, generated, available, "external")
+            if replay:
+                return
             for _ in range(steps):
                 self._tick(batch_horizon_ms)
                 if self.terminal:
@@ -633,7 +865,7 @@ class Session:
                 **simulation_header(self.session_id, self.run_id), "tick": self.tick, "time_s": tick_s,
                 "vehicle": deepcopy(self.vehicle),
                 "camera": {"stamp": deepcopy(camera_stamp), "jpeg": jpeg},
-                "lidar": deepcopy({**lidar[-1][1], **lidar[-1][0]}) if lidar else None,
+                "lidar": _lidar_sample(lidar[-1]) if lidar else None,
             })
             control = control_request(decision.as_dict() if isinstance(decision, VehicleControl) else decision)
             if control.gear == "reverse" and not getattr(self.physics, "supports_reverse", False):
@@ -645,7 +877,11 @@ class Session:
             self.journal["events"].append({"type": self.terminal, "time_s": tick_s, "error": self.error})
             return
         self.controller_sequence = camera_stamp["sequence"]
-        self._enqueue(control, tick_s, tick_s, "controller")
+        # Record what was actually delivered to the provider. Presence here
+        # does not imply that a particular controller depended on that input.
+        self._enqueue(control,tick_s,tick_s,"controller",input_sequences={
+            "camera":camera_stamp["sequence"],"lidar":lidar[-1][0]["sequence"] if lidar else None,
+        })
 
     def _tick(self, batch_horizon_ms):
         if self.controller is not None:
@@ -682,19 +918,67 @@ class Session:
 
     def _frame(self):
         return {"tick": self.tick, "time_s": self.elapsed_ms / 1000, "vehicle": self.vehicle,
-                "actor": self.actor, "control": self._control_snapshot()}
+                "actor": self.actor, "control": self._control_snapshot(),
+                **({"actors": self.actors} if self.traffic else {})}
 
     def _status(self):
         return {
             "ready": self.terminal is None, "terminal": self.terminal, "error": self.error,
-            "contact_domain": "outside_valid_domain" if self.terminal == "outside_contact_domain" else "available",
+            "contact_domain": "outside_valid_domain" if self.terminal in (
+                "outside_contact_domain", "lead_outside_contact_domain","traffic_outside_contact_domain"
+            ) else "available",
         }
+
+    def _camera_metrics(self):
+        if not self.delivered["camera"] or self.engines.status.get("camera", {}).get("runtime") != "gpu":
+            return {}
+        stamp = self.delivered["camera"][-1][0]
+        sequence = stamp["sequence"]
+        # A pending exposure can be newer than the delivered queue.
+        times = [round(t, 3) for seq, t in self._camera_times if sequence - 30 < seq <= sequence]
+        if not times:
+            return {}
+        return {"camera_metrics": {
+            "sequence": sequence, "run_id": self.run_id, "render_ms": times,
+            "period_ms": CAMERA_PERIOD_MS, "bytes": len(self.delivered["camera"][-1][1]),
+        }}
+
+    def _display_frame(self):
+        """Optional wheel poses for the dashboard only, sampled at exposure.
+
+        Keep these out of controller observations, the recording and the
+        physics journal. A held camera may have outlived the short pose
+        history; in that case only its actual JPEG can be trusted.
+        """
+        camera = self.engines.status.get("camera") or {}
+        if camera.get("asset_format") != "district" or not self.delivered["camera"]:
+            return {}
+        stamp = self.delivered["camera"][-1][0]
+        seconds = stamp.get("pose_time_s")
+        if (stamp.get("view") not in ("chase", "elevated") or stamp.get("run_id") != self.run_id
+                or stamp.get("exposure_model") != "midpoint_global"
+                or not isinstance(seconds, (int, float)) or not math.isfinite(seconds)):
+            return {}
+        midpoint = round(1000 * seconds)
+        if seconds != midpoint / 1000:
+            return {}
+        vehicle = next((v for ms, v in reversed(self.wheel_stamps) if ms == midpoint), None)
+        if vehicle is None or len(vehicle.get("wheels", ())) != 4:
+            return {}
+        poses = self._wheels_at_camera_midpoint(midpoint)
+        return {"display_frame": {
+            "sequence": stamp["sequence"], "run_id": self.run_id, "pose_time_s": seconds,
+            "world_from_wheels": poses.tolist(),
+        }}
 
     def snapshot(self):
         with self.lock:
             self._require_run(None)
             return {
                 **simulation_header(self.session_id, self.run_id), "scenario": self.scenario,
+                "world_id": self.engines.status.get("road", {}).get("id"),
+                "world_version": self.engines.status.get("road", {}).get("manifest_sha256"),
+                **({"maneuver": self.maneuver,"cutin_gap_m":self.cutin_gap} if self.scenario == "cutin" else {}),
                 "view": self.view, "control_source": self.engines.controller, **self._frame(),
                 "capabilities": {"recording": self.recording_root is not None,
                                  "manual_control": self.engines.controller == "manual",
@@ -702,6 +986,7 @@ class Session:
                 "synchronous_mode": self.synchronous_mode, "fixed_delta_seconds": self.tick_ms / 1000,
                 "asynchronous_mode": self.asynchronous_mode, "paused": self.async_paused,
                 "observations": {kind: queue[-1][0] if queue else None for kind, queue in self.delivered.items()},
+                **self._display_frame(), **self._camera_metrics(),
                 **({"scenario_result": self.scenario_result.copy()} if self.scenario_result is not None else {}),
                 "events": list(self.journal["events"]), "trace_retention": self._trace_retention(), "status": self._status(),
                 **({"recording": self.recording.snapshot()} if self.recording else {}),
@@ -713,7 +998,7 @@ class Session:
             for stamp, data in reversed(self.delivered[kind]):
                 if sequence is None or sequence == stamp["sequence"]:
                     if kind == "lidar":
-                        data = {**data, **stamp}
+                        data = _lidar_sample((stamp, data))
                     return data
             raise RequestError(f"no delivered {kind} observation at this sequence", 404)
 
@@ -735,6 +1020,8 @@ class Session:
                 "actuator_delay_s": ACTUATOR_DELAY_MS / 1000,
                 "create": {"scenario": self.scenario, "view": self.initial_view,
                            "synchronous_mode": self.synchronous_mode, "asynchronous_mode": self.asynchronous_mode,
+                           **({"maneuver": self.maneuver} if self.scenario == "cutin" else {}),
+                           **({"traffic": self.traffic_document} if self.traffic else {}),
                            **({"editor": self.editor} if self.scenario_result is not None else {})},
                 **({"scenario_result": self.scenario_result.copy()} if self.scenario_result is not None else {}),
                 "initial": self.initial_snapshot,

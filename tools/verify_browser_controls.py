@@ -95,7 +95,7 @@ async def run_case(browser, origin, name):
     result = {'case': name, 'passed': False, 'requests': ack.calls}
     session_path = None
     try:
-        await page.goto(origin)
+        await page.goto(origin + "/drive.html")
         await page.wait_for_function("document.querySelector('#camera-slot img')?.naturalWidth > 0")
         await page.locator('#btn-start-task').click()
         await page.locator('#start-without-recording').click()
@@ -188,7 +188,7 @@ async def main():
             cases = [await run_case(browser, args.url.rstrip('/'), name) for name in (
                 'paused_view_dropped_advance', 'view_selected_during_reset', 'consecutive_reset')]
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(cases, indent=2, ensure_ascii=False) + '\n')
+    args.out.write_text(json.dumps(cases, indent=2, ensure_ascii=False) + '\n', encoding="utf-8")
     for case in cases:
         print(case['case'], 'PASS' if case['passed'] else 'FAIL', case.get('error', ''))
     return 0 if all(case['passed'] for case in cases) else 1

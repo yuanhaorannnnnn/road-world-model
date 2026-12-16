@@ -81,7 +81,6 @@ def invalid_controller():
 
 @pytest.fixture
 def road(tmp_path, monkeypatch):
-    monkeypatch.setattr(camera, "GaussianCamera", TestPatternCamera)
     monkeypatch.setattr(physx_adapter, "PhysXSimulator", fixture_vehicle)
     mesh = np.array([[0, 0, 0], [20, 0, 0], [0, 1, 0]])
     np.savez(tmp_path / "mesh.npz", vertices=mesh, triangles=[[0, 1, 2]])
@@ -117,9 +116,15 @@ def road(tmp_path, monkeypatch):
 def test_switch_one_component_from_config_via_http(road, role, provider, options):
     name = provider if provider == "external" else f"{__name__}:{provider}"
     config = road / "components.json"
-    config.write_text(json.dumps({role: {"provider": name, "options": options}}))
+    # Use the supported external renderer boundary for the test card. It is
+    # not a gsplat implementation and must not enter a built-in camera family.
+    components = {"renderer": {"provider": f"{__name__}:fixture_pattern_renderer"}}
+    components[role] = {"provider": name, "options": options}
+    config.write_text(json.dumps(components))
     engines, status = open_engines(road, None, None, None, 8, components=component_config(config))
     assert status["ready"], status["error"]
+    assert status["camera"]["runtime"] == "gpu"
+    assert status["camera"]["backend"] == "roadworld.gpu.external.v1"
     status_role = {"renderer": "camera", "simulator": "physics", "control_source": "control_source"}[role]
     assert status[status_role]["provider"] == name
     if role == "renderer":
@@ -190,6 +195,7 @@ def test_controller_failure_does_not_advance_physics(road):
     from roadworld.runtime import Session
 
     engines, _ = open_engines(road, None, None, None, 8, components={
+        "renderer": {"provider": f"{__name__}:fixture_pattern_renderer"},
         "control_source": {"provider": f"{__name__}:invalid_controller"},
     })
     session = Session(engines, "collision", synchronous_mode=True)

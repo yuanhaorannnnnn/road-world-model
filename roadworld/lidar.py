@@ -11,6 +11,7 @@ from typing import Callable, Iterable
 import numpy as np
 from numba import njit
 
+from .beam_motion import BeamMotion
 from .protocol import WORLD_FRAME_ID
 
 
@@ -114,6 +115,71 @@ def _raycast(origins, directions, limits, distances, boxes, nodes, primitives, r
 
 
 class _SurfaceIndex:
+    @classmethod
+    def from_ordered_discs(cls, points, normals, radius_m, intensity):
+        """Bottom-up BVH for large spatially ordered surveys.
+
+        The encoder has already clustered the samples. Each leaf holds a
+        contiguous slice. Box extents still come from actual geometry, so
+        even a shuffled file changes traversal cost, not support. Keep the
+        original ray kernel and precision. Do not accept stored node indices.
+        """
+        count = len(points)
+        if not 0 < count <= 2**30:
+            raise ValueError("invalid ordered disc count")
+        points, normals = np.asarray(points), np.asarray(normals)
+        if points.shape != (count, 3) or normals.shape != points.shape:
+            raise ValueError("expected points and normals")
+        sizes = np.broadcast_to(np.asarray(radius_m, dtype=float), (count,))
+        if not np.isfinite(sizes).all() or np.any(sizes <= 0):
+            raise ValueError("invalid radii")
+        index = cls.__new__(cls)
+        index.intensity = _intensities(intensity, count)
+        index.primitives = np.zeros((count, 3, 3), dtype=float)
+        index.radius_sq = np.square(sizes)
+        leaves = 1 << ((count - 1) // 12).bit_length()
+        nodes = np.full((2 * leaves - 1, 4), -1, dtype=np.int32)
+        bounds = np.empty((2 * leaves - 1, 2, 3), dtype=float)
+        # Split each interval at its own midpoint. Direct floor(i*N/L)
+        # can straddle spatial partitions by several samples and turn narrow
+        # boxes into long slivers all the way up the hierarchy.
+        edges = np.empty(leaves + 1, dtype=np.int64)
+        edges[0], edges[-1] = 0, count
+        size = leaves
+        while size > 1:
+            edges[size // 2::size] = (edges[:-size:size] + edges[size::size]) // 2
+            size //= 2
+        nodes[leaves - 1:, 2] = edges[:-1]
+        nodes[leaves - 1:, 3] = edges[1:]
+        # Bound temporary storage, including conversion of the raw float32
+        # samples, independently of the length of the corridor.
+        for i in range(0, leaves, 8192):
+            stop = min(leaves, i + 8192)
+            start, end = edges[i], edges[stop]
+            p = index.primitives[start:end, 0]
+            n = index.primitives[start:end, 1]
+            p[:] = points[start:end]
+            n[:] = normals[start:end]
+            length = np.linalg.norm(n, axis=1)
+            if not np.isfinite(p).all() or not np.isfinite(length).all() or np.any(length < 1e-12):
+                raise ValueError("invalid disc position or normal")
+            n /= length[:, None]
+            extent = sizes[start:end, None] * np.sqrt(np.maximum(0.0, 1.0 - n**2))
+            starts = edges[i:stop] - start
+            target = bounds[leaves - 1 + i:leaves - 1 + stop]
+            target[:, 0] = np.minimum.reduceat(p - extent, starts, axis=0) - 1e-7
+            target[:, 1] = np.maximum.reduceat(p + extent, starts, axis=0) + 1e-7
+        nodes[:leaves - 1, :2] = np.arange(1, 2 * leaves - 1).reshape(-1, 2)
+        layer = leaves
+        while layer > 1:
+            children = bounds[layer - 1:2 * layer - 1]
+            parent = bounds[layer // 2 - 1:layer - 1]
+            parent[:, 0] = np.minimum(children[::2, 0], children[1::2, 0])
+            parent[:, 1] = np.maximum(children[::2, 1], children[1::2, 1])
+            layer //= 2
+        index.boxes, index.nodes = bounds, nodes
+        return index
+
     def __init__(self, primitives, radius_sq, lower, upper, intensity):
         centers = (lower + upper) * 0.5
         boxes, nodes, order = [], [], []
@@ -188,9 +254,14 @@ class VisibleGeometry:
 
     def __init__(self, points=None, normals=None, radius_m=None, *, intensity=None,
                  vertices=None, faces=None, triangle_intensity=None, bounds=None,
-                 unknown_boxes=None, coverage_complete=False):
+                 unknown_boxes=None, coverage_complete=False, spatial_order=None):
         parts = []
-        if points is not None:
+        if spatial_order is not None:
+            if (spatial_order != "roadworld.ordered-discs.v1" or points is None or normals is None
+                    or vertices is not None or faces is not None or triangle_intensity is not None):
+                raise ValueError("expected a spatially ordered disc-only survey")
+            self._surface = _SurfaceIndex.from_ordered_discs(points, normals, radius_m, intensity)
+        elif points is not None:
             points = np.asarray(points, dtype=np.float64)
             normals = np.asarray(normals, dtype=np.float64)
             radii = np.broadcast_to(np.asarray(radius_m, dtype=float), (len(points),))
@@ -209,11 +280,12 @@ class VisibleGeometry:
                               _intensities(intensity, len(points))))
         if vertices is not None or faces is not None:
             parts.append(_mesh_data(vertices, faces, triangle_intensity))
-        if not parts:
-            raise ValueError("visible geometry contains no supported surfaces")
-        surface_data = parts[0] if len(parts) == 1 else tuple(
-            np.concatenate(fields) for fields in zip(*parts))
-        self._surface = _SurfaceIndex(*surface_data)
+        if spatial_order is None:
+            if not parts:
+                raise ValueError("visible geometry contains no supported surfaces")
+            surface_data = parts[0] if len(parts) == 1 else tuple(
+                np.concatenate(fields) for fields in zip(*parts))
+            self._surface = _SurfaceIndex(*surface_data)
         self.bounds = (_bounds(bounds, xy_allowed=True)
                        if bounds is not None else np.asarray([[-np.inf] * 3, [np.inf] * 3]))
         self.unknown_boxes = np.asarray([_bounds(box) for box in
@@ -232,6 +304,7 @@ class VisibleGeometry:
                 faces=arrays.get("faces"), triangle_intensity=arrays.get("triangle_intensity"),
                 bounds=arrays.get("lidar_valid_bounds"), unknown_boxes=arrays.get("unknown_boxes"),
                 coverage_complete=arrays.get("coverage_complete", False),
+                spatial_order=arrays["spatial_order"].item() if "spatial_order" in arrays else None,
             )
 
 
@@ -316,7 +389,10 @@ def _validate_poses(poses):
 def _beam_poses(pose_at, times):
     # Rings from one firing instant share the same immutable pose sample.
     unique, index = np.unique(times, return_inverse=True)
-    poses = np.stack([pose_at(float(time)) for time in unique])
+    if isinstance(pose_at, BeamMotion):
+        poses = pose_at.sample(unique)
+    else:
+        poses = np.stack([pose_at(float(time)) for time in unique])
     _validate_poses(poses)
     return poses[index]
 
@@ -406,7 +482,9 @@ class LidarRenderer:
             raise ValueError("scan acquisition interval must be finite and increasing")
         config, scene = self.config, self.scene
         times = start_s + config.beam_phase * (end_s - start_s)
-        sensor_poses = _beam_poses(body_pose_at, times) @ config.T_body_sensor
+        sensor_poses = np.einsum(
+            "nij,jk->nik", _beam_poses(body_pose_at, times), config.T_body_sensor, optimize=False
+        )
         origins = np.ascontiguousarray(sensor_poses[:, :3, 3])
         directions = np.ascontiguousarray(np.einsum("nij,nj->ni",
                                                      sensor_poses[:, :3, :3], self._directions))

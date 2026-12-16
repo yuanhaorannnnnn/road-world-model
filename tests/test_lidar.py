@@ -92,3 +92,41 @@ def test_npz_pose_rotation_and_surfels_ray_extent(tmp_path):
     scan = lidar.render(0, 0.1, lambda _: rotation)
     assert_allclose(scan.ranges_m, [6.0])
     assert_allclose(scan.points_world_m, [[0.0, 6.0, 0.0]])
+
+
+def test_spatially_ordered_bvh_keeps_full_ray_geometry_and_unknowns(tmp_path):
+    rng = np.random.default_rng(730)
+    # Slices straddling 12 discs exercise one leaf, partially filled levels,
+    # and the boundary between two reduction blocks.
+    for count in (1, 12, 13, 51, 237, 99_017):
+        xyz = rng.uniform([1., -2., -1.], [20., 2., 3.], (count, 3)).astype("<f4")
+        normals = rng.normal(size=xyz.shape).astype("<f4")
+        radius = rng.uniform(.065, .284, count).astype("<f4")
+        im = rng.uniform(.1, .9, count)
+        path = tmp_path/"linear.npz"
+        np.savez(path, points=xyz, normals=normals, radius_m=radius, intensity=im,
+                 spatial_order="roadworld.ordered-discs.v1")
+        packed = VisibleGeometry.from_npz(path)
+        default = VisibleGeometry(xyz, normals, radius, intensity=im)
+        config = LidarConfig.preview(azimuth_steps=13)
+        first, second = [
+            LidarRenderer(model,config).render(0.,.1,lambda t:pose(x=2*t))
+            for model in (packed,default)]
+        np.testing.assert_array_equal(first.status,second.status)
+        np.testing.assert_array_equal(first.ranges_m,second.ranges_m)
+        np.testing.assert_array_equal(first.points_world_m,second.points_world_m)
+
+
+def test_ordering_is_an_optimization_not_a_way_to_skip_validation():
+    import pytest
+    packed = {"spatial_order":"roadworld.ordered-discs.v1"}
+    for p, n, r in (([[0.,0.,1.]],[[0.,0.,0.]],.1),
+                    ([[np.nan,1.,1.]],[[0.,0.,1.]],.1),
+                    ([[0.,0.,1.]],[[0.,0.,1.]],0.)):
+        with pytest.raises(ValueError):
+            VisibleGeometry(p,n,r,**packed)
+    with pytest.raises(ValueError,match="disc-only"):
+        VisibleGeometry([[0.,0.,1.]],[[0.,0.,1.]],.09,vertices=wall(4)[0],
+                        faces=[[0,1,2]],**packed)
+    with pytest.raises(ValueError,match="disc-only"):
+        VisibleGeometry([[0.,0.,1.]],[[0.,0.,1.]],.09,spatial_order="other")

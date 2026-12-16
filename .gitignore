@@ -1,4 +1,5 @@
 .deps/
+.venv/
 .cache/
 .runtime/
 .artifacts/
@@ -15,3 +16,9 @@ __pycache__/
 web/preview/data/
 web/preview/node_modules/
 web/preview/viewer.bundle.js
+web/preview/offline.bundle.js
+web/preview/observation.bundle.js
+web/preview/chunks/
+web/preview/survey.bundle.js
+web/preview/actor.bundle.js
+web/preview/district.bundle.js

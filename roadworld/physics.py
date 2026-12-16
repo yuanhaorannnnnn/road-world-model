@@ -67,10 +67,15 @@ class _Box(C.Structure):
     _fields_ = [("p", _Vec3), ("half", _Vec3)]
 
 
+def library_path() -> Path:
+    """Native adapter selected for this process, also used by offline run manifests."""
+    default_path = Path(__file__).resolve().parents[1] / ".deps/roadworld-physx-build/libroadworld_physx.so"
+    return Path(os.environ.get("ROADWORLD_PHYSX_LIB", default_path))
+
+
 @lru_cache(maxsize=1)
 def _native():
-    default_path = Path(__file__).resolve().parents[1] / ".deps/roadworld-physx-build/libroadworld_physx.so"
-    path = os.environ.get("ROADWORLD_PHYSX_LIB", default_path)
+    path = library_path()
     try:
         lib = C.CDLL(str(path))
     except OSError as exc:

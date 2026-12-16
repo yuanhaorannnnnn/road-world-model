@@ -1,0 +1,9 @@
+# Python 3.10. No trained checkpoint or GPU runtime required.
+numpy==1.26.4
+scipy==1.15.3
+numba==0.61.2
+pillow==12.3.0
+plyfile==1.0.3
+# OpenX exchange and lane-mark measurement.
+scenariogeneration==0.16.3
+opencv-python-headless==4.10.0.84

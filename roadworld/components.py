@@ -8,7 +8,7 @@ DEFAULT_COMPONENTS = {"renderer": "streetcrafter", "simulator": "physx", "contro
 
 
 def component_config(path):
-    config = {} if path is None else json.loads(path.read_text())
+    config = {} if path is None else json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(config, dict) or config.keys() - DEFAULT_COMPONENTS.keys():
         raise ValueError("components must be an object with renderer, simulator and/or control_source")
     for key, value in config.items():

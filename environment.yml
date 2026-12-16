@@ -16,6 +16,7 @@ dependencies:
   - pip
   - pip:
       - numba==0.61.2
+      - pybind11==3.1.0
       - pygments==2.19.2
       - pytest==8.4.2
       - "gsplat @ https://github.com/nerfstudio-project/gsplat/releases/download/v1.4.0/gsplat-1.4.0%2Bpt24cu118-cp310-cp310-linux_x86_64.whl#sha256=53e6f5add5ec8e6f65f5385b88c91ace29a4306d65a51cd41ad568b3d0373273"

@@ -94,7 +94,7 @@ def camera(drive, directory, name):
     ego_pixels = stamp["actor_visible_pixels"].get("2", 0)
     cam_pose, ego_pose = (np.asarray(stamp[key]) for key in ("world_from_camera", "world_from_ego"))
     offset = cam_pose[:3, 3] - ego_pose[:3, 3]
-    if stamp["view"] == "chase":
+    if stamp["view"] in ("chase", "elevated"):
         assert ego_pixels > 100, (name, ego_pixels)
         assert -15 < offset @ ego_pose[:3, 0] < -3 and offset[2] > 0.8, offset
         assert -offset @ cam_pose[:3, 2] / np.linalg.norm(offset) > 0.90, offset
@@ -277,7 +277,7 @@ def main():
         raise
     finally:
         target = args.out / "drive-summary.json"
-        target.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+        target.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(target)
 
 

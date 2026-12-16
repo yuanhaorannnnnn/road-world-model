@@ -12,3 +12,23 @@ configure_sc_process() {
         taskset -pc "$cpu_list" "$$" >/dev/null
     fi
 }
+
+# Built-in task cameras share the GPU implementation. The interpreter controls
+# available import/training tools, never a fallback renderer.
+configure_task_environment() {
+    if [[ "${ROADWORLD_PORTABLE_SPLATS:-}" == 1 ]]; then
+        printf '%s\n' 'CPU 任务相机已停用。请取消 ROADWORLD_PORTABLE_SPLATS=1 并使用 NVIDIA GPU。' >&2
+        return 2
+    fi
+    if [[ -z "${ROADWORLD_PYTHON:-}" ]]; then
+        if [[ -z "${ROADWORLD_SC_ENV:-}" && -x "$root/.deps/gsplat-env/bin/python" ]]; then
+            export ROADWORLD_PYTHON="$root/.deps/gsplat-env/bin/python"
+            export ROADWORLD_PORTABLE_SPLATS=cuda
+        elif [[ -x "$sc_env/bin/python" ]]; then
+            export ROADWORLD_PYTHON="$sc_env/bin/python"
+        elif [[ -x "$root/.venv/bin/python" ]]; then
+            export ROADWORLD_PYTHON="$root/.venv/bin/python"
+        fi
+    fi
+    export PYTHONUTF8=1
+}

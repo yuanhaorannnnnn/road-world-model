@@ -3,9 +3,10 @@ set -euo pipefail
 
 source "$(dirname -- "${BASH_SOURCE[0]}")/tools/sc_runtime_env.sh"
 cd "$root"
+configure_task_environment
 python_bin=${ROADWORLD_PYTHON:-"$sc_env/bin/python"}
 if [[ ! -x "$python_bin" ]]; then
-    echo "找不到 SC 渲染环境。请先运行 tools/setup_sc.sh，或用 ROADWORLD_PYTHON 指向已安装 SC 依赖的环境。" >&2
+    echo "未找到 Roadworld 环境。请按 README 配置 GPU 运行环境和 ROADWORLD_PYTHON。" >&2
     exit 1
 fi
 configure_sc_process

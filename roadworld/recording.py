@@ -18,7 +18,8 @@ MAX_PENDING_FRAMES = 32
 
 
 class CameraRecording:
-    def __init__(self, root, *, session_id, run_id, scenario, view, start_time_s, road_id):
+    def __init__(self, root, *, session_id, run_id, scenario, view, start_time_s, road_id,
+                 world_version=None, camera=None):
         self.ident = uuid4().hex
         self.path = Path(root).resolve() / self.ident
         self.path.mkdir(parents=True)
@@ -26,6 +27,11 @@ class CameraRecording:
             "schema": "roadworld.camera-recording.v1",
             "id": self.ident, **simulation_header(session_id, run_id),
             "scenario": scenario, "view": view, "road_id": road_id,
+            "world_version": world_version,
+            "renderer": {k: camera[k] for k in (
+                "provider", "width", "height", "appearance_sha256", "checkpoint_sha256", "asset_sha256",
+                "scenery_sha256"
+            ) if camera and k in camera},
             "started_at": datetime.now(timezone.utc).isoformat(),
             "start_time_s": start_time_s, "frame_count": 0, "status": "recording",
         }
@@ -39,7 +45,7 @@ class CameraRecording:
 
     def _write_manifest(self, data):
         temporary = self.path / "manifest.tmp"
-        temporary.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
+        temporary.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n", encoding="utf-8")
         temporary.replace(self.path / "manifest.json")
 
     @property
@@ -80,7 +86,7 @@ class CameraRecording:
         temporary = self.path / "frame.tmp"
         temporary.write_bytes(jpeg)
         temporary.replace(self.path / name)
-        with (self.path / "frames.jsonl").open("a") as index:
+        with (self.path / "frames.jsonl").open("a", encoding="utf-8") as index:
             index.write(line)
 
     def _write_frames(self):
@@ -126,7 +132,7 @@ def recording_zip(directory):
         with ZipFile(archive, "w") as output:
             for name in ("manifest.json", "frames.jsonl"):
                 output.write(directory / name, name)
-            with (directory / "frames.jsonl").open() as index:
+            with (directory / "frames.jsonl").open(encoding="utf-8") as index:
                 for line in index:
                     name = f"{int(json.loads(line)['sequence']):08d}.jpg"
                     output.write(directory / name, name)
