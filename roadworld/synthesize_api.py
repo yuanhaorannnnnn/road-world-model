@@ -141,6 +141,7 @@ class Queue:
                     raise RequestError("queue full", 429)
                 self.jobs.pop(expired).tmp.cleanup()
             job = Job(total)
+            job.state["lidar_mode"] = recipe.get("lidar_mode", "geometric")
             self.jobs[job.id] = job
             self.worker.submit(job.run, recipe, catalog, self.appearance)
             return job.describe()

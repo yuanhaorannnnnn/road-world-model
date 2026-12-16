@@ -58,3 +58,15 @@ def projection(item, camera, K, ids):
         visible_xyxy=visible,
         visible_pixels=len(x),
     )
+
+
+def compound_box(track_id, pose, parts):
+    """World AABB for broad-phase use only. Project each oriented part separately."""
+    items = [box(track_id, pose, half, center) for center, half in parts]
+    corners = np.concatenate([item["corners_world_m"] for item in items])
+    return dict(track_id=track_id, collider_parts=items,
+                bounds_world_m=[corners.min(axis=0).tolist(), corners.max(axis=0).tolist()])
+
+
+def compound_polygons(item, camera, K, near=0.05):
+    return [polygon(part, camera, K, near) for part in item["collider_parts"]]

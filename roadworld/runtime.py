@@ -38,7 +38,7 @@ SENSOR_TIMING_MS = {
 }
 EGO_VEHICLE_ID = 2
 EGO_HALF_EXTENTS = (2.25, 0.86, 0.46)
-# Fender width covers the reference track and tire. The collider is unchanged.
+# Fender width covers the reference track and tire. Also used by the compound profile.
 EGO_VISUAL_HALF_EXTENTS = (EGO_HALF_EXTENTS[0], 1.59 / 2 + .158 + .018, EGO_HALF_EXTENTS[2])
 BRANCH_TICK = 40
 ARCHIVED_TRACES = 8
@@ -138,6 +138,7 @@ class ScanPacket:
 @dataclass(frozen=True)
 class Scanner:
     acquire: Callable
+    for_mode: Callable | None = None
 
     def __call__(self, *args, **kwargs):
         # Preserve the public direct renderer API.

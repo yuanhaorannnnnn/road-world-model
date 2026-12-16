@@ -15,6 +15,7 @@ class ScenarioActor:
     half_extents: tuple[float, float, float]
     yaw: float
     speed_mps: float
+    model: str = "saloon"
 
 
 def scenario_actors(name, front_spawn, yaw):

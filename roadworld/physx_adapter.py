@@ -8,7 +8,9 @@ class PhysXSimulator:
     def __init__(self, vertices, triangles, spawn, yaw, *, actors, **options):
         self.actor_ids = tuple(actor.id for actor in actors)
         obstacles = tuple((actor.position, actor.half_extents, actor.yaw) for actor in actors)
-        self.vehicle = PhysXVehicle(vertices, triangles, spawn, yaw, obstacles=obstacles, **options)
+        models = tuple(getattr(actor, "model", "saloon") for actor in actors)
+        self.vehicle = PhysXVehicle(vertices, triangles, spawn, yaw, obstacles=obstacles,
+                                    obstacle_models=models, **options)
 
     @property
     def supports_reverse(self):

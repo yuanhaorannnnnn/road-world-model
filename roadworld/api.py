@@ -3,7 +3,7 @@
 import argparse
 from uuid import uuid4
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -293,6 +293,42 @@ class Application:
             raise RequestError("world version changed; reopen it in the library", 409)
         world.objects = self.objects
         return world
+
+    def lidar_mode(self, world, payload, params):
+        from .lidar import MODES
+
+        fields(payload, ("mode",))
+        mode = choice(payload.get("mode"), "mode", MODES)
+        world.prepare()
+        if not world.engines or not getattr(world.engines.render_lidar, "for_mode", None):
+            raise RequestError("LiDAR switching unavailable", 503)
+        scanner, metadata = world.engines.render_lidar.for_mode(mode)
+        with self.lock:
+            active = {key: slot.session for key, slot in self.sessions.items()
+                      if slot.world is world and slot.channel == "driving"}
+            if "session_id" in params:
+                ids = params["session_id"]
+                if len(ids) != 1 or ids[0] not in active:
+                    raise RequestError("unknown driving session", 404)
+                selected = active[ids[0]]
+            elif len(active) > 1:
+                raise RequestError("select the active session with ?session_id=", 409)
+            else:
+                selected = next(iter(active.values()), None)
+            lidar = {**world.status["lidar"], **metadata}
+            update = dict(lidar_mode=mode, lidar=lidar)
+            # Replace the scanner at a scan boundary. Do not relabel queued samples
+            # or change a different session's renderer when devices share a BVH.
+            if selected:
+                with selected.lock:
+                    selected.engines = replace(selected.engines, render_lidar=scanner,
+                                               status={**selected.engines.status, **update})
+            world.engines = replace(world.engines, render_lidar=scanner,
+                                    status={**world.engines.status, **update})
+            world.status.update(update)
+            if world is self.primary:
+                self.engines = world.engines
+            return update
 
     def create_session(self, payload, world=None):
         world = (world or self.primary).prepare()
@@ -619,6 +655,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         if len(path) >= 2 and path[1] in ("experiments", "comparisons"):
             return self._handle_experiment(method, path, params, world)
+        if path == ["api", "lidar", "mode"] and method == "POST":
+            return self._json(app.lidar_mode(world, self._body(), params))
         if path == ["api", "status"] and method == "GET":
             return self._json(world.prepare().status)
         if method == "GET" and path[:2] == ["api", "road"] and len(path) == 3:
@@ -1002,6 +1040,7 @@ def main(argv=None):
         "--camera-width", type=int, help="override the calibrated source camera width (96–3840)"
     )
     parser.add_argument("--recordings-dir", type=Path, default=DEFAULT_RECORDINGS)
+    parser.add_argument("--lidar-mode", choices=("geometric", "physical"), default="geometric")
     parser.add_argument("--lidar-azimuth-steps", type=int, default=60)
     from .model_hub import endpoint
 
@@ -1047,6 +1086,7 @@ def main(argv=None):
             args.lidar_azimuth_steps,
             components=components,
             appearance_dir=args.appearance_dir,
+            lidar_mode=args.lidar_mode,
         )
         if not status["ready"]:
             LOG.error("Simulation initialization incomplete: %s", status["error"])
@@ -1066,6 +1106,7 @@ def main(argv=None):
                 args.lidar_azimuth_steps,
                 components=components,
                 appearance_dir=observations,
+                lidar_mode=args.lidar_mode,
             )
 
         app = Application(

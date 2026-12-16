@@ -115,6 +115,7 @@ class Queue:
                     raise RequestError("queue full", 429)
                 self.jobs.pop(old).tmp.cleanup()
             job = Job(len(rows))
+            job.state["lidar_mode"] = spec.get("lidar_mode", "geometric")
             self.jobs[job.id] = job
             self.worker.submit(job.run, spec, catalog, hub, self.appearance)
             return job.describe()

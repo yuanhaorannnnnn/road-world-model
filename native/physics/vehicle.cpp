@@ -126,6 +126,18 @@ PxFilterFlags filter(PxFilterObjectAttributes, PxFilterData,
 class Simulation final : public PxSimulationEventCallback {
 public:
     std::vector<Obstacle> obstacles;
+    std::vector<Box> egoParts;  // reset recreates Vehicle2, so own the descriptors.
+    void attach(PxRigidActor& actor, const Box& part) {
+        const PxVec3 center(part.p[0], part.p[1], part.p[2]);
+        const PxBoxGeometry geometry(part.half[0], part.half[1], part.half[2]);
+        if (!center.isFinite() || !geometry.isValid())
+            throw std::runtime_error("Invalid compound box");
+        auto* shape = PxRigidActorExt::createExclusiveShape(
+            actor, geometry, *material, PxShapeFlag::eSIMULATION_SHAPE);
+        if (!shape) throw std::runtime_error("Unable to attach compound box");
+        shape->setLocalPose(PxTransform(center));
+    }
+
     std::vector<Contact> contacts;
     std::unique_ptr<Drive> vehicle;
     PxVehiclePhysXSimulationContext context;
@@ -149,7 +161,12 @@ public:
 
     void initialize(const float* vertices, PxU32 vertexCount,
                     const uint32_t* triangles, PxU32 triangleCount,
-                    const Box* specs, PxU32 boxCount, bool useSweep, const float* initialYaw) {
+                    const Box* specs, PxU32 boxCount, bool useSweep, const float* initialYaw,
+                    const Box* parts = nullptr, const uint32_t* counts = nullptr) {
+        if (parts) {
+            egoParts.assign(parts, parts + counts[0]);
+            parts += counts[0];
+        }
         auto& physics = *sdk().physics;
         sweep = useSweep;
         obstacles.reserve(boxCount);
@@ -197,9 +214,14 @@ public:
             const Box& box = specs[i];
             const PxBoxGeometry geometry(box.half[0], box.half[1], box.half[2]);
             const auto initialPose = pose(box.p, initialYaw ? initialYaw[i] : 0.0f);
-            auto* actor = PxCreateKinematic(physics, initialPose, geometry, *material, 1.0f);
+            auto* actor = parts ? physics.createRigidDynamic(initialPose)
+                                : PxCreateKinematic(physics, initialPose, geometry, *material, 1.0f);
             if (!actor) throw std::runtime_error("Unable to create kinematic obstacle");
             obstacles.push_back({actor, initialPose});
+            if (parts) {
+                actor->setRigidBodyFlag(PxRigidBodyFlag::eKINEMATIC, true);
+                for (PxU32 j = 0; j < counts[i + 1]; ++j) attach(*actor, *parts++);
+            }
             scene->addActor(*actor);
         }
     }
@@ -222,10 +244,14 @@ public:
         }
         vehicle->mTransmissionCommandState.gear = PxVehicleDirectDriveTransmissionCommandState::eFORWARD;
         auto& actor = *vehicle->mPhysXState.physxActor.rigidBody;
-        PxShape* chassis = PxRigidActorExt::createExclusiveShape(
-            actor, PxBoxGeometry(chassisHalfExtents), *material, PxShapeFlag::eSIMULATION_SHAPE);
-        if (!chassis) throw std::runtime_error("Unable to create chassis collision shape");
-        chassis->setLocalPose(PxTransform(chassisCenter));
+        if (egoParts.empty()) {
+            PxShape* chassis = PxRigidActorExt::createExclusiveShape(
+                actor, PxBoxGeometry(chassisHalfExtents), *material, PxShapeFlag::eSIMULATION_SHAPE);
+            if (!chassis) throw std::runtime_error("Unable to create chassis collision shape");
+            chassis->setLocalPose(PxTransform(chassisCenter));
+        } else {
+            for (const auto& part : egoParts) attach(actor, part);
+        }
         actor.setRigidBodyFlag(PxRigidBodyFlag::eENABLE_CCD, true);
         vehicle->setUpActor(*scene, pose(spawn, yaw), "reference_vehicle");
 
@@ -405,6 +431,25 @@ RW_API Simulation* rw_create_oriented(const float* v, uint32_t nv, const uint32_
     return reportError([&] {
         auto world = std::make_unique<Simulation>();
         world->initialize(v, nv, t, nt, boxes, nb, sweep != 0, obstacleYaw);
+        world->reset(spawn, yaw);
+        return world.release();
+    }, static_cast<Simulation*>(nullptr));
+}
+RW_API Simulation* rw_create_compound(const float* v, uint32_t nv, const uint32_t* t, uint32_t nt,
+                                      const float* spawn, float yaw, const Box* boxes, uint32_t nb,
+                                      int sweep, const float* obstacleYaw,
+                                      const Box* parts, const uint32_t* counts, uint32_t total) {
+    return reportError([&] {
+        // Flattened actor-local boxes, ego first, then obstacles in pose order.
+        if (!parts || !counts || (nb && !boxes)) throw std::runtime_error("Missing compound data");
+        uint64_t sum = 0;
+        for (uint64_t i = 0; i <= nb; ++i) {
+            if (!counts[i] || counts[i] > 64) throw std::runtime_error("Invalid compound count");
+            sum += counts[i];
+        }
+        if (sum != total) throw std::runtime_error("Compound size mismatch");
+        auto world = std::make_unique<Simulation>();
+        world->initialize(v, nv, t, nt, boxes, nb, sweep != 0, obstacleYaw, parts, counts);
         world->reset(spawn, yaw);
         return world.release();
     }, static_cast<Simulation*>(nullptr));
