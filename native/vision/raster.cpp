@@ -1,5 +1,7 @@
 #include "context.h"
 
+#include <algorithm>
+
 namespace rw {
 
 Raster::Raster(Context &ctx)
@@ -78,11 +80,24 @@ void SunMap::start() {
 namespace {
 void sunlight(const Environment &env) {
     glUniform3fv(9, 1, env.sun.data());
-    glUniform3f(10, env.centre[0], env.centre[1], 1.f / env.span);
+    if (env.layer)
+        glUniform3fv(10, 1, env.far_chart.data());
+    else
+        glUniform3f(10, env.centre[0], env.centre[1], 1.f / env.span);
+    bool cascades = env.far_chart[2] > 0;
+    glUniform1f(14, cascades && env.sea_level > -1e5f ? env.sea_level : 0.f);
 }
 void draw(const std::vector<Draw> &objects, bool light) {
     GLuint bound[4] = {~0u, ~0u, ~0u, ~0u};
+    bool capture = false;
     for (const auto &item : objects) {
+        if (!light) {
+            if (!capture && item.role == 2) {
+                glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+                capture = true;
+            }
+            glUniform2f(15, item.fade, item.role);
+        }
         glUniformMatrix4fv(5, 1, GL_TRUE, item.transform.data());
         GLuint handles[4] = {item.diffuse, item.normal, item.rough, item.detail};
         for (int i = 0; i < (light ? 1 : 4); ++i) {
@@ -96,11 +111,15 @@ void draw(const std::vector<Draw> &objects, bool light) {
 } // namespace
 
 void Raster::shadows(const Environment &env, const std::vector<Draw> &objects) {
-    sun.start();
+    sun[env.layer].start();
     light.use();
     sunlight(env);
     draw(objects, true);
     checkGL("cast shadows");
+}
+
+Raster::~Raster() {
+    if (ownership) glDeleteTextures(1, &ownership);
 }
 
 void Raster::pass(const Lens &lens, const Environment &env, const std::vector<Draw> &objects,
@@ -108,7 +127,8 @@ void Raster::pass(const Lens &lens, const Environment &env, const std::vector<Dr
     // A sky has no measured Z. Clear colour is replaced by an angular sky.
     glBindTextureUnit(4, env.sky);
     glBindTextureUnit(5, env.noise);
-    glBindTextureUnit(6, sun.depth);
+    glBindTextureUnit(6, sun[0].depth);
+    glBindTextureUnit(9, sun[1].depth);
     glBindTextureUnit(7, !reflection && env.reflect ? mirror.colour() : 0);
     glDisable(GL_DEPTH_TEST);
     sky.use();
@@ -123,6 +143,24 @@ void Raster::pass(const Lens &lens, const Environment &env, const std::vector<Dr
     glUniform1i(11, env.district);
     glUniform3f(12, env.half_width, env.sea_level, reflection ? -1.f : (env.reflect ? 1.f : 0.f));
     glUniform2f(13, float(lens.w), float(lens.h));
+    glUniform3fv(16, 1, env.far_chart.data());
+    glUniform4fv(17, 1, env.bands.data());
+    glUniform1f(18, env.model_cull);
+    if (env.far_chart[2] > 0) {
+        // Per-exposure, per-pixel bits, including a fresh clear for the mirror.
+        // Grow only, so alternating half/full resolutions never reallocate.
+        if (lens.w > mask_width || lens.h > mask_height) {
+            if (ownership) glDeleteTextures(1, &ownership);
+            mask_width = std::max(mask_width, lens.w);
+            mask_height = std::max(mask_height, lens.h);
+            glCreateTextures(GL_TEXTURE_2D, 1, &ownership);
+            glTextureStorage2D(ownership, 1, GL_R32UI, mask_width, mask_height);
+        }
+        glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
+        glClearTexSubImage(ownership, 0, 0, 0, 0, lens.w, lens.h, 1, GL_RED_INTEGER,
+                           GL_UNSIGNED_INT, nullptr);
+        glBindImageTexture(0, ownership, 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
+    }
     if (reflection) glEnable(GL_CLIP_DISTANCE0);
     draw(objects, false);
     if (reflection) glDisable(GL_CLIP_DISTANCE0);

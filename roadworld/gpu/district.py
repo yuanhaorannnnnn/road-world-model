@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 
 from ..district.camera import _decode, TILED
-from ..district.geometry import distance, primitives
+from ..district.geometry import primitives
 from ..scenery.light import grain
 from .stream import Staging
 from .surfaces import IDENTITY, Lighting, retain, texture
@@ -95,12 +95,32 @@ def _prepare(catalogue, textures, row, limit):
     return parts
 
 
-def _centre(pose):
-    return np.floor(pose[:2, 3] / 64.0) * 64.0 + 32.0
+NEAR, FAR = 112.0, 384.0
+MAP_SIZE = 2048  # SunMap::size
+
+
+def _centre(pose, span=FAR):
+    step = span / MAP_SIZE * (4 if span == NEAR else 32)
+    return np.rint(pose[:2, 3] / step) * step
+
+
+def _project(boxes, sun, datum):
+    """Conservative bounds in the same sheared XY chart as light.vert."""
+    boxes = np.asarray(boxes, float).reshape(-1, 2, 3)
+    shifts = (boxes[:, :, 2:] - datum) * (-sun[:2] / sun[2])
+    return boxes[:, :, :2] + np.sort(shifts, axis=1)
+
+
+def _inside(boxes, centre, span):
+    # Circumscribe the chart and PCF footprint without losing tall casters
+    # on the sunward side. No dependence on the unsnapped eye or heading.
+    centre = np.asarray(centre)
+    half = span * (0.5 + 2 / MAP_SIZE)
+    return np.flatnonzero(((boxes[:, 0] <= centre + half) & (boxes[:, 1] >= centre - half)).all(axis=1))
 
 
 class District:
-    def __init__(self, device, source, *, budget=800 * 1024**2):
+    def __init__(self, device, source, *, budget=1536 << 20):
         self.source = source
         self.doc = source.catalogue.doc
         self.bytes = 0
@@ -113,12 +133,18 @@ class District:
                     device, self, _decode(source.catalogue.read(record)), key != "dome"
                 )
         water = self.doc["layers"].get("water", [])
+        self.lake = water[0] if water else None
         height = water[0]["bounds"][0][2] if water else None
+        self.buildings = self.doc["layers"].get("buildings", [])
+        self.blocks = _project([r["bounds"] for r in self.buildings], source.sun, height or 0.0)
+        self.crowns = _project(source.forest, source.sun, height or 0.0)
         self.light = Lighting(
             source.sun, self.textures["dome"], texture(device, self, grain(), True), height, city=True
         )
         self.misses = 0
-        self.staging = Staging(partial(_prepare, source.catalogue, self.textures))
+        self.staging = Staging(
+            partial(_prepare, source.catalogue, self.textures), capacity=96, budget=384 << 20
+        )
         self._reset_forecast()
 
     def _tile(self, device, row):
@@ -139,14 +165,15 @@ class District:
         self.cache[key] = tile
         return tile
 
-    def _blockers(self, centre):
-        for row in self.doc["layers"].get("buildings", []):
-            if distance(row["bounds"], centre) <= 172.0:
-                yield row
+    def _blockers(self, centre, span=FAR):
+        if not self.doc["layers"].get("buildings"):
+            return
+        for i in _inside(self.blocks, centre, span):
+            yield self.buildings[i]
 
-    def _shadow_trees(self, centre):
+    def _shadow_trees(self, centre, span=FAR):
         src = self.source
-        near = np.flatnonzero(np.sum((src.canopy[:, :2] - centre) ** 2, axis=1) < 157.0**2)
+        near = _inside(self.crowns, centre, span)
         for i in near:
             yield self.doc["trees"][src.instances[i]["family"]][2], src.transforms[i]
 
@@ -185,8 +212,8 @@ class District:
         self.shadows = ()
 
     def _future_shadows(self, centre, future):
-        # A segment of at most one cell can cross both grid axes. Include
-        # both intermediate cells even when the camera cuts a corner.
+        # Predict the swept wide chart, which contains the near cascade.
+        # The four endpoint/corner charts overlap throughout the 64 m horizon.
         crossing = (*centre, *future)
         if crossing != self.crossing:
             self.crossing = crossing
@@ -197,7 +224,10 @@ class District:
                     continue
                 for row in self._blockers(xy):
                     rows[row["key"]] = row
-                for row, _ in self._shadow_trees(xy):
+                # Tree instances share the same small tier-2 family meshes.
+                # Avoid scanning the entire forest per speculative chart.
+                for family in self.doc["trees"].values():
+                    row = family[2]
                     rows[row["key"]] = row
             self.shadows = tuple(rows.values())
         return self.shadows
@@ -235,42 +265,55 @@ class District:
         near, middle, far = self.probes
         self.staging.predict((*near, *shadows, *middle, *far), self.cache)
 
-    def _shadow_list(self, device, centre):
+    def _shadow_list(self, device, centre, span):
         keys = []
         poses = []
-        for row in self._blockers(centre):
+        for row in self._blockers(centre, span):
             for label, key in self._tile(device, row).parts:
                 if label not in ("Metal", "Glass", "Trim"):
                     keys.append(key)
                     poses.append(IDENTITY)
-        for row, transform in self._shadow_trees(centre):
+        for row, transform in self._shadow_trees(centre, span):
             for _, key in self._tile(device, row).parts:
                 keys.append(key)
                 poses.append(transform)
-        return np.asarray(keys, np.int32).reshape(-1, 5), np.asarray(poses, np.float32).reshape(-1, 4, 4)
+        return np.asarray(keys, np.int32).reshape(-1, 5), np.asarray(poses, np.float32).reshape(
+            -1, 4, 4
+        )
 
     def _visible(self, device, pose):
-        keys = []
-        matrices = []
-        for _, row, transform, keep in self.source._potential(pose):
+        # Capture is submitted after the district coverage barrier. Keep
+        # immutable asset order within each group, independent of cache hits.
+        solid, capture = [], []
+        for _, row, transform, fade in self.source._potential(pose):
+            matrix = IDENTITY if transform is None else transform
             for label, key in self._tile(device, row).parts:
-                if label == "Capture" and not keep:
-                    continue
-                keys.append(key)
-                matrices.append(IDENTITY if transform is None else transform)
-        return np.asarray(keys, np.int32).reshape(-1, 5), np.asarray(matrices, np.float32).reshape(-1, 4, 4)
+                if label in ("Capture", "Aerial"):
+                    capture.append((key, matrix, (fade, 2)))
+                else:
+                    # Backdrop is outside the authored land. The dedicated
+                    # lake is continuous, even where WaterCapture was removed.
+                    role = 3 if label == "Backdrop" else 0 if row is self.lake else 1
+                    solid.append((key, matrix, (fade, role)))
+        rows = solid + capture
+        return (
+            np.asarray([r[0] for r in rows], np.int32).reshape(-1, 5),
+            np.asarray([r[1] for r in rows], np.float32).reshape(-1, 4, 4),
+            np.asarray([r[2] for r in rows], np.float32).reshape(-1, 2),
+        )
 
     def draw(self, device, pose):
         if np.max(np.abs(pose[:3, 3])) > 1.0e7:
             raise ValueError("District view outside local coordinate frame")
-        centre = _centre(pose)
+        near, far = _centre(pose, NEAR), _centre(pose)
         self.light.draw(
             device,
             pose,
-            centre,
-            224.0,
-            lambda: self._shadow_list(device, centre),
+            near,
+            NEAR,
+            lambda: self._shadow_list(device, near, NEAR),
             lambda: self._visible(device, pose),
+            far=(far, FAR, lambda: self._shadow_list(device, far, FAR)),
         )
         self._trim()
-        self._predict(pose, centre)
+        self._predict(pose, far)

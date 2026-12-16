@@ -113,7 +113,7 @@ struct SunMap {
     SunMap();
     ~SunMap();
     void start();
-    static constexpr int size = 3072;
+    static constexpr int size = 2048;
     GLuint framebuffer = 0, depth = 0;
 };
 
@@ -121,6 +121,7 @@ struct Draw {
     Mesh *mesh;
     std::array<float, 16> transform;
     GLuint diffuse, normal, rough, detail;
+    float fade = 1.f, role = 0.f;
 };
 
 struct Environment {
@@ -129,6 +130,10 @@ struct Environment {
     float span, half_width, sea_level;
     GLuint sky, noise;
     bool district, reflect;
+    std::array<float, 3> far_chart{};
+    std::array<float, 4> bands{};
+    float model_cull = 0;
+    int layer = 0;
 };
 
 struct Raster {
@@ -137,7 +142,10 @@ struct Raster {
     Context &context;
     Target main, mirror, coverage;
     Program vehicle, light, material, sky, resolve;
-    SunMap sun;
+    SunMap sun[2];
+    ~Raster();
+    GLuint ownership = 0;
+    int mask_width = 0, mask_height = 0;
     void shadows(const Environment &env, const std::vector<Draw> &objects);
     void colour(Frame &frame, const Environment &env, const std::vector<Draw> &objects);
 

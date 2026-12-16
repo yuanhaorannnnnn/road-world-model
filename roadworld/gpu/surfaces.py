@@ -4,12 +4,13 @@ from itertools import count
 
 import numpy as np
 
+from ..district.lod import DISTRICT, MODEL_CULL, SURVEY
 from .driver import retain
 
-# Accessed under driver.transaction(). A single depth map is shared across
+# Accessed under driver.transaction(). Each depth layer is shared across
 # worlds, never across two different lighting or asset identities.
 _serial = count(1)
-_active_light = None
+_active_light = [None, None]
 IDENTITY = np.eye(4, dtype=np.float32)
 EMPTY = np.empty(0, dtype=np.int32)
 
@@ -32,15 +33,27 @@ class Lighting:
         self.city = city
         self.road = road
 
-    def draw(self, device, pose, centre, span, shadows, visible):
-        global _active_light
-        key = (self.key, *centre, span)
+    def draw(self, device, pose, centre, span, shadows, visible, *, far=None):
         height = self.water if self.water is not None else -1e6
         mirror = self.water is not None and pose[2, 3] > height + 0.02
-        setup = np.array([*self.sun, *centre, span, self.road, height], np.float32)
+        setup = [*self.sun, *centre, span, self.road, height]
+        charts = [(centre, span, shadows)]
+        if far is not None:
+            charts.append(far)
+            setup.extend((*far[0], far[1], *DISTRICT, *SURVEY, MODEL_CULL))
+        setup = np.asarray(setup, np.float32)
         bindings = np.array([self.sky, self.noise, int(self.city), int(mirror)], np.int32)
-        if key != _active_light:
-            _active_light = None
-            device.environment(setup, bindings, *shadows(), True)
-            _active_light = key
-        device.environment(setup, bindings, *visible(), False)
+        for layer, (xy, width, build) in enumerate(charts):
+            key = (self.key, *xy, width)
+            if key != _active_light[layer]:
+                _active_light[layer] = None
+                if layer:
+                    device.environment(setup, bindings, *build(), True, layer)
+                else:
+                    device.environment(setup, bindings, *build(), True)
+                _active_light[layer] = key
+        if far is None:
+            device.environment(setup, bindings, *visible(), False)
+        else:
+            keys, transforms, fades = visible()
+            device.environment(setup, bindings, keys, transforms, False, 0, fades)
