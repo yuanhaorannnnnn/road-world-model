@@ -33,6 +33,7 @@ export function createEvaluateView(ctx) {
     sweepPath: "heading",
     sweepOffsetM: 0.0,
     durationS: 6.0,
+    lidarMode: "geometric",
     sweepRunning: false,
     sweepResult: null,
     sweepError: null,
@@ -188,6 +189,7 @@ export function createEvaluateView(ctx) {
           worlds,
           scenarios,
           models,
+          lidar_mode: state.lidarMode,
         });
         state.activeMatrixJob = job;
         ctx.toast(`已提交 ${worlds.length}×${scenarios.length}×${models.length} 闭环矩阵任务`);
@@ -251,6 +253,10 @@ export function createEvaluateView(ctx) {
         <div class="te-sec" style="border-bottom:0">
           <div class="te-kicker"><span>EVALUATION PROTOCOL</span><span class="mono">STRICT</span></div>
           <p class="te-desc">评测铁律：不以规则示例控制器冒充已训练驾驶模型；固定世界 SHA-256、物理步 10 ms 与 30 ms 执行延迟。</p>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+            <span class="te-tag mono">COLLIDER: ${escapeHtml((ctx.state.status?.physics?.collider_model || "compound").toUpperCase())}</span>
+            <span class="te-tag mono">LIDAR: ${escapeHtml((ctx.state.status?.lidar?.mode || "geometric").toUpperCase())}</span>
+          </div>
         </div>
       `;
     }
@@ -334,6 +340,15 @@ export function createEvaluateView(ctx) {
               <input class="te-input mono" type="number" step="1" min="2" max="30" data-action="sweep-duration" value="${state.durationS}">
             </div>
           </div>
+          ${matrixReady ? `
+            <div>
+              <div class="te-kicker" style="margin-bottom:4px"><span>LiDAR 返回模型</span><span class="mono">B3</span></div>
+              <select class="te-select mono" data-action="sweep-lidar-mode">
+                <option value="geometric" ${state.lidarMode === "geometric" ? "selected" : ""}>geometric · 几何最近面</option>
+                <option value="physical" ${state.lidarMode === "physical" ? "selected" : ""}>physical · 材质反射+Raydrop</option>
+              </select>
+            </div>
+          ` : ""}
           <button class="te-btn te-btn-orange" data-action="run-sweep" ${state.sweepRunning || !state.selectedWorlds.size ? "disabled" : ""}>
             <span>${state.sweepRunning ? "批量执行中…" : matrixReady ? `发起 ${totalCells} 格闭环矩阵` : "发起跨世界批量评测"}</span><span class="mono">▶</span>
           </button>
@@ -536,6 +551,7 @@ export function createEvaluateView(ctx) {
               ${job ? `MATRIX JOB ${String(job.id).slice(0, 8).toUpperCase()} · ${String(job.status || "").toUpperCase()} (${job.completed ?? 0}/${job.total ?? 0})` : "BATCH EVALUATION MATRIX · 完成 / 中断 / 不支持严格分列"}
             </span>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              ${job?.lidar_mode ? `<span class="te-tag ${job.lidar_mode === "physical" ? "te-tag-orange" : ""} mono">LIDAR:${escapeHtml(String(job.lidar_mode).toUpperCase())}</span>` : ""}
               ${counts ? `
                 <span class="te-tag te-tag-dark">COMPLETED ${counts.completed ?? 0}</span>
                 <span class="te-tag te-tag-orange">INTERRUPTED ${counts.interrupted ?? 0}</span>
@@ -700,6 +716,8 @@ export function createEvaluateView(ctx) {
     if (sp) sp.addEventListener("change", () => { state.sweepPath = sp.value; });
     const sd = el.querySelector("[data-action='sweep-duration']");
     if (sd) sd.addEventListener("input", () => { state.durationS = Number(sd.value) || 6.0; });
+    const slm = el.querySelector("[data-action='sweep-lidar-mode']");
+    if (slm) slm.addEventListener("change", () => { state.lidarMode = slm.value; });
     const rs = el.querySelector("[data-action='run-sweep']");
     if (rs) rs.addEventListener("click", () => runBatchEval());
     const cm = el.querySelector("[data-action='cancel-matrix']");

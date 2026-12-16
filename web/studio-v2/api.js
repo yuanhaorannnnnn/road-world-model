@@ -49,6 +49,14 @@ export async function loadStatus(world) {
   return apiJson(`/api/status${worldQuery(world)}`);
 }
 
+export async function setLidarMode(world, mode, sessionId = null) {
+  const extra = sessionId ? { session_id: sessionId } : {};
+  return apiJson(`/api/lidar/mode${worldQuery(world, extra)}`, {
+    method: "POST",
+    body: { mode },
+  });
+}
+
 export async function loadRoadProfile(world, pathMode = "route", offsetM = 3.5) {
   return apiJson(`/api/road/profile${worldQuery(world, { path: pathMode, offset_m: offsetM })}`);
 }

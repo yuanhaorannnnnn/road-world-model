@@ -21,6 +21,7 @@ export function createSynthesizeView(ctx) {
     fps: 10,
     framesPerVariant: 10,
     split: "train",
+    lidarMode: "geometric",
     minSupportRatio: 0.25,
     outputs: {
       rgb: true,
@@ -79,6 +80,7 @@ export function createSynthesizeView(ctx) {
       frames_per_variant: framesPerVariant,
       max_samples: Math.max(totalSamples, 40),
       lidar_steps: 60,
+      lidar_mode: state.lidarMode,
       min_support: Number(state.minSupportRatio),
       low_support: state.outputs.qualityMask ? "mark" : "filter",
     };
@@ -285,9 +287,16 @@ export function createSynthesizeView(ctx) {
                 </select>
               </div>
               <div>
-                <div class="te-kicker" style="margin-bottom:4px"><span>最低实采支撑</span><span class="mono">${Math.round(state.minSupportRatio * 100)}%</span></div>
-                <input class="te-range" type="range" min="0.1" max="1" step="0.05" data-synth="minSupportRatio" value="${state.minSupportRatio}">
+                <div class="te-kicker" style="margin-bottom:4px"><span>LiDAR 模型</span><span class="mono">B3</span></div>
+                <select class="te-select mono" data-synth="lidarMode">
+                  <option value="geometric" ${state.lidarMode === "geometric" ? "selected" : ""}>geometric</option>
+                  <option value="physical" ${state.lidarMode === "physical" ? "selected" : ""}>physical</option>
+                </select>
               </div>
+            </div>
+            <div>
+              <div class="te-kicker" style="margin-bottom:4px"><span>最低实采支撑</span><span class="mono">${Math.round(state.minSupportRatio * 100)}%</span></div>
+              <input class="te-range" type="range" min="0.1" max="1" step="0.05" data-synth="minSupportRatio" value="${state.minSupportRatio}">
             </div>
           </div>
 
@@ -323,6 +332,7 @@ export function createSynthesizeView(ctx) {
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <span class="te-tag ${a1Ready ? "te-tag-orange" : "te-tag-dark"}">${a1Ready ? "A1 QUEUE ONLINE" : "RECIPE + LIVE PROBE READY"}</span>
               <span>SPLIT:${state.split.toUpperCase()}</span>
+              <span>LIDAR:${state.lidarMode.toUpperCase()}</span>
               <span>RES:${state.resolution}</span>
               <span>SHA:${escapeHtml((w?.version || "—").slice(0, 10))}</span>
             </div>
