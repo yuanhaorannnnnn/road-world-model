@@ -1,6 +1,7 @@
 """openpilot paired and recurrent ONNX inference on one front camera. Simulation only."""
 from base64 import b64decode
 from collections import OrderedDict
+import ctypes
 from io import BytesIO
 from pathlib import Path
 import pickle
@@ -22,9 +23,39 @@ class _Slices(pickle.Unpickler):
         return slice
 
 
+_CUDA_PRELOADED = False
+
+
+def _preload_cuda():
+    global _CUDA_PRELOADED
+    if _CUDA_PRELOADED:
+        return
+    if hasattr(ort, "preload_dlls"):
+        try:
+            ort.preload_dlls(cuda=True, cudnn=True)
+        except Exception:
+            try:
+                ort.preload_dlls(cuda=True, cudnn=False)
+            except Exception:
+                pass
+    try:
+        import torch
+
+        torch_lib = Path(torch.__file__).resolve().parent / "lib"
+        for so in sorted(torch_lib.glob("libcudnn*.so.9")):
+            try:
+                ctypes.CDLL(str(so), mode=ctypes.RTLD_GLOBAL)
+            except OSError:
+                pass
+    except Exception:
+        pass
+    _CUDA_PRELOADED = True
+
+
 def _load(path, device):
     providers = ["CPUExecutionProvider"]
     if device == "cuda":
+        _preload_cuda()
         providers.insert(0, "CUDAExecutionProvider")
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = 3
