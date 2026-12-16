@@ -8,14 +8,15 @@ We want researchers to start with one recorded drive, branch at the same instant
 
 [![Three phases. Reproduction is the current focus. Editing and interaction are in prototyping. Learning and validation are research goals.](docs/roadmap.png)](docs/roadmap.svg)
 
-**Updated 2026-12-16 · Phase 1 is the current focus.** The [cut-in and road registration tool](tools/verify_waymo_cutin.py) is public. The comparison is on hold pending two comparable driving models. The A/B paths and version labels in the figure illustrate the intended workflow. Phase 2 has local prototypes. Phase 3 remains research.
+**Updated 2026-12-16 · Phase 1 is the current focus.** The [studio](README.md#quickstart) includes a world library, driving and branch inspection. The two-model comparison is on hold pending comparable trained models. A/B paths and version labels in the figure illustrate the intended workflow. Phase 2 includes prototypes for traffic and repair. Phase 3 remains research.
 
 ## What can I check today?
 
 | Scope | Evidence | Open questions |
 | --- | --- | --- |
 | Public code | [Controller substitution](tests/test_components.py), [timing and branching](tests/test_runtime.py), [normal approach and early braking](tools/verify_esmini_cutin.py), [registration tests](tests/test_waymo_cutin.py) | These checks cover individual steps. A full experiment also needs the relevant physics libraries and road assets. |
-| Local experiments | Cross-road replay, GPU camera delivery while driving, path following, occlusion and vehicle repair comparisons | The development build differs from the public checkout. Evidence from independent captures, vehicle calibration and blind evaluation remains limited. |
+| Public prototypes | [GPU task cameras](docs/gpu-camera.md), [traffic events](docs/traffic-events.md), [path following and IDM](docs/traffic-motion.md), [repair inspection](docs/repair-archive.md) | Generate the three sample roads with `./studio.sh --lab`. The two repair examples are synthetic. Real sensor calibration and recovery behind persistent occlusions need separate validation. |
+| Local datasets | [Reconstruction and cross-road experiments](docs/lab-workflows.md), [Zürich](docs/district-build.md) | Captured drives, model weights, municipal source packages and prebuilt worlds are external inputs. |
 | Research goals | Multiple plausible futures, a path from failures to training, policy ranking across roads | Evaluation sets need to be frozen and tested on data held out from development. |
 
 ## 01　Reproduce
@@ -66,6 +67,7 @@ We want researchers to start with one recorded drive, branch at the same instant
 
 | Date | Progress | Next evidence |
 | --- | --- | --- |
+| 2026-12-16 | Added the [studio](docs/studio.md), GPU camera sources, traffic editing and repair review. | Connect trained driving models and trace model inputs and outputs. |
 | 2026-12-16 | [Published cut-in and registration tools](https://github.com/yuanhaorannnnnn/road-world-model/commit/dfc5d924271226d7608b058333b7df8b4d69a6b1) and established the three phases. | Recorded drive inputs and model outputs. The two-model comparison is on hold. |
 
 Update both languages, evidence links and this log when a milestone, result or limitation changes. Refresh both figures when phase status changes. Mark a feature as publicly delivered only when public code or reproducible public evidence supports it.

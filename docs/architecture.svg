@@ -1,34 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 864" width="1440" height="864" role="img" aria-labelledby="title desc">
-  <title id="title">Road World Model Closed-Loop Architecture</title>
-  <desc id="desc">System architecture showing real-world Waymo 002 road asset splitting into 3DGS visual assets and physical contact/LiDAR geometry, three pluggable runtime slots (Renderer, Planner/Control Source, Simulator) connected around a unified Session tick loop, an independent BVH geometric LiDAR chain, and separated Waymo scenario editing vs standalone esminiLib + PhysX cut-in verification.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" width="1440" height="900" role="img" aria-labelledby="title desc" lang="en">
+  <title id="title">Road World Model — Closed-Loop Simulation Across Worlds</title>
+  <desc id="desc">Versioned road packages supply distinct appearance, visible geometry and contact geometry. A GPU camera, geometric LiDAR and vehicle state feed a controller. Queued commands drive PhysX and the following observations. Decision forks share driving history. Map registration uses an independent spatial control.</desc>
 
   <defs>
     <style>
       .font-sans { font-family: "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Liberation Sans", Helvetica, Arial, sans-serif; }
       .font-mono { font-family: "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
       .h1 { font-size: 21px; font-weight: 700; fill: #0F172A; letter-spacing: -0.01em; }
-      .subtitle { font-size: 12.2px; font-weight: 400; fill: #475569; }
-      .section-kicker { font-size: 10.6px; font-weight: 700; letter-spacing: 0.055em; }
-      .slot-title { font-size: 13.2px; font-weight: 700; }
-      .card-title { font-size: 12.2px; font-weight: 700; fill: #0F172A; }
-      .card-title-sm { font-size: 11.4px; font-weight: 700; fill: #0F172A; }
-      .body { font-size: 10.7px; font-weight: 400; fill: #334155; }
-      .body-sm { font-size: 9.9px; font-weight: 400; fill: #475569; }
-      .pill-text { font-size: 9.4px; font-weight: 700; }
-      .arrow-label { font-size: 10.5px; font-weight: 700; fill: #0F766E; }
-      .arrow-sub { font-size: 9.6px; font-weight: 500; fill: #334155; }
-      .legend-text { font-size: 10.3px; font-weight: 500; fill: #334155; }
+      .subtitle { font-size: 11.7px; font-weight: 400; fill: #475569; }
+      .section-kicker { font-size: 10.4px; font-weight: 700; letter-spacing: 0.055em; }
+      .slot-title { font-size: 13px; font-weight: 700; }
+      .card-title { font-size: 11.8px; font-weight: 700; fill: #0F172A; }
+      .card-title-sm { font-size: 11.1px; font-weight: 700; fill: #0F172A; }
+      .body { font-size: 10.4px; font-weight: 400; fill: #334155; }
+      .body-sm { font-size: 9.7px; font-weight: 400; fill: #475569; }
+      .pill-text { font-size: 8.6px; font-weight: 700; letter-spacing: 0.02em; }
+      .arrow-label { font-size: 10.2px; font-weight: 700; fill: #0F766E; }
+      .arrow-sub { font-size: 9.4px; font-weight: 500; fill: #334155; }
+      .legend-text { font-size: 9.9px; font-weight: 500; fill: #334155; }
     </style>
 
-    <!-- Arrowhead markers -->
+    <!-- Directional Arrowhead Markers -->
     <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-teal-sm" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.8" markerHeight="5.8" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0F766E"/>
     </marker>
     <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
       <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563EB"/>
     </marker>
     <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
       <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#B45309"/>
+    </marker>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#BE123C"/>
     </marker>
     <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
       <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
@@ -42,320 +51,391 @@
     </filter>
   </defs>
 
-  <!-- Canvas background -->
-  <rect x="0.5" y="0.5" width="1439" height="863" rx="12" fill="#FAFBFD" stroke="#D8E0EA" stroke-width="1"/>
-  <line x1="34" y1="88" x2="1406" y2="88" stroke="#DCE3EC" stroke-width="1"/>
+  <!-- Canvas Background -->
+  <rect x="0.5" y="0.5" width="1439" height="899" rx="12" fill="#FAFBFD" stroke="#D8E0EA" stroke-width="1"/>
+  <line x1="32" y1="88" x2="1408" y2="88" stroke="#DCE3EC" stroke-width="1"/>
 
   <!-- ==================== HEADER ==================== -->
-  <text x="36" y="44" class="font-sans h1">Road World Model — Closed-Loop Architecture</text>
-  <text x="36" y="68" class="font-sans subtitle">From visual fidelity of captured roads to contact-capable, closed-loop physical fidelity  ·  metric <tspan class="font-mono" font-size="11.2" fill="#0F172A">road_world</tspan> (+X fwd, +Y left, +Z up)  ·  protocol v1</text>
+  <text x="34" y="42" class="font-sans h1">Road World Model — Closed-Loop Simulation Across Worlds</text>
+  <text x="34" y="66" class="font-sans subtitle">Versioned worlds · independent contact geometry and appearance · replay from a shared history · metric axes (+X forward, +Y left, +Z up)</text>
 
-  <!-- Legend (top right) -->
-  <g transform="translate(904, 26)">
-    <rect x="0" y="0" width="502" height="44" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
-    <line x1="14" y1="22" x2="42" y2="22" stroke="#0F766E" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
-    <text x="50" y="26" class="font-sans legend-text">Closed-Loop Flow</text>
-    <rect x="156" y="13" width="22" height="18" rx="4" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5" stroke-dasharray="4 3"/>
-    <text x="186" y="26" class="font-sans legend-text">Pluggable Slot (--components)</text>
-    <rect x="356" y="13" width="22" height="18" rx="4" fill="#F8FAFC" stroke="#64748B" stroke-width="1.2" stroke-dasharray="3 3"/>
-    <text x="386" y="26" class="font-sans legend-text">Alt / Reserved / Isolated</text>
+  <!-- Legend (top right, 2 compact rows) -->
+  <g transform="translate(838, 17)">
+    <rect x="0" y="0" width="570" height="58" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <!-- Row 1: Flows -->
+    <line x1="14" y1="19" x2="40" y2="19" stroke="#0F766E" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
+    <text x="48" y="22.5" class="font-sans legend-text">Closed-Loop Flow</text>
+
+    <line x1="168" y1="15" x2="194" y2="15" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+    <line x1="168" y1="24" x2="194" y2="24" stroke="#B45309" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+    <text x="202" y="22.5" class="font-sans legend-text">Visual / geometric input</text>
+
+    <line x1="364" y1="19" x2="390" y2="19" stroke="#4338CA" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+    <text x="398" y="22.5" class="font-sans legend-text">Trace / fork / replay</text>
+
+    <!-- Row 2: Boundaries -->
+    <rect x="14" y="34" width="24" height="14" rx="3.5" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.4" stroke-dasharray="4 2.5"/>
+    <text x="48" y="44.5" class="font-sans legend-text">Replaceable interface</text>
+
+    <rect x="168" y="34" width="24" height="14" rx="3.5" fill="#F8FAFC" stroke="#64748B" stroke-width="1.2" stroke-dasharray="3 2.5"/>
+    <text x="202" y="44.5" class="font-sans legend-text">Optional / offline</text>
+
+    <rect x="364" y="34" width="24" height="14" rx="3.5" fill="#FFF1F2" stroke="#BE123C" stroke-width="1.2" stroke-dasharray="3 2.5"/>
+    <text x="398" y="44.5" class="font-sans legend-text">Negative control / scope</text>
   </g>
 
-  <!-- ==================== LEFT COLUMN: CAPTURED ROAD & ASSET SPLIT ==================== -->
+  <!-- ==================== LEFT COLUMN: WORLD CATALOG & REPRESENTATION ==================== -->
   <g filter="url(#soft-shadow)">
-    <rect x="34" y="106" width="336" height="516" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect x="32" y="104" width="342" height="512" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
   </g>
-  <rect x="34" y="106" width="336" height="32" rx="10" fill="#F1F5F9"/>
-  <rect x="34" y="128" width="336" height="10" fill="#F1F5F9"/>
-  <line x1="34" y1="138" x2="370" y2="138" stroke="#E2E8F0" stroke-width="1"/>
-  <text x="48" y="126" class="font-sans section-kicker" fill="#334155">CAPTURED ROAD ASSETS</text>
-  <text x="356" y="126" text-anchor="end" class="font-mono" font-size="9.2" fill="#64748B">SHA-256 manifest</text>
+  <rect x="32" y="104" width="342" height="32" rx="10" fill="#F1F5F9"/>
+  <rect x="32" y="126" width="342" height="10" fill="#F1F5F9"/>
+  <line x1="32" y1="136" x2="374" y2="136" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="46" y="124" class="font-sans section-kicker" fill="#334155">WORLD LIBRARY &amp; REPRESENTATION</text>
+  <text x="362" y="124" text-anchor="end" class="font-mono" font-size="9.0" fill="#64748B">SHA-256</text>
 
-  <!-- Source Input Card -->
-  <rect x="50" y="150" width="304" height="58" rx="7" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
-  <text x="64" y="170" class="font-sans card-title">Waymo 002 Converted Drive</text>
-  <text x="64" y="187" class="font-sans body-sm">Frames 0–80 (excl. holdout &amp; tracked boxes)</text>
-  <text x="64" y="201" class="font-mono" font-size="9.2" fill="#475569">tools/build_scene.py → assets/waymo002-v1/</text>
+  <!-- Multi-Source Ingestion Card -->
+  <rect x="46" y="145" width="314" height="71" rx="7" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
+  <text x="58" y="164" class="font-sans card-title">Metric inputs and calibration</text>
+  <text x="58" y="181" class="font-sans body-sm">• LiDAR returns · camera intrinsics and extrinsics</text>
+  <text x="58" y="195" class="font-sans body-sm">• Ego poses · aerial surveys · maps · Blender assets</text>
+  <text x="58" y="210" class="font-mono" font-size="8.9" fill="#0F172A">→ World packages with versioned geometry and views</text>
 
-  <!-- Split connector -->
-  <line x1="202" y1="208" x2="202" y2="232" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrow-slate-sm)"/>
-  <rect x="108" y="212" width="188" height="16" rx="8" fill="#E2E8F0"/>
-  <text x="202" y="223" text-anchor="middle" class="font-sans" font-size="9.1" font-weight="700" fill="#334155">Aligned Split in road_world Frame</text>
+  <!-- Split Connector (clean clearance above arrowhead) -->
+  <line x1="203" y1="216" x2="203" y2="245" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrow-slate-sm)"/>
+  <rect x="115" y="220" width="176" height="15" rx="7.5" fill="#E2E8F0"/>
+  <text x="203" y="230.5" text-anchor="middle" class="font-sans" font-size="8.9" font-weight="700" fill="#334155">Separate representations</text>
 
-  <!-- Card A: 3DGS Visual Assets -->
-  <rect x="50" y="238" width="304" height="130" rx="8" fill="#EFF6FF" stroke="#60A5FA" stroke-width="1.4"/>
-  <rect x="50" y="238" width="304" height="26" rx="8" fill="#DBEAFE"/>
-  <rect x="50" y="256" width="304" height="8" fill="#DBEAFE"/>
-  <text x="62" y="255" class="font-sans card-title-sm" fill="#1D4ED8">A. 3DGS Visual Assets</text>
-  <text x="342" y="255" text-anchor="end" class="font-sans pill-text" fill="#2563EB">VISUAL</text>
-  <text x="62" y="281" class="font-sans body">• <tspan class="font-mono" font-size="9.7">iteration_50000.pth</tspan> (SG Waymo 002)</text>
-  <text x="62" y="299" class="font-sans body">• Background 3DGS + cubemap sky</text>
-  <text x="72" y="313" class="font-sans body-sm">(SG linear RGB → SC logits at load time)</text>
-  <text x="62" y="331" class="font-sans body">• <tspan class="font-mono" font-size="9.7">calibration.json</tspan> (<tspan class="font-mono" font-size="9.5">K</tspan>, <tspan class="font-mono" font-size="9.5">ego_from_camera</tspan>)</text>
-  <text x="62" y="352" class="font-sans body-sm" fill="#1E40AF">Static background only · no replayed traffic</text>
+  <!-- Card A: Visual & Appearance -->
+  <rect x="46" y="248" width="314" height="132" rx="8" fill="#EFF6FF" stroke="#60A5FA" stroke-width="1.4"/>
+  <rect x="46" y="248" width="314" height="25" rx="8" fill="#DBEAFE"/>
+  <rect x="46" y="265" width="314" height="8" fill="#DBEAFE"/>
+  <text x="58" y="264.5" class="font-sans card-title-sm" fill="#1D4ED8">A. Appearance and geometry for rendering</text>
+  <text x="348" y="264.5" text-anchor="end" class="font-sans pill-text" fill="#2563EB">RGB</text>
 
-  <!-- Card B: Physical Contact & Visible Geometry -->
-  <rect x="50" y="384" width="304" height="224" rx="8" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.4"/>
-  <rect x="50" y="384" width="304" height="26" rx="8" fill="#FEF3C7"/>
-  <rect x="50" y="402" width="304" height="8" fill="#FEF3C7"/>
-  <text x="62" y="401" class="font-sans card-title-sm" fill="#92400E">B. Contact &amp; Visible Geometry</text>
-  <text x="342" y="401" text-anchor="end" class="font-sans pill-text" fill="#B45309">PHYSICAL</text>
+  <text x="58" y="289" class="font-sans body-sm">• Calibrated images · streamed city meshes</text>
+  <text x="58" y="305" class="font-sans body-sm">• 3DGS from SG, StreetCrafter or local gsplat training</text>
+  <text x="58" y="321" class="font-sans body-sm">• Vehicle point clouds · masked RGB and opacity fitting</text>
+  <text x="58" y="337" class="font-sans body-sm">• Local color repair with recorded source views</text>
+  <rect x="56" y="347" width="294" height="24" rx="5" fill="#DBEAFE"/>
+  <text x="203" y="362.5" text-anchor="middle" class="font-sans" font-size="9.3" font-weight="700" fill="#1E40AF">Appearance edits leave the contact mesh unchanged</text>
 
-  <!-- Sub-card B1: Visible Surface (for BVH LiDAR) -->
-  <rect x="62" y="420" width="280" height="70" rx="6" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.1"/>
-  <text x="72" y="438" class="font-mono" font-size="10.2" font-weight="700" fill="#78350F">visible_surface.npz</text>
-  <text x="332" y="438" text-anchor="end" class="font-sans" font-size="9.1" font-weight="700" fill="#B45309">BVH LiDAR</text>
-  <text x="72" y="456" class="font-sans body-sm">250,321 voxel-fitted surfels (0.20 m spacing)</text>
-  <text x="72" y="473" class="font-sans body-sm">Uncalibrated preview (<tspan class="font-mono" font-size="8.9">hardware_calibrated: false</tspan>)</text>
+  <!-- Card B: Physical & Optical Geometry -->
+  <rect x="46" y="390" width="314" height="172" rx="8" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.4"/>
+  <rect x="46" y="390" width="314" height="25" rx="8" fill="#FEF3C7"/>
+  <rect x="46" y="407" width="314" height="8" fill="#FEF3C7"/>
+  <text x="58" y="406.5" class="font-sans card-title-sm" fill="#92400E">B. Sensing and physical contact</text>
+  <text x="348" y="406.5" text-anchor="end" class="font-sans pill-text" fill="#B45309">GEOMETRY</text>
+
+  <!-- Sub-card B1: Visible Surfels / Optical Geometry -->
+  <rect x="56" y="423" width="294" height="58" rx="6" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.1"/>
+  <text x="66" y="440" class="font-sans card-title-sm" fill="#78350F">Visible surfaces</text>
+  <text x="340" y="440" text-anchor="end" class="font-sans pill-text" fill="#B45309">BVH LIDAR</text>
+  <text x="66" y="456" class="font-sans body-sm">Oriented discs and triangles · moving vehicle shells</text>
+  <text x="66" y="471" class="font-sans body-sm">Per-beam poses, independent of camera color</text>
 
   <!-- Sub-card B2: Contact Mesh & Coverage -->
-  <rect x="62" y="500" width="280" height="96" rx="6" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.1"/>
-  <text x="72" y="518" class="font-mono" font-size="10.2" font-weight="700" fill="#78350F">contact_mesh.npz + coverage.npz</text>
-  <text x="72" y="535" class="font-sans body-sm">Piecewise-planar asphalt &amp; right-edge curb mesh</text>
-  <text x="72" y="551" class="font-mono" font-size="9.4" fill="#475569">X ∈ [4.0, 96.0] m, Y ∈ [-3.05, 8.25] m</text>
-  <text x="72" y="567" class="font-sans body-sm">Right shoulder excluded for x &gt; 55 m</text>
-  <text x="72" y="583" class="font-sans body-sm">Out-of-bounds → <tspan class="font-mono" font-size="9.0">outside_contact_domain</tspan></text>
+  <rect x="56" y="489" width="294" height="64" rx="6" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.1"/>
+  <text x="66" y="506" class="font-sans card-title-sm" fill="#78350F">Road mesh and coverage</text>
+  <text x="340" y="506" text-anchor="end" class="font-sans pill-text" fill="#B45309">CONTACT</text>
+  <text x="66" y="522" class="font-sans body-sm">Road and curb triangles · vehicle collision shapes</text>
+  <text x="66" y="538" class="font-sans body-sm">Out-of-domain queries end the affected trial</text>
+
+  <!-- Non-Delivered Scope Guardrail -->
+  <rect x="46" y="570" width="314" height="36" rx="6" fill="#FFF1F2" stroke="#FECDD3" stroke-width="1.1" stroke-dasharray="3 2.5"/>
+  <text x="56" y="585" class="font-sans" font-size="9.0" font-weight="700" fill="#9F1239">Limits of the current model</text>
+  <text x="56" y="599" class="font-sans" font-size="9.0" fill="#475569">Missing color cannot establish depth or tire contact.</text>
 
   <!-- ==================== RIGHT ZONE: CLOSED-LOOP RUNTIME ==================== -->
   <g filter="url(#soft-shadow)">
-    <rect x="414" y="106" width="992" height="516" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect x="418" y="104" width="990" height="512" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
   </g>
-  <rect x="414" y="106" width="992" height="32" rx="10" fill="#F1F5F9"/>
-  <rect x="414" y="128" width="992" height="10" fill="#F1F5F9"/>
-  <line x1="414" y1="138" x2="1406" y2="138" stroke="#E2E8F0" stroke-width="1"/>
-  <text x="428" y="126" class="font-sans section-kicker" fill="#0F766E">CLOSED-LOOP RUNTIME  ·  THREE PLUGGABLE COMPONENT BOUNDARIES</text>
-  <text x="1392" y="126" text-anchor="end" class="font-mono" font-size="9.5" fill="#475569">roadworld.api (127.0.0.1:8927)  ·  roadworld.protocol v1</text>
+  <rect x="418" y="104" width="990" height="32" rx="10" fill="#F1F5F9"/>
+  <rect x="418" y="126" width="990" height="10" fill="#F1F5F9"/>
+  <line x1="418" y1="136" x2="1408" y2="136" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="432" y="124" class="font-sans section-kicker" fill="#0F766E">CLOSED-LOOP SIMULATION  ·  THREE REPLACEABLE INTERFACES</text>
+  <text x="1394" y="124" text-anchor="end" class="font-mono" font-size="9.2" fill="#475569">Session clock and command queue</text>
 
-  <!-- ========== SLOT 1: PLUGGABLE RENDERER (TOP-LEFT OF RIGHT ZONE) ========== -->
-  <rect x="430" y="150" width="466" height="136" rx="8" fill="#FAFCFF" stroke="#2563EB" stroke-width="1.6" stroke-dasharray="6 4"/>
-  <rect x="431" y="151" width="464" height="25" rx="7" fill="#EFF6FF"/>
-  <text x="444" y="168" class="font-sans slot-title" fill="#1D4ED8">1. Renderer</text>
-  <rect x="762" y="156" width="124" height="16" rx="8" fill="#DBEAFE"/>
-  <text x="824" y="167.5" text-anchor="middle" class="font-mono" font-size="9.0" font-weight="700" fill="#1E40AF">provider: renderer</text>
+  <!-- ========== SLOT 1: PLUGGABLE RENDERER ========== -->
+  <rect x="442" y="148" width="452" height="134" rx="8" fill="#FAFCFF" stroke="#2563EB" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <rect x="443" y="149" width="450" height="25" rx="7" fill="#EFF6FF"/>
+  <text x="456" y="166" class="font-sans slot-title" fill="#1D4ED8">1. Renderer</text>
+  <rect x="762" y="154" width="122" height="16" rx="8" fill="#DBEAFE"/>
+  <text x="823" y="165" text-anchor="middle" class="font-mono" font-size="8.8" font-weight="700" fill="#1E40AF">slot: renderer</text>
 
-  <!-- Default StreetCrafter -->
-  <rect x="442" y="182" width="234" height="58" rx="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3"/>
-  <rect x="449" y="188" width="48" height="14" rx="3.5" fill="#2563EB"/>
-  <text x="473" y="198" text-anchor="middle" class="font-sans" font-size="8.4" font-weight="700" fill="#FFFFFF">DEFAULT</text>
-  <text x="503" y="199" class="font-sans card-title-sm">StreetCrafter Native</text>
-  <text x="449" y="216" class="font-sans body-sm">SG Waymo 002 → <tspan class="font-mono" font-size="9.1">render_novel_view</tspan></text>
-  <text x="449" y="230" class="font-sans body-sm">RGB, depth Z, α, sky (no SC distillation)</text>
+  <!-- Built-in GPU Visual Backend -->
+  <rect x="454" y="182" width="234" height="90" rx="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3"/>
+  <rect x="462" y="189" width="48" height="14" rx="3.5" fill="#2563EB"/>
+  <text x="486" y="199" text-anchor="middle" class="font-sans" font-size="8.2" font-weight="700" fill="#FFFFFF">DEFAULT</text>
+  <text x="516" y="200" class="font-sans card-title-sm">GPU task camera</text>
+  <text x="462" y="218" class="font-sans body-sm">• EGL / OpenGL mesh rasterization</text>
+  <text x="462" y="234" class="font-sans body-sm">• CUDA point and image projection</text>
+  <text x="462" y="250" class="font-sans body-sm">• gsplat with optional photo guidance</text>
+  <text x="462" y="265" class="font-sans" font-size="8.8" fill="#1E40AF">10 Hz · 20 ms exposure + 20 ms delay</text>
 
-  <!-- Alternative Pyrender (directly below StreetCrafter, inside Renderer slot) -->
-  <rect x="442" y="246" width="234" height="32" rx="6" fill="#F8FAFC" stroke="#64748B" stroke-width="1.1" stroke-dasharray="4 3"/>
-  <rect x="449" y="253" width="28" height="14" rx="3" fill="#E2E8F0"/>
-  <text x="463" y="263" text-anchor="middle" class="font-sans" font-size="8.3" font-weight="700" fill="#475569">ALT</text>
-  <text x="483" y="263.5" class="font-sans" font-size="10.6" font-weight="700" fill="#334155">Pyrender Mesh</text>
-  <text x="576" y="263.5" class="font-mono" font-size="8.8" fill="#64748B">mesh_camera.py</text>
+  <!-- Arrow: GPU Backend -> Depth Compositor -->
+  <line x1="688" y1="227" x2="706" y2="227" stroke="#2563EB" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
 
-  <!-- Arrows from both renderers -> Unified Compositor -->
-  <line x1="676" y1="210" x2="698" y2="210" stroke="#2563EB" stroke-width="1.4" marker-end="url(#arrow-blue)"/>
-  <path d="M 676 262 L 688 262 L 688 242 L 698 242" fill="none" stroke="#64748B" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrow-slate-sm)"/>
+  <!-- Depth Compositor & nvJPEG -->
+  <rect x="708" y="182" width="176" height="90" rx="6" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.1"/>
+  <text x="718" y="200" class="font-sans card-title-sm">Depth compositing</text>
+  <text x="718" y="218" class="font-sans body-sm">• Body and wheel geometry</text>
+  <text x="718" y="234" class="font-sans body-sm">• Visible vehicle appearance</text>
+  <text x="718" y="250" class="font-sans body-sm">• nvJPEG encoding</text>
+  <text x="718" y="265" class="font-sans" font-size="8.8" fill="#475569">→ JPEG to controller</text>
 
-  <!-- Unified Vehicle Compositor -->
-  <rect x="700" y="182" width="184" height="96" rx="6" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.1"/>
-  <text x="710" y="201" class="font-sans card-title-sm">Unified Compositor</text>
-  <text x="710" y="216" class="font-mono" font-size="9.1" fill="#475569">roadworld/composite.py</text>
-  <text x="710" y="234" class="font-sans body-sm">• Metric ego &amp; actor meshes</text>
-  <text x="710" y="249" class="font-sans body-sm">• Z-buffer + ground shadow</text>
-  <text x="710" y="264" class="font-sans body-sm">• <tspan class="font-mono" font-size="9.0">CameraFrame</tspan> → JPEG</text>
+  <!-- Independent BVH Geometric LiDAR (OUTSIDE Renderer slot!) -->
+  <rect x="442" y="290" width="452" height="46" rx="7" fill="#FFFDF7" stroke="#D97706" stroke-width="1.3"/>
+  <text x="454" y="308" class="font-sans card-title-sm" fill="#92400E">Geometric LiDAR</text>
+  <rect x="748" y="296" width="136" height="15" rx="7.5" fill="#FEF3C7"/>
+  <text x="816" y="306.5" text-anchor="middle" class="font-sans pill-text" fill="#92400E">SEPARATE SENSOR</text>
+  <text x="454" y="325" class="font-sans body-sm">BVH ray queries on visible surfaces and moving vehicles · 10 Hz · 30 ms delivery delay</text>
 
-  <!-- Independent BVH Geometric LiDAR box (OUTSIDE pluggable renderer boundary!) -->
-  <rect x="430" y="294" width="466" height="44" rx="7" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
-  <text x="444" y="312" class="font-sans card-title-sm" fill="#334155">BVH Geometric LiDAR <tspan class="font-sans body-sm" font-weight="400">(independent chain · </tspan><tspan class="font-mono" font-size="9.1">roadworld/lidar.py</tspan><tspan class="font-sans body-sm" font-weight="400">)</tspan></text>
-  <text x="444" y="328" class="font-sans body-sm">Numba BVH raycast on <tspan class="font-mono" font-size="9.1">visible_surface.npz</tspan> + front actor mesh · 10 Hz · JSON XYZ</text>
+  <!-- ========== SLOT 2: PLUGGABLE PLANNER / CONTROL SOURCE ========== -->
+  <rect x="988" y="148" width="406" height="188" rx="8" fill="#FAFFFE" stroke="#0F766E" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <rect x="989" y="149" width="404" height="25" rx="7" fill="#CCFBF1"/>
+  <text x="1002" y="166" class="font-sans slot-title" fill="#115E59">2. Planner and control</text>
+  <rect x="1238" y="154" width="146" height="16" rx="8" fill="#99F6E4"/>
+  <text x="1311" y="165" text-anchor="middle" class="font-mono" font-size="8.8" font-weight="700" fill="#115E59">slot: control_source</text>
 
-  <!-- ========== SLOT 2: PLUGGABLE PLANNER / CONTROL SOURCE (TOP-RIGHT OF RIGHT ZONE) ========== -->
-  <rect x="984" y="150" width="406" height="188" rx="8" fill="#FAFFFE" stroke="#0F766E" stroke-width="1.6" stroke-dasharray="6 4"/>
-  <rect x="985" y="151" width="404" height="25" rx="7" fill="#CCFBF1"/>
-  <text x="998" y="168" class="font-sans slot-title" fill="#115E59">2. Planner / Control Source</text>
-  <rect x="1226" y="156" width="154" height="16" rx="8" fill="#99F6E4"/>
-  <text x="1303" y="167.5" text-anchor="middle" class="font-mono" font-size="9.0" font-weight="700" fill="#115E59">provider: control_source</text>
+  <!-- Manual -->
+  <rect x="1000" y="182" width="382" height="44" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.3"/>
+  <rect x="1008" y="188" width="48" height="14" rx="3.5" fill="#0F766E"/>
+  <text x="1032" y="198" text-anchor="middle" class="font-sans" font-size="8.2" font-weight="700" fill="#FFFFFF">DEFAULT</text>
+  <text x="1062" y="199" class="font-sans card-title-sm">Manual driving</text>
+  <text x="1008" y="216" class="font-sans body-sm">Steering, throttle, brake and drive direction</text>
 
-  <!-- Current Default Manual -->
-  <rect x="996" y="184" width="382" height="45" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.3"/>
-  <rect x="1004" y="191" width="50" height="15" rx="4" fill="#0F766E"/>
-  <text x="1029" y="201.5" text-anchor="middle" class="font-sans" font-size="8.6" font-weight="700" fill="#FFFFFF">DEFAULT</text>
-  <text x="1060" y="202.5" class="font-sans card-title-sm">Manual Cockpit Control</text>
-  <text x="1004" y="220" class="font-sans body-sm">Web UI keyboard/touch (<tspan class="font-mono" font-size="9.2">W/S/A/D</tspan>, <tspan class="font-mono" font-size="9.2">G</tspan> D/R gear, <tspan class="font-mono" font-size="9.2">V</tspan> chase/cockpit)</text>
+  <!-- In-Process Controller -->
+  <rect x="1000" y="233" width="382" height="44" rx="6" fill="#F8FAFC" stroke="#64748B" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <rect x="1008" y="239" width="60" height="14" rx="3.5" fill="#E2E8F0"/>
+  <text x="1038" y="249" text-anchor="middle" class="font-sans" font-size="8.1" font-weight="700" fill="#334155">PLUGIN</text>
+  <text x="1074" y="250" class="font-sans card-title-sm" fill="#334155">In-process controller</text>
+  <text x="1008" y="267" class="font-sans body-sm">Policy callback with timestamped observations</text>
 
-  <!-- Reserved In-process -->
-  <rect x="996" y="236" width="382" height="43" rx="6" fill="#F8FAFC" stroke="#64748B" stroke-width="1.1" stroke-dasharray="4 3"/>
-  <rect x="1004" y="242" width="56" height="14" rx="3" fill="#E2E8F0"/>
-  <text x="1032" y="252" text-anchor="middle" class="font-sans" font-size="8.4" font-weight="700" fill="#475569">RESERVED</text>
-  <text x="1066" y="252.5" class="font-sans" font-size="11" font-weight="700" fill="#334155">In-Process Planner Factory</text>
-  <text x="1004" y="270" class="font-mono" font-size="9.0" fill="#475569">module:factory → plan(obs) <tspan class="font-sans body-sm">(camera JPEG, LiDAR, vehicle.bus)</tspan></text>
+  <!-- External HTTP Policy -->
+  <rect x="1000" y="284" width="382" height="44" rx="6" fill="#F8FAFC" stroke="#64748B" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <rect x="1008" y="290" width="60" height="14" rx="3.5" fill="#E2E8F0"/>
+  <text x="1038" y="300" text-anchor="middle" class="font-sans" font-size="8.1" font-weight="700" fill="#334155">EXTERNAL</text>
+  <text x="1074" y="301" class="font-sans card-title-sm" fill="#334155">HTTP controller</text>
+  <text x="1008" y="318" class="font-sans body-sm">Synchronous commands with run ID and tick checks</text>
 
-  <!-- Reserved External HTTP -->
-  <rect x="996" y="286" width="382" height="44" rx="6" fill="#F8FAFC" stroke="#64748B" stroke-width="1.1" stroke-dasharray="4 3"/>
-  <rect x="1004" y="292" width="56" height="14" rx="3" fill="#E2E8F0"/>
-  <text x="1032" y="302" text-anchor="middle" class="font-sans" font-size="8.4" font-weight="700" fill="#475569">RESERVED</text>
-  <text x="1066" y="302.5" class="font-sans" font-size="11" font-weight="700" fill="#334155">External Process Planner (HTTP Sync)</text>
-  <text x="1004" y="320" class="font-mono" font-size="9.0" fill="#475569">provider: "external" · POST /advance (run_id, expected_tick)</text>
+  <!-- ========== MIDDLE SPINE: SESSION UNIFIED CLOCK, STATE & QUEUE ========== -->
+  <rect x="442" y="378" width="952" height="70" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="2"/>
 
-  <!-- ========== MIDDLE SPINE: WORLD STATE & UNIFIED TICK (SESSION) ========== -->
-  <rect x="430" y="382" width="960" height="68" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="2"/>
+  <!-- Left Compartment -->
+  <text x="456" y="400" class="font-sans card-title-sm" fill="#115E59">④ Sensor timing</text>
+  <text x="456" y="417" class="font-sans body-sm">Sample ego, wheel and traffic poses</text>
+  <text x="456" y="434" class="font-sans body-sm">10 Hz camera · 10 Hz LiDAR</text>
 
-  <!-- Left segment of spine: Next-frame clock -->
-  <text x="444" y="404" class="font-sans card-title-sm" fill="#115E59">④ Next-Frame Observation Clock</text>
-  <text x="444" y="421" class="font-sans body-sm">Midpoint ego/actor/wheel poses → Renderer</text>
-  <text x="444" y="436" class="font-sans body-sm">Cam: 10 Hz (20+20 ms) · LiDAR: 10 Hz (30 ms)</text>
+  <line x1="726" y1="388" x2="726" y2="438" stroke="#99F6E4" stroke-width="1.2"/>
 
-  <line x1="726" y1="392" x2="726" y2="440" stroke="#99F6E4" stroke-width="1.2"/>
+  <!-- Center Compartment -->
+  <text x="740" y="400" class="font-sans card-title-sm" fill="#115E59">③ Session clock and state</text>
+  <text x="740" y="417" class="font-sans body-sm"><tspan font-weight="700" fill="#0F172A">10 ms</tspan> physics · <tspan font-weight="700" fill="#0F172A">50 ms</tspan> control · <tspan font-weight="700" fill="#0F172A">100 ms</tspan> sync step</text>
+  <text x="740" y="434" class="font-sans body-sm">Vehicle bus · contacts · domain status · trace</text>
 
-  <!-- Center segment of spine: Unified Tick & WorldState -->
-  <text x="740" y="404" class="font-sans card-title-sm" fill="#115E59">③ World State &amp; Unified Tick (<tspan class="font-mono" font-size="10.5" fill="#0F766E">Session</tspan>)</text>
-  <text x="740" y="421" class="font-sans body-sm"><tspan font-weight="700" fill="#0F172A">10 Hz (100 ms) Sync Tick</tspan> = 10 × 10 ms substeps (also 50 ms batched/async)</text>
-  <text x="740" y="436" class="font-mono" font-size="9.0" fill="#334155">WorldState(vehicle, bus, wheels, actors, contacts) · trace.v1</text>
+  <line x1="1126" y1="388" x2="1126" y2="438" stroke="#99F6E4" stroke-width="1.2"/>
 
-  <line x1="1156" y1="392" x2="1156" y2="440" stroke="#99F6E4" stroke-width="1.2"/>
+  <!-- Right Compartment -->
+  <text x="1140" y="400" class="font-sans card-title-sm" fill="#115E59">② Actuation queue</text>
+  <text x="1140" y="417" class="font-sans body-sm">Steering, pedals and gear</text>
+  <text x="1140" y="434" class="font-sans body-sm">30 ms actuator delay</text>
 
-  <!-- Right segment of spine: Actuation Queue -->
-  <text x="1170" y="404" class="font-sans card-title-sm" fill="#115E59">② Actuation Queue</text>
-  <text x="1170" y="421" class="font-mono" font-size="9.3" fill="#0F172A">VehicleControl</text>
-  <text x="1170" y="436" class="font-sans body-sm">steer, throttle, brake, gear · <tspan font-weight="700">30 ms</tspan> delay</text>
-
-  <!-- ========== SLOT 3: PLUGGABLE SIMULATOR (BOTTOM OF RIGHT ZONE) ========== -->
-  <rect x="430" y="490" width="960" height="118" rx="8" fill="#FFFDF7" stroke="#D97706" stroke-width="1.6" stroke-dasharray="6 4"/>
-  <rect x="431" y="491" width="958" height="25" rx="7" fill="#FEF3C7"/>
-  <text x="444" y="508" class="font-sans slot-title" fill="#92400E">3. Simulator — Vehicle Dynamics, Contact Collision &amp; Optional Scenario Orchestration</text>
-  <rect x="1256" y="496" width="124" height="16" rx="8" fill="#FDE68A"/>
-  <text x="1318" y="507.5" text-anchor="middle" class="font-mono" font-size="9.0" font-weight="700" fill="#92400E">provider: simulator</text>
+  <!-- ========== SLOT 3: PLUGGABLE SIMULATOR ========== -->
+  <rect x="442" y="490" width="952" height="114" rx="8" fill="#FFFDF7" stroke="#D97706" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <rect x="443" y="491" width="950" height="25" rx="7" fill="#FEF3C7"/>
+  <text x="456" y="508" class="font-sans slot-title" fill="#92400E">3. Simulator — Vehicle dynamics, contact and traffic</text>
+  <rect x="1264" y="496" width="120" height="16" rx="8" fill="#FDE68A"/>
+  <text x="1324" y="507" text-anchor="middle" class="font-mono" font-size="8.8" font-weight="700" fill="#92400E">slot: simulator</text>
 
   <!-- Default PhysX 5 Vehicle2 -->
-  <rect x="442" y="523" width="318" height="75" rx="6" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3"/>
-  <rect x="450" y="530" width="50" height="15" rx="4" fill="#D97706"/>
-  <text x="475" y="540.5" text-anchor="middle" class="font-sans" font-size="8.6" font-weight="700" fill="#FFFFFF">DEFAULT</text>
-  <text x="506" y="541.5" class="font-sans card-title-sm">NVIDIA PhysX 5 Vehicle2</text>
-  <text x="450" y="559" class="font-sans body-sm">Fixed <tspan class="font-mono" font-size="9.2">10 ms</tspan> step · wheel sweep on <tspan class="font-mono" font-size="9.2">contact_mesh</tspan></text>
-  <text x="450" y="574" class="font-sans body-sm">Rigid chassis obstacle collision · D/R reverse gear</text>
-  <text x="450" y="589" class="font-mono" font-size="8.9" fill="#64748B">roadworld/physx_adapter.py · libroadworld_physx.so</text>
+  <rect x="454" y="524" width="320" height="70" rx="6" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3"/>
+  <rect x="462" y="531" width="48" height="14" rx="3.5" fill="#D97706"/>
+  <text x="486" y="541" text-anchor="middle" class="font-sans" font-size="8.2" font-weight="700" fill="#FFFFFF">DEFAULT</text>
+  <text x="516" y="542" class="font-sans card-title-sm">NVIDIA PhysX 5 Vehicle2</text>
+  <text x="462" y="560" class="font-sans body-sm">• Wheel contact on road triangles at 10 ms steps</text>
+  <text x="462" y="577" class="font-sans body-sm">• Dynamic chassis · rigid obstacles · wheel states</text>
 
-  <!-- Optional Scenario Orchestration -->
-  <rect x="772" y="523" width="296" height="75" rx="6" fill="#F8FAFC" stroke="#64748B" stroke-width="1.2" stroke-dasharray="4 3"/>
-  <rect x="780" y="530" width="58" height="15" rx="4" fill="#E2E8F0"/>
-  <text x="809" y="540.5" text-anchor="middle" class="font-sans" font-size="8.4" font-weight="700" fill="#475569">OPTIONAL</text>
-  <text x="844" y="541.5" class="font-sans card-title-sm">Scenario Orchestration</text>
-  <text x="780" y="559" class="font-sans body-sm">Kinematic <tspan class="font-mono" font-size="9.2">ScenarioActor</tspan> targets (<tspan class="font-mono" font-size="9.0">set_actor_target</tspan>)</text>
-  <text x="780" y="574" class="font-sans body-sm">Built-in (<tspan class="font-mono" font-size="9.0">straight</tspan>, <tspan class="font-mono" font-size="9.0">collision</tspan>, <tspan class="font-mono" font-size="9.0">branch</tspan>, <tspan class="font-mono" font-size="9.0">solo</tspan>)</text>
-  <text x="780" y="589" class="font-sans body-sm">&amp; editor lead-braking script (or <tspan class="font-mono" font-size="9.0">esminiLib</tspan> cut-in)</text>
+  <!-- Kinematic Surrounding Actors -->
+  <rect x="786" y="524" width="308" height="70" rx="6" fill="#F8FAFC" stroke="#64748B" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <rect x="794" y="531" width="56" height="14" rx="3.5" fill="#E2E8F0"/>
+  <text x="822" y="541" text-anchor="middle" class="font-sans" font-size="8.1" font-weight="700" fill="#334155">SCENARIO</text>
+  <text x="856" y="542" class="font-sans card-title-sm">Kinematic traffic</text>
+  <text x="794" y="560" class="font-sans body-sm">• Annotated tracks · keyframes · conditional cut-in</text>
+  <text x="794" y="577" class="font-sans body-sm">• Car following · braking · ordered actions</text>
 
-  <!-- Alternative Project Chrono -->
-  <rect x="1080" y="523" width="298" height="75" rx="6" fill="#F8FAFC" stroke="#B45309" stroke-width="1.1" stroke-dasharray="4 3"/>
-  <rect x="1088" y="530" width="28" height="15" rx="4" fill="#FEF3C7"/>
-  <text x="1102" y="540.5" text-anchor="middle" class="font-sans" font-size="8.4" font-weight="700" fill="#92400E">ALT</text>
-  <text x="1122" y="541.5" class="font-sans card-title-sm">Project Chrono HMMWV</text>
-  <text x="1088" y="559" class="font-sans body-sm">Isolated Python 3.12 subprocess · <tspan class="font-mono" font-size="9.2">1 ms</tspan> internal step</text>
-  <text x="1088" y="574" class="font-sans body-sm">Rigid tire + Bullet collision · same road mesh (forward only)</text>
-  <text x="1088" y="589" class="font-mono" font-size="8.9" fill="#64748B">roadworld/chrono_adapter.py (different ref vehicle)</text>
+  <!-- Alt Project Chrono -->
+  <rect x="1106" y="524" width="276" height="70" rx="6" fill="#F8FAFC" stroke="#B45309" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <rect x="1114" y="531" width="28" height="14" rx="3.5" fill="#FEF3C7"/>
+  <text x="1128" y="541" text-anchor="middle" class="font-sans" font-size="8.2" font-weight="700" fill="#92400E">ALT</text>
+  <text x="1148" y="542" class="font-sans card-title-sm">Project Chrono</text>
+  <text x="1114" y="560" class="font-sans body-sm">• Optional HMMWV model</text>
+  <text x="1114" y="577" class="font-sans body-sm">• Same road mesh, different vehicle</text>
 
   <!-- ==================== CLOSED-LOOP PRIMARY ARROWS ==================== -->
-  <!-- ① Renderer/LiDAR -> Planner (Sensor Observations) -->
-  <line x1="896" y1="234" x2="980" y2="234" stroke="#0F766E" stroke-width="2.6" marker-end="url(#arrow-teal)"/>
-  <rect x="899" y="196" width="82" height="31" rx="5" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
-  <text x="940" y="210" text-anchor="middle" class="font-sans arrow-label">① Sensor</text>
-  <text x="940" y="222" text-anchor="middle" class="font-sans arrow-label">Obs.</text>
-  <text x="940" y="249" text-anchor="middle" class="font-sans arrow-sub">RGB · LiDAR</text>
-  <text x="940" y="261" text-anchor="middle" class="font-sans arrow-sub">vehicle.bus</text>
+  <!-- Sensor collector bracket: Renderer + BVH LiDAR -> ① Sensor Obs -> Planner -->
+  <path d="M 894 218 L 906 218 L 906 313 L 894 313" fill="none" stroke="#0F766E" stroke-width="1.8"/>
+  <!-- Vehicle bus feed from Session up into Observation collector -->
+  <line x1="906" y1="378" x2="906" y2="321" stroke="#0F766E" stroke-width="1.4" stroke-dasharray="3 2.5" marker-end="url(#arrow-teal-sm)"/>
+  <circle cx="906" cy="234" r="2.8" fill="#0F766E"/>
+  <circle cx="906" cy="313" r="2.3" fill="#0F766E"/>
+  <!-- Primary arrow ① -->
+  <line x1="906" y1="234" x2="984" y2="234" stroke="#0F766E" stroke-width="2.6" marker-end="url(#arrow-teal)"/>
+  <rect x="913" y="196" width="68" height="30" rx="5" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+  <text x="947" y="209.5" text-anchor="middle" class="font-sans arrow-label">① Obs.</text>
+  <text x="947" y="221.5" text-anchor="middle" class="font-sans" font-size="8.7" font-weight="600" fill="#0F766E">Sensors</text>
+  <text x="947" y="249" text-anchor="middle" class="font-sans arrow-sub">JPEG</text>
+  <text x="947" y="263" text-anchor="middle" class="font-sans arrow-sub">LiDAR</text>
+  <text x="947" y="277" text-anchor="middle" class="font-sans arrow-sub">bus</text>
 
-  <!-- ② Planner -> Session Actuation Queue (Vehicle Control) -->
-  <line x1="1256" y1="338" x2="1256" y2="378" stroke="#0F766E" stroke-width="2.6" marker-end="url(#arrow-teal)"/>
-  <rect x="1156" y="347" width="92" height="22" rx="4" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
-  <text x="1202" y="362" text-anchor="middle" class="font-sans arrow-label">② Control</text>
+  <!-- ② Planner -> Session Actuation Queue -->
+  <line x1="1264" y1="336" x2="1264" y2="374" stroke="#0F766E" stroke-width="2.6" marker-end="url(#arrow-teal)"/>
+  <rect x="1164" y="346" width="90" height="21" rx="4" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+  <text x="1209" y="360" text-anchor="middle" class="font-sans arrow-label">② Control</text>
 
-  <!-- Session Actuation -> Simulator (Applied Control & Actor Targets) -->
-  <line x1="1256" y1="450" x2="1256" y2="486" stroke="#0F766E" stroke-width="2.4" marker-end="url(#arrow-teal)"/>
-  <text x="1266" y="472" class="font-sans arrow-sub">Applied control (10 ms)</text>
+  <!-- Session Queue -> Simulator -->
+  <line x1="1264" y1="448" x2="1264" y2="486" stroke="#0F766E" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
+  <text x="1254" y="472" text-anchor="end" class="font-sans arrow-sub">Applied command at a physics step</text>
 
-  <!-- ③ Simulator -> Session WorldState -->
-  <line x1="600" y1="490" x2="600" y2="454" stroke="#0F766E" stroke-width="2.4" marker-end="url(#arrow-teal)"/>
-  <text x="610" y="472" class="font-sans arrow-sub">③ WorldState (ego, wheels, contacts)</text>
+  <!-- ③ Simulator -> Session World State -->
+  <line x1="600" y1="490" x2="600" y2="452" stroke="#0F766E" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
+  <text x="610" y="473" class="font-sans arrow-sub">③ Updated vehicle poses and contacts</text>
 
-  <!-- ④ Session Clock -> Renderer & LiDAR (Next-Frame Observation) -->
-  <line x1="600" y1="382" x2="600" y2="342" stroke="#0F766E" stroke-width="2.6" marker-end="url(#arrow-teal)"/>
-  <rect x="610" y="349" width="174" height="22" rx="4" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
-  <text x="697" y="364" text-anchor="middle" class="font-sans arrow-label">④ Next-Frame Poses &amp; Tick</text>
+  <!-- ④ Session -> BVH LiDAR & Renderer (branched cleanly to both sensors) -->
+  <line x1="600" y1="378" x2="600" y2="340" stroke="#0F766E" stroke-width="2.6" marker-end="url(#arrow-teal)"/>
+  <path d="M 600 358 L 429 358 L 429 246 L 438 246" fill="none" stroke="#0F766E" stroke-width="1.9" marker-end="url(#arrow-teal-sm)"/>
+  <circle cx="600" cy="358" r="2.6" fill="#0F766E"/>
+  <rect x="610" y="347" width="166" height="21" rx="4" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+  <text x="693" y="361" text-anchor="middle" class="font-sans arrow-label">④ Sampled state</text>
 
-  <!-- ==================== ASSET-TO-RUNTIME CONNECTORS (LEFT -> RIGHT, ZERO TEXT OVERLAP) ==================== -->
-  <!-- 3DGS Visual Assets -> StreetCrafter -->
-  <path d="M 354 252 L 388 252 L 388 210 L 438 210" fill="none" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+  <!-- ==================== ASSET-TO-RUNTIME CONNECTORS (LEFT -> RIGHT) ==================== -->
+  <!-- Visual & Appearance -> GPU Renderer (clean top gutter, zero crossings) -->
+  <path d="M 360 276 L 396 276 L 396 216 L 450 216" fill="none" stroke="#2563EB" stroke-width="1.9" marker-end="url(#arrow-blue)"/>
 
-  <!-- contact_mesh.npz -> Simulator (PhysX & Chrono) -->
-  <path d="M 342 552 L 438 552" fill="none" stroke="#B45309" stroke-width="1.9" marker-end="url(#arrow-amber)"/>
+  <!-- Visible Surfels / Optical Geometry -> Independent BVH LiDAR (invisible white halo only across x=429 inside white Runtime card) -->
+  <line x1="421" y1="314" x2="437" y2="314" stroke="#FFFFFF" stroke-width="5.2"/>
+  <path d="M 350 452 L 396 452 L 396 314 L 438 314" fill="none" stroke="#B45309" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
 
-  <!-- Dotted spur: contact_mesh.npz -> Pyrender Mesh Camera (clean left gutter, zero label overlap) -->
-  <path d="M 398 552 L 398 262 L 438 262" fill="none" stroke="#64748B" stroke-width="1.25" stroke-dasharray="4 3" marker-end="url(#arrow-slate-sm)"/>
+  <!-- Contact Mesh -> Simulator (straight horizontal, zero crossings) -->
+  <path d="M 350 546 L 450 546" fill="none" stroke="#B45309" stroke-width="1.9" marker-end="url(#arrow-amber)"/>
 
-  <!-- visible_surface.npz -> BVH Geometric LiDAR (white halo at single clean orthogonal cross over x=398) -->
-  <path d="M 342 454 L 382 454 L 382 316 L 426 316" fill="none" stroke="#FAFBFD" stroke-width="4.5"/>
-  <path d="M 342 454 L 382 454 L 382 316 L 426 316" fill="none" stroke="#B45309" stroke-width="1.6" marker-end="url(#arrow-amber)"/>
-
-  <!-- ==================== BOTTOM STRIP: SCENARIO EDITING VS STANDALONE CUT-IN ==================== -->
-  <!-- Bottom-Left: Waymo Captured-Road Scenario Editor -->
+  <!-- ==================== BOTTOM-LEFT: SCENARIO AUTHORING & TOOLING BOUNDARIES ==================== -->
   <g filter="url(#soft-shadow)">
-    <rect x="34" y="646" width="844" height="186" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect x="32" y="650" width="582" height="226" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
   </g>
-  <rect x="34" y="646" width="844" height="30" rx="10" fill="#F0FDFA"/>
-  <rect x="34" y="666" width="844" height="10" fill="#F0FDFA"/>
-  <line x1="34" y1="676" x2="878" y2="676" stroke="#CCFBF1" stroke-width="1"/>
-  <text x="48" y="665" class="font-sans section-kicker" fill="#0F766E">SCENARIO EDITING &amp; OPENX EXCHANGE  ·  WAYMO 002 CLOSED-LOOP SCOPE</text>
-  <rect x="742" y="653" width="124" height="16" rx="8" fill="#CCFBF1"/>
-  <text x="804" y="664.5" text-anchor="middle" class="font-sans pill-text" fill="#115E59">SAME CONTACT MESH</text>
+  <rect x="32" y="650" width="582" height="30" rx="10" fill="#F0FDFA"/>
+  <rect x="32" y="670" width="582" height="10" fill="#F0FDFA"/>
+  <line x1="32" y1="680" x2="614" y2="680" stroke="#CCFBF1" stroke-width="1"/>
+  <text x="46" y="669" class="font-sans section-kicker" fill="#0F766E">SCENARIO AUTHORING AND TOOLS</text>
 
-  <!-- Lead-Vehicle Braking Editor -->
-  <rect x="50" y="688" width="404" height="130" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.1"/>
-  <text x="64" y="708" class="font-sans card-title">Lead-Vehicle Braking Editor (<tspan class="font-mono" font-size="10.2">/scenario-editor/</tspan>)</text>
-  <text x="64" y="728" class="font-sans body">• Top-down placement on measured Waymo <tspan class="font-mono" font-size="9.5">contact_mesh</tspan> tiles</text>
-  <text x="64" y="746" class="font-sans body">• Edits ego/lead start pose, lead initial speed, brake time &amp; decel</text>
-  <text x="64" y="764" class="font-sans body">• Runs inside main <tspan class="font-mono" font-size="9.5">Session</tspan> with manual or external ego control</text>
-  <text x="64" y="782" class="font-sans body">• Outputs collision flag, min center distance, brake time &amp; stop pose</text>
-  <text x="64" y="803" class="font-sans body-sm" fill="#0F766E">Drafts saved in browser · exported inside <tspan class="font-mono" font-size="9.1">roadworld.trace.v1</tspan></text>
+  <!-- Platform Authoring Card -->
+  <rect x="46" y="690" width="554" height="98" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.1"/>
+  <text x="58" y="708" class="font-sans card-title">Worlds, actors and driving interventions</text>
+  <rect x="492" y="696" width="98" height="15" rx="7.5" fill="#CCFBF1"/>
+  <text x="541" y="706.5" text-anchor="middle" class="font-sans pill-text" fill="#115E59">SCENE INPUT</text>
+  <text x="58" y="726" class="font-sans body-sm">• Choose a road and appearance · place vehicles in 3D · assign motion and appearance</text>
+  <text x="58" y="742" class="font-sans body-sm">• Edit a scenario in Chinese or on the timeline · compare braking and steering policies</text>
 
-  <!-- OpenX Exchange -->
-  <rect x="468" y="688" width="394" height="130" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.1"/>
-  <text x="482" y="708" class="font-sans card-title">OpenX File Interchange (<tspan class="font-mono" font-size="10.2">roadworld/openx.py</tspan>)</text>
-  <text x="482" y="728" class="font-sans body">• Reuses <tspan class="font-mono" font-size="9.5">scenariogeneration==0.16.3</tspan></text>
-  <text x="482" y="746" class="font-sans body">• <tspan class="font-mono" font-size="9.5">.xosc</tspan> (OpenSCENARIO 1.0): 2 reference cars, world spawn, linear brake</text>
-  <text x="482" y="764" class="font-sans body">• <tspan class="font-mono" font-size="9.5">.xodr</tspan> (OpenDRIVE 1.7): schematic reference corridor in same frame</text>
-  <text x="482" y="785" class="font-sans body-sm" fill="#B45309">Scope note: closed-loop physics uses measured contact mesh;</text>
-  <text x="482" y="800" class="font-sans body-sm" fill="#B45309">reference .xodr does not reconstruct real lane/curb topology.</text>
+  <!-- Experimental validation strip -->
+  <rect x="56" y="752" width="534" height="26" rx="5" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1" stroke-dasharray="3.5 2.5"/>
+  <rect x="64" y="758" width="76" height="14" rx="3" fill="#E2E8F0"/>
+  <text x="102" y="768" text-anchor="middle" class="font-sans" font-size="8.0" font-weight="700" fill="#334155">SEQUENCE</text>
+  <text x="148" y="768.5" class="font-sans body-sm">All conditions within a group · any group can trigger a speed change or lateral shift</text>
 
-  <!-- Connector from Waymo Scenario Editor up to Scenario Orchestration -->
-  <path d="M 836 646 L 836 602" fill="none" stroke="#475569" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arrow-slate)"/>
-  <rect x="710" y="614" width="118" height="17" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="0.9"/>
-  <text x="769" y="626" text-anchor="middle" class="font-sans" font-size="9.2" font-weight="600" fill="#334155">editor scenario feed</text>
+  <!-- Bottom Row: Limited OpenX/esminiLib vs Preview/Offline -->
+  <rect x="46" y="796" width="286" height="68" rx="7" fill="#F8FAFC" stroke="#64748B" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="56" y="813" class="font-sans card-title-sm" fill="#334155">OpenX and esminiLib</text>
+  <rect x="218" y="802" width="104" height="14" rx="7" fill="#E2E8F0"/>
+  <text x="270" y="812" text-anchor="middle" class="font-sans" font-size="7.9" font-weight="700" fill="#475569">LIMITED SCOPE</text>
+  <text x="56" y="831" class="font-sans body-sm">• OpenSCENARIO and OpenDRIVE exchange</text>
+  <text x="56" y="847" class="font-sans body-sm">• Separate esminiLib cut-in experiments</text>
 
-  <!-- Bottom-Right: Standalone esminiLib + PhysX Cut-In Verification -->
-  <rect x="902" y="646" width="504" height="186" rx="10" fill="#F8FAFC" stroke="#64748B" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <rect x="903" y="647" width="502" height="29" rx="9" fill="#E2E8F0"/>
-  <text x="917" y="665" class="font-sans section-kicker" fill="#334155">STANDALONE CUT-IN VERIFICATION</text>
-  <rect x="1198" y="653" width="196" height="16" rx="8" fill="#CBD5E1"/>
-  <text x="1296" y="664.5" text-anchor="middle" class="font-sans pill-text" fill="#1E293B">SEPARATE MAP · NO 3DGS / SESSION</text>
+  <rect x="342" y="796" width="258" height="68" rx="7" fill="#F8FAFC" stroke="#64748B" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="352" y="813" class="font-sans card-title-sm" fill="#334155">Preview and output</text>
+  <rect x="526" y="802" width="64" height="14" rx="7" fill="#E2E8F0"/>
+  <text x="558" y="812" text-anchor="middle" class="font-sans" font-size="7.9" font-weight="700" fill="#475569">OFFLINE / UI</text>
+  <text x="352" y="831" class="font-sans body-sm">• Three.js and Spark for exploration</text>
+  <text x="352" y="847" class="font-sans body-sm">• Blender Cycles for offline renders</text>
 
-  <!-- Mini flow inside Standalone Cut-In -->
-  <rect x="918" y="688" width="138" height="66" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.1"/>
-  <text x="987" y="706" text-anchor="middle" class="font-mono" font-size="10.0" font-weight="700" fill="#0F172A">e6mini.xodr</text>
-  <text x="987" y="722" text-anchor="middle" class="font-sans body-sm">Official OpenDRIVE</text>
-  <text x="987" y="736" text-anchor="middle" class="font-sans body-sm">→ sampled contact strip</text>
+  <!-- Connector: Scenario Authoring -> Simulator Kinematic Actors (terminates cleanly at Kinematic Actors card bottom y=596) -->
+  <line x1="884" y1="600" x2="884" y2="610" stroke="#FFFFFF" stroke-width="4.5"/>
+  <path d="M 556 650 L 556 633 L 884 633 L 884 598" fill="none" stroke="#475569" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arrow-slate)"/>
+  <rect x="654" y="624" width="132" height="17" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="0.9"/>
+  <text x="720" y="636" text-anchor="middle" class="font-sans" font-size="9.0" font-weight="600" fill="#334155">scene and actor inputs</text>
 
-  <line x1="1056" y1="721" x2="1076" y2="721" stroke="#475569" stroke-width="1.4" marker-end="url(#arrow-slate-sm)"/>
+  <!-- ==================== BOTTOM-RIGHT: REPRODUCIBLE CAUSAL EXPERIMENTS & EVIDENCE BOUNDARIES ==================== -->
+  <g filter="url(#soft-shadow)">
+    <rect x="634" y="650" width="774" height="226" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  </g>
+  <rect x="634" y="650" width="774" height="30" rx="10" fill="#EEF2FF"/>
+  <rect x="634" y="670" width="774" height="10" fill="#EEF2FF"/>
+  <line x1="634" y1="680" x2="1408" y2="680" stroke="#C7D2FE" stroke-width="1"/>
+  <text x="648" y="669" class="font-sans section-kicker" fill="#3730A3">CONTROLLED EXPERIMENTS AND EVIDENCE</text>
+  <rect x="1282" y="657" width="112" height="16" rx="8" fill="#E0E7FF"/>
+  <text x="1338" y="668" text-anchor="middle" class="font-sans pill-text" fill="#3730A3">EXPORT / REPLAY</text>
 
-  <rect x="1078" y="688" width="154" height="66" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.1"/>
-  <text x="1155" y="706" text-anchor="middle" class="font-sans card-title-sm">esminiLib v3.12.1</text>
-  <text x="1155" y="721" text-anchor="middle" class="font-sans body-sm">Kinematic NPC lane-change</text>
-  <text x="1155" y="736" text-anchor="middle" class="font-mono" font-size="8.9" fill="#475569">RelativeDistanceCondition</text>
+  <!-- Left Sub-Zone: Causal Prefix Forking Schematic -->
+  <rect x="648" y="690" width="428" height="174" rx="7" fill="#FAFBFF" stroke="#C7D2FE" stroke-width="1.1"/>
+  <text x="660" y="707" class="font-sans card-title-sm" fill="#312E81">Two independent checks</text>
+  <text x="1064" y="707" text-anchor="end" class="font-sans" font-size="9.1" fill="#4338CA">Driving response and map alignment</text>
 
-  <line x1="1232" y1="715" x2="1252" y2="715" stroke="#475569" stroke-width="1.3" marker-end="url(#arrow-slate-sm)"/>
-  <line x1="1254" y1="728" x2="1234" y2="728" stroke="#475569" stroke-width="1.3" marker-end="url(#arrow-slate-sm)"/>
+  <!-- Independent controls for decisions and registration -->
+  <rect x="660" y="718" width="122" height="58" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.4"/>
+  <rect x="660" y="784" width="122" height="58" rx="6" fill="#FFF5F7" stroke="#E58CA1" stroke-width="1.1" stroke-dasharray="4 2.5"/>
+  <text x="721" y="735" text-anchor="middle" class="font-sans card-title-sm" fill="#312E81">Shared driving</text>
+  <text x="721" y="750" text-anchor="middle" class="font-sans card-title-sm" fill="#312E81">history</text>
+  <text x="721" y="801" text-anchor="middle" class="font-sans body-sm" fill="#9F1239">Held-out lane</text>
+  <text x="721" y="816" text-anchor="middle" class="font-sans body-sm" fill="#9F1239">markings</text>
+  <text x="721" y="766" text-anchor="middle" class="font-mono" font-size="8.6" fill="#4338CA">0 ≤ t ≤ fork</text>
+  <text x="721" y="832" text-anchor="middle" class="font-sans" font-size="8.6" fill="#9F1239">survey frame</text>
 
-  <rect x="1256" y="688" width="134" height="66" rx="6" fill="#FFFBEB" stroke="#D97706" stroke-width="1.2"/>
-  <text x="1323" y="706" text-anchor="middle" class="font-sans card-title-sm" fill="#92400E">PhysX Vehicle2</text>
-  <text x="1323" y="721" text-anchor="middle" class="font-sans body-sm">Host Ego vehicle</text>
-  <text x="1323" y="736" text-anchor="middle" class="font-mono" font-size="9.0" fill="#92400E">Direct 10 ms step</text>
+  <!-- Fork Branches -->
+  <!-- Upper fork: Decision Contrast -->
+  <path d="M 782 747 H 818" fill="none" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal-sm)"/>
+  <!-- Spatial control uses a separate measurement -->
+  <path d="M 782 813 H 818" fill="none" stroke="#BE123C" stroke-width="1.6" stroke-dasharray="4 2.5" marker-end="url(#arrow-rose)"/>
 
-  <!-- Summary footer inside Standalone Cut-In -->
-  <rect x="918" y="764" width="472" height="54" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
-  <text x="930" y="781" class="font-sans body"><tspan font-weight="700" fill="#0F172A">Paired Contrast:</tspan> <tspan font-weight="600" fill="#0F766E">Normal Approach</tspan> (cut-in triggers) vs <tspan font-weight="600" fill="#B45309">Early Brake</tspan> (gap &gt; threshold)</text>
-  <text x="930" y="797" class="font-mono" font-size="8.7" fill="#475569">tools/verify_esmini_cutin.py · /scenario-editor/cutin.html → CSV, .xosc, summary.json</text>
-  <text x="930" y="811" class="font-sans" font-size="9.2" fill="#64748B">Waymo real-road integration with esminiLib remains a separate future integration.</text>
+  <!-- Decision Contrast Box -->
+  <rect x="822" y="718" width="242" height="58" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.3"/>
+  <rect x="830" y="724" width="102" height="14" rx="3.5" fill="#0F766E"/>
+  <text x="881" y="734" text-anchor="middle" class="font-sans" font-size="8.0" font-weight="700" fill="#FFFFFF">DRIVER INPUT</text>
+  <text x="830" y="752" class="font-sans body-sm"><tspan font-weight="700" fill="#0F172A">Normal Approach</tspan> vs. <tspan font-weight="700" fill="#0F766E">Early Brake</tspan></text>
+  <text x="830" y="767" class="font-sans" font-size="9.0" fill="#475569">Compare responses after the command takes effect</text>
+
+  <!-- Registration Negative Control Box -->
+  <rect x="822" y="784" width="242" height="58" rx="6" fill="#FFF1F2" stroke="#BE123C" stroke-width="1.2" stroke-dasharray="4 2.5"/>
+  <rect x="830" y="790" width="102" height="14" rx="3.5" fill="#BE123C"/>
+  <text x="881" y="800" text-anchor="middle" class="font-sans" font-size="8.0" font-weight="700" fill="#FFFFFF">SPATIAL CONTROL</text>
+  <text x="830" y="818" class="font-sans body-sm">Shift the road map 1 m to the left</text>
+  <text x="830" y="833" class="font-sans" font-size="9.0" fill="#9F1239">Check crossing residuals against held-out markings</text>
+
+  <!-- Footer inside Forking Box -->
+  <text x="862" y="856" text-anchor="middle" class="font-sans" font-size="8.9" font-weight="600" fill="#3730A3">Keep the map fixed when comparing driving decisions.</text>
+
+  <!-- Right Sub-Zone: Cross-World Verification + Explicit Evidence Boundaries -->
+  <rect x="1086" y="690" width="308" height="96" rx="7" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1.1"/>
+  <text x="1098" y="708" class="font-sans card-title-sm" fill="#312E81">Replay and validation</text>
+  <text x="1098" y="726" class="font-sans body-sm">• Transfer and mirror scenarios across roads</text>
+  <text x="1098" y="742" class="font-sans body-sm">• Compare images at matching camera poses</text>
+  <text x="1098" y="758" class="font-sans body-sm">• Check held-out images and spatial residuals</text>
+  <text x="1098" y="774" class="font-sans body-sm">• Rebuild runs from recorded inputs</text>
+
+  <rect x="1086" y="794" width="308" height="70" rx="7" fill="#FFFBEB" stroke="#D97706" stroke-width="1.3"/>
+  <text x="1098" y="812" class="font-sans card-title-sm" fill="#92400E">Evidence limits</text>
+  <rect x="1320" y="800" width="64" height="14" rx="7" fill="#FEF3C7"/>
+  <text x="1352" y="810" text-anchor="middle" class="font-sans" font-size="8.0" font-weight="700" fill="#92400E">SCOPE</text>
+  <text x="1098" y="829" class="font-sans body-sm">• Report missing data and early termination</text>
+  <text x="1098" y="845" class="font-sans body-sm">• Timing alone cannot validate alignment</text>
+  <text x="1106" y="857" class="font-sans" font-size="8.6" fill="#78350F">Check physical and reported event times separately.</text>
+
+  <!-- ==================== RUNTIME <-> EXPERIMENTS CONNECTORS (UNOBSTRUCTED SHAFTS) ==================== -->
+  <!-- Fork & Replay (upward dashed Indigo, pill cleanly beside shaft) -->
+  <line x1="972" y1="650" x2="972" y2="620" stroke="#4338CA" stroke-width="1.8" stroke-dasharray="4 2.5" marker-end="url(#arrow-indigo)"/>
+  <rect x="982" y="624" width="124" height="17" rx="4" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="0.9"/>
+  <text x="1044" y="636" text-anchor="middle" class="font-sans" font-size="9.0" font-weight="600" fill="#3730A3">rebuild and fork</text>
+
+  <!-- Trace & Sensor Feedback (downward solid Indigo, pill cleanly beside shaft) -->
+  <line x1="1202" y1="616" x2="1202" y2="646" stroke="#4338CA" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+  <rect x="1212" y="624" width="142" height="17" rx="4" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="0.9"/>
+  <text x="1283" y="636" text-anchor="middle" class="font-sans" font-size="9.0" font-weight="600" fill="#3730A3">inputs and sensor traces</text>
 </svg>

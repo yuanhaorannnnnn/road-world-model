@@ -1,43 +1,101 @@
-<div align="center">
-
 # Road World Model
 
-**From visual fidelity of captured roads to contact-capable, closed-loop physical fidelity**
+[简体中文](README_zh.md) · [Roadmap](ROADMAP.md) · [Studio guide (中文)](docs/studio.md) · [Reconstruction and experiments (中文)](docs/lab-workflows.md) · [Architecture review (中文)](docs/architecture-review.md) · [Verification (中文)](docs/verification.md)
 
-[English](README.md) · [简体中文](README_zh.md) · [Roadmap](ROADMAP.md) · [Architecture](#system-architecture) · [Quickstart](#quickstart) · [Pluggable Backends](#pluggable-components--protocol-v1) · [Scenarios](#scenario-editing--validation-scopes)
+**Change a driving decision on a reconstructed road and inspect what changes at the next physical step.**
 
-</div>
+Roadworld is a local workspace for road reconstruction and closed-loop driving experiments. Reconstruct a drivable road from a static point cloud, attach calibrated imagery or an existing Gaussian background, or design your own curve. Choose a world, arrange a cut-in, then put a normal approach and early braking side by side at the same simulation time.
 
-**Road World Model** is a closed-loop driving simulation prototype built from real-world captured road data (currently verified on a converted **Waymo 002** sequence). Rather than treating neural rendering as an open-loop replay, the runtime splits the same captured drive into aligned **3D Gaussian Splatting (3DGS) visual assets** and **physical contact/LiDAR geometry** in a shared metric coordinate frame (`road_world`), then couples a replaceable **Renderer**, **Simulator** (vehicle dynamics, rigid collision, and optional scenario orchestration), and **Planner / Control Source** around a deterministic simulation clock.
+- **Drive** with a keyboard, touch controls or a planner. Vehicle motion changes subsequent camera and geometric LiDAR observations.
+- **Arrange traffic** with [conditional events](docs/traffic-events.md), a [reference path and IDM following](docs/traffic-motion.md). Compare a heading adjustment with continuous path following.
+- **Review repairs** using two self-contained synthetic examples. Open the [repair viewer](docs/repair-archive.md) from the library to compare withheld views and inspect pixel sources.
+- **Inspect** trajectories, gaps, contact triangles and oriented surfels. Move the camera independently, trace a pixel into 3D, compare projections across two cameras or export a textured single-sided GLB.
+- **Compare worlds** using fixed parameters and pinned versions. The report distinguishes completed trials, interruptions and unsupported starts.
+- **Review evidence** from held-out images, depth, sensor deliveries and commands. An event may still fire on a misregistered road. Geometry needs its own checks.
+- **Take a comparison offline** in a single HTML file with both physical timelines, a matched camera pair at one instant, available evidence and optional 3D geometry.
 
-- **Aligned visual and physical representations**: Loads an existing `Street Gaussians` Waymo `002` checkpoint (`iteration_50000.pth`) through the official `StreetCrafter` native renderer for novel-view RGB, metric depth, and sky synthesis, while driving an `NVIDIA PhysX 5 Vehicle2` reference vehicle over a LiDAR-fitted road and curb contact mesh with rigid chassis obstacle collision.
-- **Pluggable backends on the same road package**: Swaps the renderer (`Pyrender` contact-mesh camera), dynamics simulator (`Project Chrono` HMMWV in an isolated Python 3.12 process), or control source (manual cockpit, in-process Python factory, or external synchronous HTTP planner) through `--components` without changing the road package or observation contracts.
-- **Scenario editing with explicit validation boundaries**: Provides a top-down lead-vehicle braking editor on the captured Waymo contact mesh (with OpenSCENARIO 1.0 `.xosc` / schematic OpenDRIVE 1.7 `.xodr` exchange) alongside a separate `esminiLib + PhysX` cut-in contrast runner on the official `e6mini.xodr` road.
-
----
-
-## System Architecture
-
-<p align="center">
-  <img src="docs/architecture.png" alt="Road World Model Closed-Loop Architecture" width="100%">
-</p>
-<p align="center">
-  <em>Vector source: <a href="docs/architecture.svg">docs/architecture.svg</a> · High-resolution export: <a href="docs/architecture.png">docs/architecture.png</a></em>
-</p>
-
-**(a) Captured road asset split (`tools/build_scene.py` → `assets/waymo002-v1/`).** A single converted Waymo `002` drive is split into aligned metric assets in the right-handed `road_world` frame (`+X` forward, `+Y` left, `+Z` up): static background 3DGS weights (`iteration_50000.pth`) and camera calibration (`calibration.json`) feed the visual renderer, while point-cloud-fitted `contact_mesh.npz` / `coverage.npz` feed physical tire–road contact and `visible_surface.npz` (250,321 surfels) feeds geometric BVH LiDAR raycasting.
-
-**(b) Three pluggable runtime slots (`roadworld/components.py`).** Startup JSON (`--components`) selects `renderer`, `simulator`, and `control_source` independently against `roadworld.protocol` v1 contracts. The default stack runs `streetcrafter`, `physx`, and `manual`; `Pyrender` (`roadworld.mesh_camera:open_camera`) and `Project Chrono` (`roadworld.chrono_adapter:ChronoSimulator`) serve as drop-in alternatives on the same road package, and third-party planners connect through either an in-process `plan(observation)` factory or the `external` synchronous HTTP interface.
-
-**(c) Closed-loop timing (`roadworld/runtime.py`).** Each loop follows **Sensor Observations → Vehicle Control → World State & Unified Tick → Next-Frame Observation**. Physics integrates at a fixed `10 ms` substep (`PHYSICS_MS = 10`), actuation commands enter a `30 ms` delay queue, and both camera (`20 ms` exposure + `20 ms` delivery) and geometric LiDAR (`30 ms` delivery) sample at `10 Hz` in simulation time. In **10 Hz synchronous mode** (`synchronous_mode: true` / `/?mode=sync`), each `POST /api/sessions/{id}/advance` executes one `100 ms` tick (`10 × 10 ms` substeps) and returns the newly sampled camera observation before waiting for the next control step.
-
-**(d) Separated scenario scopes.** Lead-vehicle braking editing (`web/scenario-editor/`) runs inside the main Waymo `Session` on the measured contact mesh. Side-vehicle cut-in verification (`tools/verify_esmini_cutin.py`, `/scenario-editor/cutin.html`) runs on a separate test contact strip sampled from official `e6mini.xodr`, stepping `esminiLib` and `PhysXSimulator` directly at `10 ms` (`FIXED_DT = 0.01 s`) without the Waymo `Session` or 3DGS renderer.
-
----
+With the optional [Zürich lakeshore package](docs/district.md), inspect 7.03 km of connected city roads. Switch between the aerial mesh and interpreted streets, check the geometry and take over from a replay. The municipal assets stay local. For a reproducible offline build from prepared inputs see [district construction](docs/district-build.md).
 
 ## Quickstart
 
-### 1. Required External Assets (Not Bundled)
+Generate three sample worlds locally without recorded data or trained weights. Every built-in simulation camera uses the [GPU runtime](docs/gpu-camera.md). Use Linux x86-64, Python 3.10, CMake 3.24+, Ninja, Clang 18, Git, Node.js, npm, an NVIDIA GPU, the CUDA Toolkit including nvJPEG, EGL and OpenGL 4.5 development headers, and a WebGL 2 browser. Initial setup fetches dependencies and the pinned PhysX source.
+
+```bash
+python3.10 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-cpu.txt pybind11==3.1.0
+export ROADWORLD_PYTHON="$PWD/.venv/bin/python"
+python -m tools.build_vision
+ROADWORLD_PHYSX_JOBS=2 ./tools/build_physx.sh
+npm ci --prefix web/preview
+npm run build --prefix web/preview
+./studio.sh --lab --port 8930
+```
+
+Open the [local library](http://127.0.0.1:8930/). The first start builds geometry, calibrated images and held-out checks. Use `--sample` to build only the two fast road fixtures. Put `--lab` or `--sample` first on the command line.
+
+| First visit | Action in the Chinese interface | What to inspect |
+|---|---|---|
+| Arch bridge · 海湾廊桥 | 错位对照 | Shift only the reconstruction camera by 1 m and compare colour and depth at the same reference pixels |
+| Arch bridge · 海湾廊桥 | 路面范围 → [原图标线](docs/studio.md#原图标线) | Mark original camera pixels, inspect held-out error and locate a vehicle crossing in an existing experiment |
+| Arch bridge · 海湾廊桥 | 探索空间 → 取景 → 三维取景 | Inspect visible triangles in 表面, or trace the same point in another view using 双机位 |
+| Arch bridge · 海湾廊桥 | 三维取景 → [原始点](docs/studio.md#原始点对照) → 定位分歧 | Trace a depth disagreement to an original input point. Toggle the two possible depths and export the unchanged observation alongside the comparison |
+| Test range · 坡道试验场 | 场景编排 → 运行对照 | A trigger at about 4.94 s versus the early-braking state at that instant. Change lateral offset to +3.5 m to find a coverage gap |
+| Curved bridge · 弧形高架 | 沿参考轨迹 or 沿起点航向 | Compare following the reference with continuing on the initial heading |
+| Test range · 坡道试验场 | 观测对照 → 扫描制动 → 制动依据 | Inspect scan delivery, the first brake request, actuation and the no-lead control |
+| Arch bridge · 海湾廊桥 | 观测对照 → 控制器输入 → 亮度探针 | Replace only the JPEG or withhold a scan. Trace commands, motion and later observations. [Run a trusted controller](docs/studio.md#控制器输入) from the CLI |
+| Library | 接入世界 → 设计道路 | Adjust curvature, grade and width, inspect the starting pose, then take the new world into the editor |
+
+Install trusted local packages under `assets/generated/worlds/<id>/`. Use `./studio.sh --port 8930` for this library and the optional installed `assets/waymo002-v1` primary. Use `ROADWORLD_LIBRARY=/path/to/worlds ./studio.sh --port 8930` for a standalone collection. Restart after changing assets.
+
+```bash
+# In the activated environment. The output directory must be new.
+python tools/build_point_world.py --id my-road --npz /path/to/road.npz
+python tools/verify_world.py --world assets/generated/worlds/my-road --out .artifacts/my-road-pair
+```
+
+Supply finite metric `points[N,3]` and a ground-level `route[M,3]` in one right-handed world frame. Optional `rgb[N,3]` uses uint8. Optional `check_points[K,3]` are for evaluation. Use `--synthetic` for generated input. The [Studio guide](docs/studio.md) covers PLY sequences, calibrated cameras, Gaussian registration and report formats.
+
+Once the fixtures exist, a numerical sweep can also run locally without any server, renderer or browser. It retains both attempts, including incomplete trajectories. Exit 2 indicates identical runs with at least one interrupted or unsupported case. See the [verification guide](docs/verification.md).
+
+```bash
+out=$(mktemp -d)
+python tools/verify_transfer.py --library assets/generated/examples --out "$out/comparison"
+```
+
+In the cross-world dialog, select **三维复盘** to generate a standalone 3D study. Run the current column or compare both paths and both sides. Pick a cell to inspect the last measured sample, synchronize the two driving policies or download the plan to run again. The [study guide](docs/studio.md#跨世界三维复盘) covers independent playback and command-line verification.
+
+## System Architecture
+
+A Roadworld experiment holds a world version and its starting state fixed, changes a driving decision and checks when the trajectories first differ. A different experiment shifts the map to check whether the spatial evidence detects a registration error. The two controls answer different questions.
+
+<p align="center">
+  <a href="docs/architecture.png"><img src="docs/architecture.png" alt="Roadworld loop from versioned road layers through GPU images, LiDAR, controller and vehicle dynamics to replay and independent checks" width="100%"></a>
+</p>
+<p align="center">
+  <a href="docs/architecture.svg">Editable SVG</a> · <a href="docs/architecture.png">Full resolution</a> · <a href="docs/architecture.zh-CN.png">中文图</a>
+</p>
+
+| Layer | Inputs and outputs | What to check |
+|---|---|---|
+| World | Calibrated images, metric points and routes, survey meshes or procedural roads | Version and coordinate frame, contact domain, visible geometry and source coverage |
+| Actors | Vehicle geometry and fitted appearance, initial state and motion rules | Which parts have measurements, which behaviors can react to the ego vehicle |
+| Runtime | GPU camera, geometric LiDAR and vehicle bus → controller → delayed actuation → next state | Capture and delivery time, command history, actual motion |
+| Evidence | Shared history, trajectory forks, paired views, cross-world and mirrored trials | Repeatability, held-out residuals, missing observations and interrupted runs |
+
+**Worlds and actors.** The local right-handed frame uses metres with +X forward, +Y left and +Z up. A tire contact query uses the supported road triangles. A camera uses a separately selected appearance and depth provider. The scan intersects visible surfaces and moving geometry at individual beam times. A fitted color sample alone cannot extend any of these geometric domains.
+
+**Execution.** Select the renderer, simulator and control source at startup with `--components`. The built-in [task cameras](docs/gpu-camera.md) use NVIDIA GPUs. Static SG and StreetCrafter checkpoints render through gsplat. Wall-clock measurements stay separate from the simulation trace. The default dynamics model is PhysX Vehicle2. The optional Chrono adapter represents a different vehicle. Browser exploration and offline Cycles renders are outside the task camera path.
+
+**Clock.** [Session](roadworld/runtime.py) advances physics every 10 ms. The ordinary control step is 50 ms and the synchronous step is 100 ms. A command incurs a 30 ms delay from availability. The camera and LiDAR each sample at 10 Hz. Camera exposure and delivery take 20 ms each in simulation time. LiDAR delivery follows the end of a scan by 30 ms.
+
+**Reproduction.** See the [scenario and feedback workflows](docs/lab-workflows.md), [architecture review](docs/architecture-review.md) and [verification guide](docs/verification.md). The OpenX example, independent esminiLib tests and native scenarios use their own distance and timing definitions.
+
+---
+
+## Optional captured Gaussian environment
+
+### 1. External assets for the Waymo 002 adapter
 
 The Git checkout **does not** include Waymo Open Dataset files, trained 3DGS checkpoints, road packages, or third-party binary releases. Before launching the default Waymo `002` stack, prepare:
 
@@ -50,13 +108,16 @@ The Git checkout **does not** include Waymo Open Dataset files, trained 3DGS che
 
 ### 2. Install & Build
 
-Requires Linux `x86_64`, Conda, an NVIDIA GPU with CUDA 11.8-compatible driver, and `cmake` / `ninja` / `clang-18` / `clang++-18` for native PhysX.
+Install the [gsplat environment](environment-gsplat.yml) for Gaussian worlds, then build the GPU module with that Python. The original SC environment remains available for recorded-actor diagnostics. See [GPU cameras](docs/gpu-camera.md) for build and timing details.
 
 ```bash
-# 1. Install pinned StreetCrafter inference environment into .deps/sc-env
-./tools/setup_sc.sh
+conda env create -p "$PWD/.deps/gsplat-env" -f environment-gsplat.yml
+export ROADWORLD_PYTHON="$PWD/.deps/gsplat-env/bin/python"
+"$ROADWORLD_PYTHON" -m tools.build_vision
+# Optional for upstream SC diagnostics only
+# ./tools/setup_sc.sh
 
-# 2. Build native NVIDIA PhysX 5.6.1 Vehicle2 binding (.deps/roadworld-physx-build/libroadworld_physx.so)
+# Build native NVIDIA PhysX 5.6.1 Vehicle2 binding (.deps/roadworld-physx-build/libroadworld_physx.so)
 ./tools/build_physx.sh
 ```
 
@@ -95,11 +156,11 @@ curl -fsS http://127.0.0.1:8927/api/status \
   | python3 -c 'import json,sys; s=json.load(sys.stdin); print(s["ready"], s["error"])'
 ```
 
-Open **[http://127.0.0.1:8927/?mode=sync](http://127.0.0.1:8927/?mode=sync)** for `10 Hz` synchronous driving (or `http://127.0.0.1:8927/` for the default cockpit view, where the topbar selector switches between batched, synchronous, and asynchronous modes).
+Open **[http://127.0.0.1:8927/?mode=sync](http://127.0.0.1:8927/?mode=sync)** for `10 Hz` synchronous driving (or `http://127.0.0.1:8927/` for the default cockpit view, where the simulation settings switch between batched, synchronous, and asynchronous modes).
 
 - **Controls**: `W` / `↑` throttle, `S` / `↓` brake, `A` / `D` or `←` / `→` steer (Web UI cap `±0.5 rad`; protocol limit `±30°`), `G` toggle `D`/`R` gear, `Space` pause/resume, `R` reset, `V` switch camera (`cockpit` front-facing / `chase` follow). Touch pedals are available on narrow screens.
 - **Paused view switching**: Resume with `Space` before driving. Switching camera views while paused advances 1–2 neutral control ticks to expose a fresh frame from the target view, then returns to pause.
-- **Camera resolution**: Defaults to the calibrated Waymo `002` `FRONT` camera (`1920 × 1280`). Pass `./drive.sh --camera-width 768` to scale render width proportionally (valid range `96–1920`).
+- **Camera resolution**: Defaults to the calibrated Waymo `002` `FRONT` camera (`1920 × 1280`). Pass `./drive.sh --camera-width 768` to scale render width proportionally (valid range `96–3840`).
 - **Built-in scenarios**:
   - `straight`: kinematic lead vehicle travels along the reference lane at `2 m/s`.
   - `collision`: stationary lead vehicle placed `9.0 m` ahead; accelerating triggers PhysX rigid chassis collision events, while early braking stops short. Leaving the valid contact surface terminates with `outside_contact_domain` (`R` to reset).
@@ -114,7 +175,7 @@ Open **[http://127.0.0.1:8927/?mode=sync](http://127.0.0.1:8927/?mode=sync)** fo
 
 | Subsystem | Asset File(s) | Alignment & Representation | Scope / Calibration Boundary |
 |---|---|---|---|
-| **3DGS Visual Background** | `iteration_50000.pth` + `calibration.json` | Loaded by native `StreetGaussianModel` (`roadworld/sc_scene.py`); `world_from_gaussian` & `ego_from_camera` in `road_world`. Sky cubemap converts SG linear RGB to SC logits at load time (`--camera-config` supports `"checkpoint_format": "street_crafter"` for native SC logits). | Trained on frames `[0, 198]`; static background + sky only (`recorded_actors: "disabled"`). No StreetCrafter training or off-track distillation. Dynamic ego/front meshes are depth-composited in `roadworld/composite.py`. |
+| **3DGS Visual Background** | `iteration_50000.pth` + `calibration.json` | Loaded directly by `roadworld/gpu/checkpoint.py` via gsplat; `world_from_gaussian` & `ego_from_camera` in `road_world`. Sky cubemap converts SG linear RGB to SC logits at load time (`--camera-config` supports `"checkpoint_format": "street_crafter"` for native SC logits). | Trained on frames `[0, 198]`; static background + sky only (`recorded_actors: "disabled"`). No StreetCrafter training or off-track distillation. Dynamic vehicles are depth-composited by `roadworld/gpu/vehicles.py` and CUDA. |
 | **Physical Contact Surface** | `contact_mesh.npz` + `coverage.npz` | Piecewise-planar triangle mesh & height/normal lookup grid fitted from frames `0..80` (excluding holdout `[10..70]` and tracked dynamic boxes). `material_ids`: `0` asphalt, `1` steep right-edge curb, `2` right shoulder. | Valid domain `X ∈ [4.0, 96.0] m`, `Y ∈ [-3.05, 8.25] m`; right shoulder for `x > 55 m` is excluded. Road friction is unmeasured (`material_friction_measurement: null`). |
 | **Geometric LiDAR Surface** | `visible_surface.npz` | `250,321` voxel-fitted surfels (`0.20 m` spacing) intersected via Numba BVH (`roadworld/lidar.py`) together with the front actor proxy mesh. | **Uncalibrated geometry preview** (`hardware_calibrated: false`). Virtual beam schedule; misses report `unknown_coverage` or `outside_valid_domain` rather than measured no-return truth. |
 
@@ -132,7 +193,7 @@ All simulation timestamps are measured in simulation seconds from run start (`ru
 
 ## Pluggable Components & Protocol v1
 
-Without `--components`, the service loads `streetcrafter`, `physx`, and `manual`. Passing `--components components.json` selects any subset independently; `/api/status` reports the active providers. Custom providers use `python_module:factory` installed in the service environment and may pass keyword `options`.
+The defaults are `physx` and `manual`. A point package uses `points` or `projective` if matching calibrated imagery is present. Raw Gaussian packages retain the `streetcrafter` provider name for direct gsplat inference. Fitted layers use `layered`. Override any slot with `--components components.json`. Only trusted local startup configuration can name a Python factory. Read `/api/status?world=<id>` for the active providers.
 
 ```json
 {
@@ -148,9 +209,9 @@ Without `--components`, the service loads `streetcrafter`, `physx`, and `manual`
 
 | Role | Default Built-in | Built-in / Repository Alternatives | Factory Interface (`roadworld.protocol` v1) |
 |---|---|---|---|
-| `renderer` | `streetcrafter` (`StreetGaussianRenderer` + `composite.py`) | `roadworld.mesh_camera:open_camera` (`Pyrender` headless EGL/OSMesa rendering `contact_mesh.npz` directly for geometry-only closed-loop comparison) | `factory(package, manifest, calibration, *, checkpoint=None, **options) -> (camera, asset_status)`. Camera exposes `width`, `height`, `K`, and `draw(world_from_ego, sample_time_s, *, world_from_camera=None) -> CameraFrame` (`uint8` RGB, metric optical depth `depth_z_m`, `alpha`, pose, timestamp). Dynamic vehicle compositing and JPEG encoding stay unified in `roadworld/engines.py`. |
+| `renderer` | `points` / `projective` / `streetcrafter` / `layered` / `scenery` / `district` with GPU output | `roadworld.mesh_camera:open_camera` (`Pyrender` headless EGL/OSMesa rendering `contact_mesh.npz` directly for geometry-only closed-loop comparison) | `factory(package, manifest, calibration, *, checkpoint=None, **options) -> (camera, asset_status)`. Camera exposes `width`, `height`, `K`, and `draw(world_from_ego, sample_time_s, *, world_from_camera=None) -> CameraFrame` (`uint8` RGB, metric optical depth `depth_z_m`, `alpha`, pose, timestamp). Dynamic vehicle compositing and JPEG encoding stay unified in `roadworld/engines.py`. |
 | `simulator` | `physx` (`NVIDIA PhysX 5 Vehicle2` + rigid obstacle boxes + reverse gear) | `roadworld.chrono_adapter:ChronoSimulator` (`Project Chrono` `HMMWV_Full`, rigid tires, Bullet collision, `1 ms` internal step inside `10 ms` platform step, isolated Python 3.12 subprocess; forward only) | `factory(vertices, triangles, spawn, yaw, *, actors, **options) -> sim`. Exposes `state() -> WorldState`, `step(control: VehicleControl, dt_s) -> WorldState`, `set_actor_target(actor_id, position, yaw)`, `close()`, and optional `supports_reverse`. Fresh instance per session/reset. |
-| `control_source` | `manual` (Web cockpit keyboard/touch) | `external` (independent process over synchronous HTTP `/advance`) or custom `module:factory` in-process planner *(reserved for third-party planners)* | In-process: `factory(**options) -> plan(observation)`. Invoked on the next control tick after each delivered camera frame with `run_id`, `tick`, `time_s`, `vehicle` (with `bus`), `camera` (`stamp`, `jpeg`), and latest delivered `lidar` (nullable); returns `VehicleControl` or dict. External: create a `synchronous_mode: true` session, call `/advance` once without `control` for the initial frame, then step with `run_id`, `expected_tick`, and `control`. |
+| `control_source` | `manual` (Web cockpit keyboard/touch) | `external` (independent process over synchronous HTTP `/advance`) or custom `module:factory` in-process planner | In-process: `factory(**options) -> plan(observation)`. Invoked on the next control tick after each delivered camera frame with `run_id`, `tick`, `time_s`, `vehicle` (with `bus`), `camera` (`stamp`, `jpeg`), and latest delivered `lidar` (nullable); returns `VehicleControl` or dict. External: create a `synchronous_mode: true` session, call `/advance` once without `control` for the initial frame, then step with `run_id`, `expected_tick`, and `control`. |
 
 ### Protocol v1 Summary (`roadworld/protocol.py`)
 
@@ -183,21 +244,19 @@ python -m tools.compare_backends \
 
 ---
 
-## Road Asset Inspection Preview
+## Spatial and Gaussian inspection
 
-The cockpit **Road Assets** link opens an interactive browser viewer (`web/preview`) that displays the static 3DGS background PLY (`Spark`), the PhysX contact triangle mesh (`.glb`), or both overlaid from the same camera pose. Clicking the mesh queries the simulated road elevation and surface normal via `/api/road/surface`; on Waymo `002`, the curb shortcut jumps directly to a steep right-edge contact sample.
+Open 探索空间 from the library. WebGL 2 reads versioned points, finite oriented surfels and contact triangles. Pick a surfel to inspect its original support count, normal and radius. A mesh click queries simulation ground height. 自由漫游 renders the world's own static camera. Select pixels to export the observation and a 3D measurement.
 
-Build the local preview bundle once inside a checkout that has the StreetCrafter environment and road package ready:
+For Gaussian worlds, use the npm build above, then export a matching Spark preview from an installed StreetCrafter environment. The following example keeps the optional GLB exporter dependency separate.
 
 ```bash
-npm ci --prefix web/preview
-npm run build --prefix web/preview
 ./.deps/sc-env/bin/python -m pip install --target .runtime/preview-python --no-deps 'trimesh==4.8.3'
-PYTHONPATH="$PWD/.runtime/preview-python" ./.deps/sc-env/bin/python -m tools.build_preview
-./drive.sh
+PYTHONPATH="$PWD/.runtime/preview-python" ./.deps/sc-env/bin/python -m tools.build_preview --versioned --road assets/waymo002-v1
+./studio.sh --port 8930
 ```
 
-`tools/build_preview.py` writes fingerprinted assets under `web/preview/data/` (Waymo `002` PLY is ~147 MiB; requires WebGL2). The viewer verifies that the preview's road package, contact mesh, and checkpoint SHA-256 digests match the running simulator. Free-camera views far from the capture trajectory may exhibit holes or blur; closed-loop driving cameras continue to use `StreetCrafter`.
+The exporter writes `web/preview/data/<road digest>/`. Studio checks the road, mesh, rigid transform, weights and sky encoding. Spark and the full Gaussian PLY load on demand for 3DGS or overlay inspection. The Waymo 002 PLY is about 147 MiB. Off-trajectory views can contain gaps.
 
 ---
 
@@ -210,15 +269,13 @@ PYTHONPATH="$PWD/.runtime/preview-python" ./.deps/sc-env/bin/python -m tools.bui
 
 ## Scenario Editing & Validation Scopes
 
-Scenario orchestration is split across two explicitly separated scopes so captured-road physics and external OpenDRIVE map validation are never conflated:
+The editor opens a side-vehicle cut-in by default. Use projected centre separation or station difference along a reference path. 驾驶台运行 sends the scenario to the selected world. Paired experiments use their own sessions. A registered replay can use rear-axle distance and a displaced road as a geometry control.
 
-### 1. Captured-Road Lead-Vehicle Braking (`web/scenario-editor/`)
+### 1. Lead braking and OpenX
 
-Open **[http://127.0.0.1:8927/scenario-editor/](http://127.0.0.1:8927/scenario-editor/)** (or click **Scenario Editor** in the cockpit).
+The [braking editor](http://127.0.0.1:8930/scenario-editor/?scene=brake) places two vehicles on supported ground in the selected world. Set initial speed, braking time, deceleration and duration. Keep a version-scoped draft, run `scenario="editor"` and export `roadworld.trace.v1`.
 
-- **Map & physics scope**: Operates directly on the top-down valid coverage tiles of the captured Waymo `002` `contact_mesh.npz`. Users place ego and lead vehicles, configure lead initial speed, brake trigger time, linear deceleration, and duration, and save named drafts in browser storage.
-- **Closed-loop execution & metrics**: Runs inside the main `Session` (`scenario: "editor"`) under manual or external ego control, reporting collision occurrence, minimum center-to-center distance, brake trigger time, and lead stop position (also embedded in `roadworld.trace.v1`).
-- **OpenX exchange (`roadworld/openx.py`)**: Uses `scenariogeneration==0.16.3` to import/export OpenSCENARIO XML 1.0 `.xosc` (two reference vehicles, world-coordinate spawns, immediate initial speed, simulation-time linear braking to standstill, timed stop) and download a companion OpenDRIVE 1.7 `.xodr` schematic reference corridor in the same coordinate frame. Closed-loop tire contact still uses the measured contact mesh; the `.xodr` does not reconstruct real lane or curb topology.
+Exchange covers a two-vehicle linear braking subset of OpenSCENARIO 1.0. The OpenDRIVE 1.7 reference is a schematic corridor. Contact uses the selected package mesh. Surveyed lane and curb topology require independent inputs.
 
 ### 2. Standalone `esminiLib + PhysX` Side-Vehicle Cut-In Contrast
 
@@ -239,6 +296,10 @@ This standalone verification path couples `esminiLib v3.12.1` (kinematic NPC lan
 ---
 
 ## Verification Commands & Known Boundaries
+
+For a running GPU lab, use `python -m pytest -q tests`, `node --test tests/*.cjs` and `python tools/verify_studio.py --url http://127.0.0.1:8930 --out .artifacts/studio-check`. Install pytest, Playwright and Google Chrome separately for testing. `tools/verify_transfer.py` can re-run a saved multi-world manifest against localhost. See [verification notes](docs/verification.md) for incomplete results and negative controls.
+
+The following commands exercise the captured Gaussian and esmini environments.
 
 Run the following commands from the repository root (if your machine uses CPU affinity in `.runtime/cpuset`, keep the same cpuset when running `pytest` and `tools/verify_drive.py`):
 

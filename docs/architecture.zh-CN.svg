@@ -1,0 +1,441 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" width="1440" height="900" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">Road World Model　跨世界闭环仿真架构</title>
+  <desc id="desc">世界库把外观、可见几何与接触网格分开。GPU 相机、几何激光雷达和车身总线将观测交给控制器，指令经队列进入动力学，新的姿态决定下一次观测。驾驶对照保持相同历史，另用标线留出点核对空间配准。</desc>
+
+  <defs>
+    <style>
+      .font-sans { font-family: "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Liberation Sans", Helvetica, Arial, sans-serif; }
+      .font-mono { font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .h1 { font-size: 21px; font-weight: 700; fill: #0F172A; letter-spacing: -0.01em; }
+      .subtitle { font-size: 11.7px; font-weight: 400; fill: #475569; }
+      .section-kicker { font-size: 10.4px; font-weight: 700; letter-spacing: 0.055em; }
+      .slot-title { font-size: 13px; font-weight: 700; }
+      .card-title { font-size: 11.8px; font-weight: 700; fill: #0F172A; }
+      .card-title-sm { font-size: 11.1px; font-weight: 700; fill: #0F172A; }
+      .body { font-size: 10.4px; font-weight: 400; fill: #334155; }
+      .body-sm { font-size: 10.2px; font-weight: 400; fill: #475569; }
+      .pill-text { font-size: 9px; font-weight: 700; letter-spacing: 0.02em; }
+      .arrow-label { font-size: 10.2px; font-weight: 700; fill: #0F766E; }
+      .arrow-sub { font-size: 9.4px; font-weight: 500; fill: #334155; }
+      .legend-text { font-size: 9.9px; font-weight: 500; fill: #334155; }
+    </style>
+
+    <!-- Directional Arrowhead Markers -->
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-teal-sm" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.8" markerHeight="5.8" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#B45309"/>
+    </marker>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#BE123C"/>
+    </marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-slate-sm" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#64748B"/>
+    </marker>
+
+    <filter id="soft-shadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2.4" flood-color="#0F172A" flood-opacity="0.05"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect x="0.5" y="0.5" width="1439" height="899" rx="12" fill="#FAFBFD" stroke="#D8E0EA" stroke-width="1"/>
+  <line x1="32" y1="88" x2="1408" y2="88" stroke="#DCE3EC" stroke-width="1"/>
+
+  <!-- ==================== HEADER ==================== -->
+  <text x="34" y="42" class="font-sans h1">Road World Model　跨世界闭环仿真架构</text>
+  <text x="34" y="66" class="font-sans subtitle">版本化世界 · 外观与接触几何分离 · 从相同历史状态分支复跑 · 右手米制坐标系（+X 向前，+Y 向左，+Z 向上）</text>
+
+  <!-- Legend (top right, 2 compact rows) -->
+  <g transform="translate(838, 17)">
+    <rect x="0" y="0" width="570" height="58" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <!-- Row 1: Flows -->
+    <line x1="14" y1="19" x2="40" y2="19" stroke="#0F766E" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
+    <text x="48" y="22.5" class="font-sans legend-text">驾驶闭环</text>
+
+    <line x1="168" y1="15" x2="194" y2="15" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+    <line x1="168" y1="24" x2="194" y2="24" stroke="#B45309" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+    <text x="202" y="22.5" class="font-sans legend-text">视觉与几何输入</text>
+
+    <line x1="364" y1="19" x2="390" y2="19" stroke="#4338CA" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+    <text x="398" y="22.5" class="font-sans legend-text">记录、分支与复跑</text>
+
+    <!-- Row 2: Boundaries -->
+    <rect x="14" y="34" width="24" height="14" rx="3.5" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.4" stroke-dasharray="4 2.5"/>
+    <text x="48" y="44.5" class="font-sans legend-text">可替换组件</text>
+
+    <rect x="168" y="34" width="24" height="14" rx="3.5" fill="#F8FAFC" stroke="#64748B" stroke-width="1.2" stroke-dasharray="3 2.5"/>
+    <text x="202" y="44.5" class="font-sans legend-text">可选组件或离线工具</text>
+
+    <rect x="364" y="34" width="24" height="14" rx="3.5" fill="#FFF1F2" stroke="#BE123C" stroke-width="1.2" stroke-dasharray="3 2.5"/>
+    <text x="398" y="44.5" class="font-sans legend-text">负对照与证据边界</text>
+  </g>
+
+  <!-- ==================== LEFT COLUMN: WORLD CATALOG & REPRESENTATION ==================== -->
+  <g filter="url(#soft-shadow)">
+    <rect x="32" y="104" width="342" height="512" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  </g>
+  <rect x="32" y="104" width="342" height="32" rx="10" fill="#F1F5F9"/>
+  <rect x="32" y="126" width="342" height="10" fill="#F1F5F9"/>
+  <line x1="32" y1="136" x2="374" y2="136" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="46" y="124" class="font-sans section-kicker" fill="#334155">世界库与场景表征</text>
+  <text x="362" y="124" text-anchor="end" class="font-mono" font-size="9.0" fill="#64748B">SHA-256</text>
+
+  <!-- Multi-Source Ingestion Card -->
+  <rect x="46" y="145" width="314" height="71" rx="7" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
+  <text x="58" y="164" class="font-sans card-title">米制数据接入与标定</text>
+  <text x="58" y="181" class="font-sans body-sm">• 激光点云与实拍图像 · 相机内外参与采集时刻</text>
+  <text x="58" y="195" class="font-sans body-sm">• 自车轨迹 · 航测与地图 · Blender 程序化资产</text>
+  <text x="58" y="210" class="font-mono" font-size="8.9" fill="#0F172A">→ 道路、几何与外观分别绑定版本和摘要</text>
+
+  <!-- Split Connector (clean clearance above arrowhead) -->
+  <line x1="203" y1="216" x2="203" y2="245" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrow-slate-sm)"/>
+  <rect x="115" y="220" width="176" height="15" rx="7.5" fill="#E2E8F0"/>
+  <text x="203" y="230.5" text-anchor="middle" class="font-sans" font-size="8.9" font-weight="700" fill="#334155">分层构建</text>
+
+  <!-- Card A: Visual & Appearance -->
+  <rect x="46" y="248" width="314" height="132" rx="8" fill="#EFF6FF" stroke="#60A5FA" stroke-width="1.4"/>
+  <rect x="46" y="248" width="314" height="25" rx="8" fill="#DBEAFE"/>
+  <rect x="46" y="265" width="314" height="8" fill="#DBEAFE"/>
+  <text x="58" y="264.5" class="font-sans card-title-sm" fill="#1D4ED8">A. 视觉与外观</text>
+  <text x="348" y="264.5" text-anchor="end" class="font-sans pill-text" fill="#2563EB">任务相机</text>
+
+  <text x="58" y="289" class="font-sans body-sm">• 标定照片投影 · 分块加载实景城市网格</text>
+  <text x="58" y="305" class="font-sans body-sm">• 3DGS 读取 SG、StreetCrafter 权重或用 gsplat 训练</text>
+  <text x="58" y="321" class="font-sans body-sm">• 车体坐标系点云 · 多视角遮罩约束颜色与透明度</text>
+  <text x="58" y="337" class="font-sans body-sm">• 局部补色 · 保存像素来源与缺失区域</text>
+  <rect x="56" y="347" width="294" height="24" rx="5" fill="#DBEAFE"/>
+  <text x="203" y="362.5" text-anchor="middle" class="font-sans" font-size="9.3" font-weight="700" fill="#1E40AF">修改外观时保持接触网格不变</text>
+
+  <!-- Card B: Physical & Optical Geometry -->
+  <rect x="46" y="390" width="314" height="172" rx="8" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.4"/>
+  <rect x="46" y="390" width="314" height="25" rx="8" fill="#FEF3C7"/>
+  <rect x="46" y="407" width="314" height="8" fill="#FEF3C7"/>
+  <text x="58" y="406.5" class="font-sans card-title-sm" fill="#92400E">B. 几何感知与物理接触</text>
+  <text x="348" y="406.5" text-anchor="end" class="font-sans pill-text" fill="#B45309">几何</text>
+
+  <!-- Sub-card B1: Visible Surfels / Optical Geometry -->
+  <rect x="56" y="423" width="294" height="58" rx="6" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.1"/>
+  <text x="66" y="440" class="font-sans card-title-sm" fill="#78350F">可见表面</text>
+  <text x="340" y="440" text-anchor="end" class="font-sans pill-text" fill="#B45309">BVH 扫描</text>
+  <text x="66" y="456" class="font-sans body-sm">定向面元、三角网格与动态车辆表面</text>
+  <text x="66" y="471" class="font-sans body-sm">按光束发射时刻求交，独立于相机颜色</text>
+
+  <!-- Sub-card B2: Contact Mesh & Coverage -->
+  <rect x="56" y="489" width="294" height="64" rx="6" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.1"/>
+  <text x="66" y="506" class="font-sans card-title-sm" fill="#78350F">道路网格与支撑范围</text>
+  <text x="340" y="506" text-anchor="end" class="font-sans pill-text" fill="#B45309">物理接触</text>
+  <text x="66" y="522" class="font-sans body-sm">道路和路缘三角面 · 车辆碰撞体</text>
+  <text x="66" y="538" class="font-sans body-sm">标明支撑范围，越界查询时中断并记录位置</text>
+
+  <!-- Non-Delivered Scope Guardrail -->
+  <rect x="46" y="570" width="314" height="36" rx="6" fill="#FFF1F2" stroke="#FECDD3" stroke-width="1.1" stroke-dasharray="3 2.5"/>
+  <text x="56" y="585" class="font-sans" font-size="9.0" font-weight="700" fill="#9F1239">证据边界</text>
+  <text x="56" y="599" class="font-sans" font-size="9.0" fill="#475569">补出的颜色不能证明深度、轮胎接触或未观测的几何。</text>
+
+  <!-- ==================== RIGHT ZONE: CLOSED-LOOP RUNTIME ==================== -->
+  <g filter="url(#soft-shadow)">
+    <rect x="418" y="104" width="990" height="512" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  </g>
+  <rect x="418" y="104" width="990" height="32" rx="10" fill="#F1F5F9"/>
+  <rect x="418" y="126" width="990" height="10" fill="#F1F5F9"/>
+  <line x1="418" y1="136" x2="1408" y2="136" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="432" y="124" class="font-sans section-kicker" fill="#0F766E">闭环仿真　·　三类可替换组件</text>
+  <text x="1394" y="124" text-anchor="end" class="font-mono" font-size="9.2" fill="#475569">Session 时钟与控制指令队列</text>
+
+  <!-- ========== SLOT 1: PLUGGABLE RENDERER ========== -->
+  <rect x="442" y="148" width="452" height="134" rx="8" fill="#FAFCFF" stroke="#2563EB" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <rect x="443" y="149" width="450" height="25" rx="7" fill="#EFF6FF"/>
+  <text x="456" y="166" class="font-sans slot-title" fill="#1D4ED8">1. 渲染器</text>
+  <rect x="762" y="154" width="122" height="16" rx="8" fill="#DBEAFE"/>
+  <text x="823" y="165" text-anchor="middle" class="font-mono" font-size="8.8" font-weight="700" fill="#1E40AF">renderer</text>
+
+  <!-- Built-in GPU Visual Backend -->
+  <rect x="454" y="182" width="234" height="90" rx="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3"/>
+  <rect x="462" y="189" width="48" height="14" rx="3.5" fill="#2563EB"/>
+  <text x="486" y="199" text-anchor="middle" class="font-sans" font-size="8.2" font-weight="700" fill="#FFFFFF">内置</text>
+  <text x="516" y="200" class="font-sans card-title-sm">GPU 任务相机</text>
+  <text x="462" y="218" class="font-sans body-sm">• EGL / OpenGL 网格光栅化</text>
+  <text x="462" y="234" class="font-sans body-sm">• CUDA 点云与图像投影</text>
+  <text x="462" y="250" class="font-sans body-sm">• gsplat 高斯渲染与实拍融合</text>
+  <text x="462" y="265" class="font-sans" font-size="8.8" fill="#1E40AF">10 Hz · 曝光 20 ms · 交付延迟 20 ms</text>
+
+  <!-- Arrow: GPU Backend -> Depth Compositor -->
+  <line x1="688" y1="227" x2="706" y2="227" stroke="#2563EB" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+
+  <!-- Depth Compositor & nvJPEG -->
+  <rect x="708" y="182" width="176" height="90" rx="6" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.1"/>
+  <text x="718" y="200" class="font-sans card-title-sm">按深度合成</text>
+  <text x="718" y="218" class="font-sans body-sm">• 动态车身与车轮</text>
+  <text x="718" y="234" class="font-sans body-sm">• 车体可见部分的外观</text>
+  <text x="718" y="250" class="font-sans body-sm">• nvJPEG 编码</text>
+  <text x="718" y="265" class="font-sans" font-size="8.8" fill="#475569">→ 交付 JPEG</text>
+
+  <!-- Independent BVH Geometric LiDAR (OUTSIDE Renderer slot!) -->
+  <rect x="442" y="290" width="452" height="46" rx="7" fill="#FFFDF7" stroke="#D97706" stroke-width="1.3"/>
+  <text x="454" y="308" class="font-sans card-title-sm" fill="#92400E">几何激光雷达</text>
+  <rect x="748" y="296" width="136" height="15" rx="7.5" fill="#FEF3C7"/>
+  <text x="816" y="306.5" text-anchor="middle" class="font-sans pill-text" fill="#92400E">独立传感器</text>
+  <text x="454" y="325" class="font-sans body-sm">BVH 射线与可见表面、动态车辆求交　·　10 Hz　·　交付延迟 30 ms</text>
+
+  <!-- ========== SLOT 2: PLUGGABLE PLANNER / CONTROL SOURCE ========== -->
+  <rect x="988" y="148" width="406" height="188" rx="8" fill="#FAFFFE" stroke="#0F766E" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <rect x="989" y="149" width="404" height="25" rx="7" fill="#CCFBF1"/>
+  <text x="1002" y="166" class="font-sans slot-title" fill="#115E59">2. 规划与控制源</text>
+  <rect x="1238" y="154" width="146" height="16" rx="8" fill="#99F6E4"/>
+  <text x="1311" y="165" text-anchor="middle" class="font-mono" font-size="8.8" font-weight="700" fill="#115E59">control_source</text>
+
+  <!-- Manual -->
+  <rect x="1000" y="182" width="382" height="44" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.3"/>
+  <rect x="1008" y="188" width="48" height="14" rx="3.5" fill="#0F766E"/>
+  <text x="1032" y="198" text-anchor="middle" class="font-sans" font-size="8.2" font-weight="700" fill="#FFFFFF">默认</text>
+  <text x="1062" y="199" class="font-sans card-title-sm">手动驾驶</text>
+  <text x="1008" y="216" class="font-sans body-sm">转向、油门、制动与挡位</text>
+
+  <!-- In-Process Controller -->
+  <rect x="1000" y="233" width="382" height="44" rx="6" fill="#F8FAFC" stroke="#64748B" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <rect x="1008" y="239" width="60" height="14" rx="3.5" fill="#E2E8F0"/>
+  <text x="1038" y="249" text-anchor="middle" class="font-sans" font-size="8.1" font-weight="700" fill="#334155">插件</text>
+  <text x="1074" y="250" class="font-sans card-title-sm" fill="#334155">进程内控制器</text>
+  <text x="1008" y="267" class="font-sans body-sm">带时间戳的观测 → 策略计算 → 控制指令</text>
+
+  <!-- External HTTP Policy -->
+  <rect x="1000" y="284" width="382" height="44" rx="6" fill="#F8FAFC" stroke="#64748B" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <rect x="1008" y="290" width="60" height="14" rx="3.5" fill="#E2E8F0"/>
+  <text x="1038" y="300" text-anchor="middle" class="font-sans" font-size="8.1" font-weight="700" fill="#334155">外部</text>
+  <text x="1074" y="301" class="font-sans card-title-sm" fill="#334155">HTTP 控制器</text>
+  <text x="1008" y="318" class="font-sans body-sm">同步推进，核对运行标识和时钟序号</text>
+
+  <!-- ========== MIDDLE SPINE: SESSION UNIFIED CLOCK, STATE & QUEUE ========== -->
+  <rect x="442" y="378" width="952" height="70" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="2"/>
+
+  <!-- Left Compartment -->
+  <text x="456" y="400" class="font-sans card-title-sm" fill="#115E59">④ 传感器时钟</text>
+  <text x="456" y="417" class="font-sans body-sm">按观测时刻采样自车、车轮与交通车姿态</text>
+  <text x="456" y="434" class="font-sans body-sm">相机 10 Hz · 激光雷达 10 Hz</text>
+
+  <line x1="726" y1="388" x2="726" y2="438" stroke="#99F6E4" stroke-width="1.2"/>
+
+  <!-- Center Compartment -->
+  <text x="740" y="400" class="font-sans card-title-sm" fill="#115E59">③ Session 统一时钟与世界状态</text>
+  <text x="740" y="417" class="font-sans body-sm">物理步 10 ms · 常规控制步 50 ms · 同步步 100 ms</text>
+  <text x="740" y="434" class="font-sans body-sm">车身总线、接触、路面支撑状态与轨迹记录</text>
+
+  <line x1="1126" y1="388" x2="1126" y2="438" stroke="#99F6E4" stroke-width="1.2"/>
+
+  <!-- Right Compartment -->
+  <text x="1140" y="400" class="font-sans card-title-sm" fill="#115E59">② 执行器队列</text>
+  <text x="1140" y="417" class="font-sans body-sm">转向、油门、制动与挡位</text>
+  <text x="1140" y="434" class="font-sans body-sm">指令生效延迟 30 ms</text>
+
+  <!-- ========== SLOT 3: PLUGGABLE SIMULATOR ========== -->
+  <rect x="442" y="490" width="952" height="114" rx="8" fill="#FFFDF7" stroke="#D97706" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <rect x="443" y="491" width="950" height="25" rx="7" fill="#FEF3C7"/>
+  <text x="456" y="508" class="font-sans slot-title" fill="#92400E">3. 仿真器　·　车辆动力学、接触碰撞与交通参与者</text>
+  <rect x="1264" y="496" width="120" height="16" rx="8" fill="#FDE68A"/>
+  <text x="1324" y="507" text-anchor="middle" class="font-mono" font-size="8.8" font-weight="700" fill="#92400E">simulator</text>
+
+  <!-- Default PhysX 5 Vehicle2 -->
+  <rect x="454" y="524" width="320" height="70" rx="6" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3"/>
+  <rect x="462" y="531" width="48" height="14" rx="3.5" fill="#D97706"/>
+  <text x="486" y="541" text-anchor="middle" class="font-sans" font-size="8.2" font-weight="700" fill="#FFFFFF">默认</text>
+  <text x="516" y="542" class="font-sans card-title-sm">NVIDIA PhysX 5 Vehicle2</text>
+  <text x="462" y="560" class="font-sans body-sm">• 每 10 ms 更新轮胎与接触网格的相互作用</text>
+  <text x="462" y="577" class="font-sans body-sm">• 刚体底盘与障碍物碰撞 · 车轮动力学</text>
+
+  <!-- Kinematic Surrounding Actors -->
+  <rect x="786" y="524" width="308" height="70" rx="6" fill="#F8FAFC" stroke="#64748B" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <rect x="794" y="531" width="56" height="14" rx="3.5" fill="#E2E8F0"/>
+  <text x="822" y="541" text-anchor="middle" class="font-sans" font-size="8.1" font-weight="700" fill="#334155">场景</text>
+  <text x="856" y="542" class="font-sans card-title-sm">运动学交通车</text>
+  <text x="794" y="560" class="font-sans body-sm">• 标注轨迹、关键帧与条件切入</text>
+  <text x="794" y="577" class="font-sans body-sm">• 跟驰、制动与连续动作</text>
+
+  <!-- Alt Project Chrono -->
+  <rect x="1106" y="524" width="276" height="70" rx="6" fill="#F8FAFC" stroke="#B45309" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <rect x="1114" y="531" width="28" height="14" rx="3.5" fill="#FEF3C7"/>
+  <text x="1128" y="541" text-anchor="middle" class="font-sans" font-size="8.2" font-weight="700" fill="#92400E">可选</text>
+  <text x="1148" y="542" class="font-sans card-title-sm">Project Chrono</text>
+  <text x="1114" y="560" class="font-sans body-sm">• 可选 HMMWV 动力学模型</text>
+  <text x="1114" y="577" class="font-sans body-sm">• 共用接触网格，车型不同</text>
+
+  <!-- ==================== CLOSED-LOOP PRIMARY ARROWS ==================== -->
+  <!-- Sensor collector bracket: Renderer + BVH LiDAR -> ① Sensor Obs -> Planner -->
+  <path d="M 894 218 L 906 218 L 906 313 L 894 313" fill="none" stroke="#0F766E" stroke-width="1.8"/>
+  <!-- Vehicle bus feed from Session up into Observation collector -->
+  <line x1="906" y1="378" x2="906" y2="321" stroke="#0F766E" stroke-width="1.4" stroke-dasharray="3 2.5" marker-end="url(#arrow-teal-sm)"/>
+  <circle cx="906" cy="234" r="2.8" fill="#0F766E"/>
+  <circle cx="906" cy="313" r="2.3" fill="#0F766E"/>
+  <!-- Primary arrow ① -->
+  <line x1="906" y1="234" x2="984" y2="234" stroke="#0F766E" stroke-width="2.6" marker-end="url(#arrow-teal)"/>
+  <rect x="913" y="196" width="68" height="30" rx="5" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+  <text x="947" y="209.5" text-anchor="middle" class="font-sans arrow-label">① 观测</text>
+  <text x="947" y="221.5" text-anchor="middle" class="font-sans" font-size="8.7" font-weight="600" fill="#0F766E">传感器</text>
+  <text x="947" y="249" text-anchor="middle" class="font-sans arrow-sub">JPEG</text>
+  <text x="947" y="263" text-anchor="middle" class="font-sans arrow-sub">激光扫描</text>
+  <text x="947" y="277" text-anchor="middle" class="font-sans arrow-sub">车身总线</text>
+
+  <!-- ② Planner -> Session Actuation Queue -->
+  <line x1="1264" y1="336" x2="1264" y2="374" stroke="#0F766E" stroke-width="2.6" marker-end="url(#arrow-teal)"/>
+  <rect x="1164" y="346" width="90" height="21" rx="4" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+  <text x="1209" y="360" text-anchor="middle" class="font-sans arrow-label">② 控制</text>
+
+  <!-- Session Queue -> Simulator -->
+  <line x1="1264" y1="448" x2="1264" y2="486" stroke="#0F766E" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
+  <text x="1254" y="472" text-anchor="end" class="font-sans arrow-sub">指令在物理步边界生效</text>
+
+  <!-- ③ Simulator -> Session World State -->
+  <line x1="600" y1="490" x2="600" y2="452" stroke="#0F766E" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
+  <text x="610" y="473" class="font-sans arrow-sub">③ 新状态　车姿、轮胎和接触</text>
+
+  <!-- ④ Session -> BVH LiDAR & Renderer (branched cleanly to both sensors) -->
+  <line x1="600" y1="378" x2="600" y2="340" stroke="#0F766E" stroke-width="2.6" marker-end="url(#arrow-teal)"/>
+  <path d="M 600 358 L 429 358 L 429 246 L 438 246" fill="none" stroke="#0F766E" stroke-width="1.9" marker-end="url(#arrow-teal-sm)"/>
+  <circle cx="600" cy="358" r="2.6" fill="#0F766E"/>
+  <rect x="610" y="347" width="166" height="21" rx="4" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+  <text x="693" y="361" text-anchor="middle" class="font-sans arrow-label">④ 按时刻采样状态</text>
+
+  <!-- ==================== ASSET-TO-RUNTIME CONNECTORS (LEFT -> RIGHT) ==================== -->
+  <!-- Visual & Appearance -> GPU Renderer (clean top gutter, zero crossings) -->
+  <path d="M 360 276 L 396 276 L 396 216 L 450 216" fill="none" stroke="#2563EB" stroke-width="1.9" marker-end="url(#arrow-blue)"/>
+
+  <!-- Visible Surfels / Optical Geometry -> Independent BVH LiDAR (invisible white halo only across x=429 inside white Runtime card) -->
+  <line x1="421" y1="314" x2="437" y2="314" stroke="#FFFFFF" stroke-width="5.2"/>
+  <path d="M 350 452 L 396 452 L 396 314 L 438 314" fill="none" stroke="#B45309" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+
+  <!-- Contact Mesh -> Simulator (straight horizontal, zero crossings) -->
+  <path d="M 350 546 L 450 546" fill="none" stroke="#B45309" stroke-width="1.9" marker-end="url(#arrow-amber)"/>
+
+  <!-- ==================== BOTTOM-LEFT: SCENARIO AUTHORING & TOOLING BOUNDARIES ==================== -->
+  <g filter="url(#soft-shadow)">
+    <rect x="32" y="650" width="582" height="226" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  </g>
+  <rect x="32" y="650" width="582" height="30" rx="10" fill="#F0FDFA"/>
+  <rect x="32" y="670" width="582" height="10" fill="#F0FDFA"/>
+  <line x1="32" y1="680" x2="614" y2="680" stroke="#CCFBF1" stroke-width="1"/>
+  <text x="46" y="669" class="font-sans section-kicker" fill="#0F766E">场景编排、格式交换与离线工具</text>
+
+  <!-- Platform Authoring Card -->
+  <rect x="46" y="690" width="554" height="98" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.1"/>
+  <text x="58" y="708" class="font-sans card-title">世界、车辆和驾驶干预</text>
+  <rect x="492" y="696" width="98" height="15" rx="7.5" fill="#CCFBF1"/>
+  <text x="541" y="706.5" text-anchor="middle" class="font-sans pill-text" fill="#115E59">场景输入</text>
+  <text x="58" y="726" class="font-sans body-sm">• 在世界库选择道路与外观，在三维空间放置车辆、设置运动方式、绑定单体外观</text>
+  <text x="58" y="742" class="font-sans body-sm">• 用中文或时间轴编辑场景，设置提前制动、转向等驾驶对照</text>
+
+  <!-- Experimental validation strip -->
+  <rect x="56" y="752" width="534" height="26" rx="5" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1" stroke-dasharray="3.5 2.5"/>
+  <rect x="64" y="758" width="76" height="14" rx="3" fill="#E2E8F0"/>
+  <text x="102" y="768" text-anchor="middle" class="font-sans" font-size="8.0" font-weight="700" fill="#334155">事件序列</text>
+  <text x="148" y="768.5" class="font-sans body-sm">组内条件同时满足，任一组持续达标即可触发调速或横移</text>
+
+  <!-- Bottom Row: Limited OpenX/esminiLib vs Preview/Offline -->
+  <rect x="46" y="796" width="286" height="68" rx="7" fill="#F8FAFC" stroke="#64748B" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="56" y="813" class="font-sans card-title-sm" fill="#334155">OpenX 与 esminiLib</text>
+  <rect x="218" y="802" width="104" height="14" rx="7" fill="#E2E8F0"/>
+  <text x="270" y="812" text-anchor="middle" class="font-sans" font-size="7.9" font-weight="700" fill="#475569">限定范围</text>
+  <text x="56" y="831" class="font-sans body-sm">• 有限的 OpenSCENARIO / OpenDRIVE 交换</text>
+  <text x="56" y="847" class="font-sans body-sm">• esminiLib 单独执行切入验证</text>
+
+  <rect x="342" y="796" width="258" height="68" rx="7" fill="#F8FAFC" stroke="#64748B" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="352" y="813" class="font-sans card-title-sm" fill="#334155">交互预览与精绘</text>
+  <rect x="526" y="802" width="64" height="14" rx="7" fill="#E2E8F0"/>
+  <text x="558" y="812" text-anchor="middle" class="font-sans" font-size="7.9" font-weight="700" fill="#475569">独立工具</text>
+  <text x="352" y="831" class="font-sans body-sm">• Three.js 与 Spark 用于三维交互</text>
+  <text x="352" y="847" class="font-sans body-sm">• Blender Cycles 用于离线精绘</text>
+
+  <!-- Connector: Scenario Authoring -> Simulator Kinematic Actors (terminates cleanly at Kinematic Actors card bottom y=596) -->
+  <line x1="884" y1="600" x2="884" y2="610" stroke="#FFFFFF" stroke-width="4.5"/>
+  <path d="M 556 650 L 556 633 L 884 633 L 884 598" fill="none" stroke="#475569" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arrow-slate)"/>
+  <rect x="654" y="624" width="132" height="17" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="0.9"/>
+  <text x="720" y="636" text-anchor="middle" class="font-sans" font-size="9.0" font-weight="600" fill="#334155">场景与交通车输入</text>
+
+  <!-- ==================== BOTTOM-RIGHT: REPRODUCIBLE CAUSAL EXPERIMENTS & EVIDENCE BOUNDARIES ==================== -->
+  <g filter="url(#soft-shadow)">
+    <rect x="634" y="650" width="774" height="226" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  </g>
+  <rect x="634" y="650" width="774" height="30" rx="10" fill="#EEF2FF"/>
+  <rect x="634" y="670" width="774" height="10" fill="#EEF2FF"/>
+  <line x1="634" y1="680" x2="1408" y2="680" stroke="#C7D2FE" stroke-width="1"/>
+  <text x="648" y="669" class="font-sans section-kicker" fill="#3730A3">可复现实验与证据</text>
+  <rect x="1282" y="657" width="112" height="16" rx="8" fill="#E0E7FF"/>
+  <text x="1338" y="668" text-anchor="middle" class="font-sans pill-text" fill="#3730A3">导出与复跑</text>
+
+  <!-- Left Sub-Zone: Causal Prefix Forking Schematic -->
+  <rect x="648" y="690" width="428" height="174" rx="7" fill="#FAFBFF" stroke="#C7D2FE" stroke-width="1.1"/>
+  <text x="660" y="707" class="font-sans card-title-sm" fill="#312E81">两种独立对照</text>
+  <text x="1064" y="707" text-anchor="end" class="font-sans" font-size="9.1" fill="#4338CA">驾驶决策与空间配准</text>
+
+  <!-- Independent controls for decisions and registration -->
+  <rect x="660" y="718" width="122" height="58" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.4"/>
+  <rect x="660" y="784" width="122" height="58" rx="6" fill="#FFF5F7" stroke="#E58CA1" stroke-width="1.1" stroke-dasharray="4 2.5"/>
+  <text x="721" y="735" text-anchor="middle" class="font-sans card-title-sm" fill="#312E81">相同世界版本</text>
+  <text x="721" y="750" text-anchor="middle" class="font-sans card-title-sm" fill="#312E81">与物理历史</text>
+  <text x="721" y="801" text-anchor="middle" class="font-sans body-sm" fill="#9F1239">留出标线点</text>
+  <text x="721" y="816" text-anchor="middle" class="font-sans body-sm" fill="#9F1239">与实测图像</text>
+  <text x="721" y="766" text-anchor="middle" class="font-mono" font-size="8.6" fill="#4338CA">0 ≤ t ≤ 分叉时刻</text>
+  <text x="721" y="832" text-anchor="middle" class="font-sans" font-size="8.6" fill="#9F1239">测量参考系</text>
+
+  <!-- Fork Branches -->
+  <!-- Upper fork: Decision Contrast -->
+  <path d="M 782 747 H 818" fill="none" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal-sm)"/>
+  <!-- Spatial control uses a separate measurement -->
+  <path d="M 782 813 H 818" fill="none" stroke="#BE123C" stroke-width="1.6" stroke-dasharray="4 2.5" marker-end="url(#arrow-rose)"/>
+
+  <!-- Decision Contrast Box -->
+  <rect x="822" y="718" width="242" height="58" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.3"/>
+  <rect x="830" y="724" width="102" height="14" rx="3.5" fill="#0F766E"/>
+  <text x="881" y="734" text-anchor="middle" class="font-sans" font-size="8.0" font-weight="700" fill="#FFFFFF">驾驶决策对照</text>
+  <text x="830" y="752" class="font-sans body-sm">正常接近与提前制动</text>
+  <text x="830" y="767" class="font-sans" font-size="9.0" fill="#475569">从发令、生效到运动分歧，逐时刻比较响应</text>
+
+  <!-- Registration Negative Control Box -->
+  <rect x="822" y="784" width="242" height="58" rx="6" fill="#FFF1F2" stroke="#BE123C" stroke-width="1.2" stroke-dasharray="4 2.5"/>
+  <rect x="830" y="790" width="102" height="14" rx="3.5" fill="#BE123C"/>
+  <text x="881" y="800" text-anchor="middle" class="font-sans" font-size="8.0" font-weight="700" fill="#FFFFFF">配准负对照</text>
+  <text x="830" y="818" class="font-sans body-sm">将路网向左平移 1 m</text>
+  <text x="830" y="833" class="font-sans" font-size="9.0" fill="#9F1239">相对留出分界线复核越线残差</text>
+
+  <!-- Footer inside Forking Box -->
+  <text x="862" y="856" text-anchor="middle" class="font-sans" font-size="8.9" font-weight="600" fill="#3730A3">比较驾驶决策时保持配准不变，改变路网只用于检查空间误差。</text>
+
+  <!-- Right Sub-Zone: Cross-World Verification + Explicit Evidence Boundaries -->
+  <rect x="1086" y="690" width="308" height="96" rx="7" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1.1"/>
+  <text x="1098" y="708" class="font-sans card-title-sm" fill="#312E81">跨世界复验</text>
+  <text x="1098" y="726" class="font-sans body-sm">• 在其他道路复跑与左右镜像</text>
+  <text x="1098" y="742" class="font-sans body-sm">• 同机位核对图像与遮挡</text>
+  <text x="1098" y="758" class="font-sans body-sm">• 对照留出实拍与空间残差</text>
+  <text x="1098" y="774" class="font-sans body-sm">• 从记录的输入重建驾驶过程</text>
+
+  <rect x="1086" y="794" width="308" height="70" rx="7" fill="#FFFBEB" stroke="#D97706" stroke-width="1.3"/>
+  <text x="1098" y="812" class="font-sans card-title-sm" fill="#92400E">结论适用范围</text>
+  <rect x="1320" y="800" width="64" height="14" rx="7" fill="#FEF3C7"/>
+  <text x="1352" y="810" text-anchor="middle" class="font-sans" font-size="8.0" font-weight="700" fill="#92400E">边界</text>
+  <text x="1098" y="829" class="font-sans body-sm">• 标明未观测区域和提前中断</text>
+  <text x="1098" y="845" class="font-sans body-sm">• 事件触发不等于配准准确</text>
+  <text x="1106" y="857" class="font-sans" font-size="8.6" fill="#78350F">分开检查物理时刻与事件回调时刻。</text>
+
+  <!-- ==================== RUNTIME <-> EXPERIMENTS CONNECTORS (UNOBSTRUCTED SHAFTS) ==================== -->
+  <!-- Fork & Replay (upward dashed Indigo, pill cleanly beside shaft) -->
+  <line x1="972" y1="650" x2="972" y2="620" stroke="#4338CA" stroke-width="1.8" stroke-dasharray="4 2.5" marker-end="url(#arrow-indigo)"/>
+  <rect x="982" y="624" width="124" height="17" rx="4" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="0.9"/>
+  <text x="1044" y="636" text-anchor="middle" class="font-sans" font-size="9.0" font-weight="600" fill="#3730A3">从同一状态分支</text>
+
+  <!-- Trace & Sensor Feedback (downward solid Indigo, pill cleanly beside shaft) -->
+  <line x1="1202" y1="616" x2="1202" y2="646" stroke="#4338CA" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+  <rect x="1212" y="624" width="142" height="17" rx="4" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="0.9"/>
+  <text x="1283" y="636" text-anchor="middle" class="font-sans" font-size="9.0" font-weight="600" fill="#3730A3">轨迹和传感器记录</text>
+</svg>
