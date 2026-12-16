@@ -130,12 +130,31 @@ export async function cancelSynthesizeJob(jobId) {
   return apiJson(`/api/synthesize/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", body: {} });
 }
 
+/* Task A2 Evaluation Matrix & Causal Forensics APIs */
+export async function listEvaluateJobs() {
+  return apiJson("/api/evaluate/jobs");
+}
+
+export async function submitEvaluateJob(spec) {
+  return apiJson("/api/evaluate/jobs", { method: "POST", body: spec });
+}
+
+export async function getEvaluateJob(jobId) {
+  return apiJson(`/api/evaluate/jobs/${encodeURIComponent(jobId)}`);
+}
+
+export async function cancelEvaluateJob(jobId) {
+  return apiJson(`/api/evaluate/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", body: {} });
+}
+
 export async function probeA1Capabilities() {
   const caps = {
     modelHub: false,
     synthesizeJobs: false,
+    evalMatrix: false,
     models: [],
     jobs: [],
+    evalJobs: [],
   };
   try {
     const m = await listModels();
@@ -150,6 +169,13 @@ export async function probeA1Capabilities() {
     caps.jobs = Array.isArray(j?.jobs) ? j.jobs : [];
   } catch {
     caps.synthesizeJobs = false;
+  }
+  try {
+    const ej = await listEvaluateJobs();
+    caps.evalMatrix = true;
+    caps.evalJobs = Array.isArray(ej?.jobs) ? ej.jobs : [];
+  } catch {
+    caps.evalMatrix = false;
   }
   return caps;
 }

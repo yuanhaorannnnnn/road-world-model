@@ -6,7 +6,10 @@
 
 Roadworld is a local high-fidelity road world platform supporting both large-scale real-city 3D modeling and vehicle-capture neural reconstruction behind one unified world standard. The same world assets, procedural scenario editor and GPU/physics/sensor kernel power traceable closed-loop algorithm evaluation as well as programmatic batch generation of labeled synthetic training data.
 
-- **Drive** with a keyboard, touch controls or a planner. Vehicle motion changes subsequent camera and geometric LiDAR observations.
+- **Four-workspace Studio v2** (`Worlds` / `Studio` / `Evaluate` / `Synthesize`): switch seamlessly between the 7.03 km Zürich city district, captured Waymo segments and procedural worlds for 3D exploration, scenario authoring, 10 Hz closed-loop driving, model evaluation and synthetic batch generation.
+- **Model Hub & anti-shortcut probes** ([API & recipe guide](examples/task-a1.md)): attach human, rule, built-in plugin or allowlisted local HTTP external trained policies (`--model-endpoint`) with SHA-256 session binding and a 5-condition sensor intervention probe to flag ego-status shortcuts.
+- **Synthetic data factory** (`Synthesize` and `tools/synthesize_batch.py`): sweep variations on the exact same GPU/PhysX kernel to export synchronized multi-camera RGB, metric depth, LiDAR, 2D/3D boxes, 16-bit instance masks, trajectories and per-pixel source guardrails, independently readback-verified before ZIP download.
+- **Drive** with a keyboard, touch controls or a planner. Vehicle motion changes subsequent camera and geometric LiDAR observations, with rigid 6-DoF chassis pitch/roll coupled into sensor extrinsics.
 - **Arrange traffic** with [conditional events](docs/traffic-events.md), a [reference path and IDM following](docs/traffic-motion.md). Compare a heading adjustment with continuous path following.
 - **Review repairs** using two self-contained synthetic examples. Open the [repair viewer](docs/repair-archive.md) from the library to compare withheld views and inspect pixel sources.
 - **Inspect** trajectories, gaps, contact triangles and oriented surfels. Move the camera independently, trace a pixel into 3D, compare projections across two cameras or export a textured single-sided GLB.
