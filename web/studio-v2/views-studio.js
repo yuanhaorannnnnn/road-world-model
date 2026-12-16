@@ -3,6 +3,7 @@ import {
   advanceDriveSession,
   createDriveSession,
   deleteDriveSession,
+  setLidarMode,
   worldQuery,
 } from "./api.js";
 
@@ -19,6 +20,8 @@ export function createStudioView(ctx) {
     tick: 0,
     camera: "cockpit",
     scenario: "straight",
+    lidarMode: null,
+    lidarBusy: false,
     running: false,
     paused: true,
     frameUrl: null,
@@ -223,6 +226,10 @@ export function createStudioView(ctx) {
               <option value="collision" ${state.scenario === "collision" ? "selected" : ""}>静止障碍</option>
               <option value="solo" ${state.scenario === "solo" ? "selected" : ""}>单车自由</option>
             </select>
+            <select class="te-select mono" data-action="drive-lidar-mode" aria-label="LiDAR 返回模型" style="width:146px;height:29px;font-size:11px" ${state.lidarBusy ? "disabled" : ""}>
+              <option value="geometric" ${(state.lidarMode || ctx.state.status?.lidar?.mode || "geometric") === "geometric" ? "selected" : ""}>LiDAR: 几何</option>
+              <option value="physical" ${(state.lidarMode || ctx.state.status?.lidar?.mode || "geometric") === "physical" ? "selected" : ""}>LiDAR: 物理+Raydrop</option>
+            </select>
             <button class="te-btn te-btn-sm" data-modal-title="反事实时间分支 · ${escapeHtml(w?.title || "")}" data-modal-url="/futures.html${qs}">Fork 分叉</button>
           ` : ""}
         </div>
@@ -306,8 +313,12 @@ export function createStudioView(ctx) {
                 </div>
               </div>
               <div class="te-deck-cell">
-                <div class="te-kicker"><span>CHASSIS STATUS</span><span id="hud-contact" class="te-tag te-tag-dark">READY</span></div>
-                <button class="te-btn te-btn-sm" data-action="open-legacy-drive"><span>打开完整驾驶录制台</span><span class="mono">↗</span></button>
+                <div class="te-kicker"><span>CHASSIS & SENSOR</span><span id="hud-contact" class="te-tag te-tag-dark">READY</span></div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                  <span class="te-tag mono">${escapeHtml((ctx.state.status?.physics?.collider_model || "compound").toUpperCase())}</span>
+                  <span class="te-tag ${(state.lidarMode || ctx.state.status?.lidar?.mode) === "physical" ? "te-tag-orange" : ""} mono">LIDAR:${escapeHtml((state.lidarMode || ctx.state.status?.lidar?.mode || "geometric").toUpperCase())}</span>
+                  <button class="te-btn te-btn-sm" data-action="open-legacy-drive"><span>录制台</span><span class="mono">↗</span></button>
+                </div>
               </div>
             </div>
           </div>
@@ -356,6 +367,27 @@ export function createStudioView(ctx) {
     if (camSel) camSel.addEventListener("change", () => { state.camera = camSel.value; if (state.sessionId) startDriveSession(); });
     const scSel = el.querySelector("[data-action='drive-scenario']");
     if (scSel) scSel.addEventListener("change", () => { state.scenario = scSel.value; if (state.sessionId) startDriveSession(); });
+    const lmSel = el.querySelector("[data-action='drive-lidar-mode']");
+    if (lmSel) {
+      lmSel.addEventListener("change", async () => {
+        const nextMode = lmSel.value;
+        state.lidarBusy = true;
+        render();
+        try {
+          const res = await setLidarMode(w, nextMode, state.sessionId);
+          state.lidarMode = res?.lidar_mode || nextMode;
+          if (ctx.state.status?.lidar) {
+            ctx.state.status.lidar = { ...ctx.state.status.lidar, ...(res?.lidar || {}), mode: state.lidarMode };
+          }
+          ctx.toast(`LiDAR 已切换为 ${state.lidarMode === "physical" ? "物理材质 + Raydrop" : "几何最近面"}`);
+        } catch (e) {
+          ctx.toast(`切换 LiDAR 模式失败：${e.message}`);
+        } finally {
+          state.lidarBusy = false;
+          render();
+        }
+      });
+    }
     el.querySelectorAll("[data-modal-url]").forEach((btn) => {
       btn.addEventListener("click", () => ctx.openModal(btn.dataset.modalTitle, btn.dataset.modalUrl));
     });
