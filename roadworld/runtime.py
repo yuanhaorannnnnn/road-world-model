@@ -180,7 +180,7 @@ class Engines:
 class Session:
     def __init__(self, engines, scenario="straight", view="chase", *, synchronous_mode=False, asynchronous_mode=False,
                  recording_root=None, editor=None, maneuver=None, sensors=True, on_physics_sample=None,
-                 traffic=None,appearances=None):
+                 traffic=None,appearances=None,cutin_trigger_ms=None):
         self.engines = engines
         self.synchronous_mode = synchronous_mode
         self.asynchronous_mode = asynchronous_mode
@@ -196,6 +196,7 @@ class Session:
         self.traffic_document = traffic
         self.appearances=appearances or {}
         self.maneuver = maneuver or DEFAULTS
+        self.cutin_trigger_ms = cutin_trigger_ms
         self.sensors = sensors
         self.on_physics_sample = on_physics_sample
         self.physics, actors = self._new_physics(scenario)
@@ -549,7 +550,10 @@ class Session:
             self.journal["events"].append({"type":self.terminal,"time_s":self.elapsed_ms/1000})
             return
         kind = None
-        if self.trigger_ms is None and gap < self.maneuver["trigger_m"]:
+        # Matrix counterfactuals can hold trigger time fixed across policies.
+        ready = (gap < self.maneuver["trigger_m"] if self.cutin_trigger_ms is None
+                 else self.elapsed_ms >= self.cutin_trigger_ms)
+        if self.trigger_ms is None and ready:
             self.trigger_ms = self.elapsed_ms
             kind = "cutin_trigger"
         elif (self.trigger_ms is not None and not self.change_complete

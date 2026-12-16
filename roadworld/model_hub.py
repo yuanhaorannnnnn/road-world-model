@@ -11,6 +11,7 @@ import re
 from threading import Lock
 from time import perf_counter
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from . import image_probe, policy_check, scan_example
 from .protocol import RequestError, control_request, fields, number
@@ -60,6 +61,8 @@ def endpoint(value):
 
 def external(config):
     url = urlsplit(config["endpoint"])
+    # Opaque recurrence key per factory, never expose the simulator session or run ID.
+    headers = {"Content-Type": "application/json", "X-Roadworld-Stream": uuid4().hex}
 
     def step(observation):
         packet = policy_check.supply(observation, "reference", b"", signals_only=True)
@@ -68,7 +71,7 @@ def external(config):
         conn = HTTPConnection("127.0.0.1", url.port, timeout=config["timeout_ms"] / 1000)
         try:
             body = dict(version=config["version"], observation=packet)
-            conn.request("POST", url.path, policy_check.encode(body), {"Content-Type": "application/json"})
+            conn.request("POST", url.path, policy_check.encode(body), headers)
             response = conn.getresponse()
             if response.status != 200:
                 raise ValueError("invalid local policy response")
