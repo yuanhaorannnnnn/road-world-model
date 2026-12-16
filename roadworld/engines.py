@@ -152,7 +152,7 @@ def _prepare_camera(
     spawn = manifest["spawn"]
     body_offset_z = spawn["road_z_m"] + REFERENCE_CHASSIS_CLEARANCE_M - spawn["recorded_ego_origin_z_m"]
 
-    from .camera import open_streetcrafter
+    from .camera import mounted_pose, open_streetcrafter
     from .composite import driving_vehicles
     from .gpu.camera import Camera
     from .gpu.driver import require_visible
@@ -206,7 +206,7 @@ def _prepare_camera(
             ] + instances
         with camera_lock:
             if readout is not None:
-                original = ego_pose @ camera.ego_from_camera if camera_override is None else camera_override
+                original = mounted_pose(ego_pose, camera.ego_from_camera) if camera_override is None else camera_override
                 camera_override = readout.pose(original)
             image = camera.expose(ego_pose, sample_time_s, camera_override, instances, readout, appearances)
         bounds = {

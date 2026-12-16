@@ -1,0 +1,22 @@
+{
+  "schema": "roadworld.synth-recipe.v1",
+  "world_id": "test-range",
+  "world_version": "e2fd5a5d571eacd932ebfdcc18f447cf4a5c1bb3df75a25d2663d96effd188ef",
+  "split": "train",
+  "scenario": "straight",
+  "path": "heading",
+  "dimensions": {
+    "offset_m": [0, 0.6],
+    "yaw_deg": [0, 2],
+    "traffic_speed_mps": [2],
+    "exposure_ev": [0],
+    "width": [640],
+    "fps": [10]
+  },
+  "cameras": ["front", "left", "observer"],
+  "frames_per_variant": 10,
+  "max_samples": 40,
+  "lidar_steps": 60,
+  "min_support": 0.25,
+  "low_support": "mark"
+}

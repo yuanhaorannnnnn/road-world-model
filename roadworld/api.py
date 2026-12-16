@@ -94,6 +94,7 @@ class Application:
         objects_dir=None,
         layers_dir=None,
         galleries=(),
+        model_endpoints=(),
     ):
         self.engines = engines
         self.status = {
@@ -112,6 +113,12 @@ class Application:
         from .bench_jobs import Benchmarks
 
         self.benchmarks = Benchmarks()
+        from .model_hub import ModelHub
+
+        self.models = ModelHub(model_endpoints)
+        from .synthesize_api import Queue
+
+        self.synthesis = Queue(appearance)
         from .actor_library import ObjectLibrary
 
         self.objects = ObjectLibrary(objects_dir, build_mode != "off")
@@ -288,7 +295,8 @@ class Application:
         world = (world or self.primary).prepare()
         fields(
             payload,
-            ("scenario", "view", "synchronous_mode", "asynchronous_mode", "editor", "maneuver", "traffic"),
+            ("scenario", "view", "synchronous_mode", "asynchronous_mode", "editor", "maneuver", "traffic",
+             "model_id", "model_sha256"),
         )
         scenario = choice(
             payload.get("scenario", "straight"), "scenario", (*SCENARIOS, "editor", "cutin", "traffic")
@@ -319,9 +327,13 @@ class Application:
             raise RequestError("choose either synchronous_mode or asynchronous_mode")
         if world.engines is None:
             raise RequestError(world.status.get("error") or "simulation is unavailable", 503)
+        engines = world.engines
+        if {"model_id", "model_sha256"} & payload.keys():
+            engines = self.models.bind(engines, payload.get("model_id"), payload.get("model_sha256"))
+
         def create():
             return Session(
-                world.engines,
+                engines,
                 scenario,
                 view,
                 synchronous_mode=synchronous_mode,
@@ -400,6 +412,7 @@ class Application:
         slot.session.close()
 
     def close(self):
+        self.synthesis.close()
         self.benchmarks.close()
         self.objects.close()
         if self.reconstructions is not None:
@@ -484,6 +497,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._file("/drive.html")
                 return self._file(parsed.path + "index.html" if parsed.path.endswith("/") else parsed.path)
             raise RequestError("method not allowed", 405)
+        if path[:2] == ["api", "synthesize"]:
+            from .synthesize_api import handle
+
+            return handle(self, method, path[2:])
+        if path[:2] == ["api", "models"]:
+            from .model_hub import handle
+
+            return handle(self, method, path[2:])
         if path[:2] == ["api", "objects"]:
             from .actor_library import handle
 
@@ -602,8 +623,13 @@ class Handler(BaseHTTPRequestHandler):
         if len(path) == 3 and path[:2] == ["api", "scenario-editor"]:
             return self._handle_editor(method, path[2], world.prepare())
         if path == ["api", "sessions"] and method == "POST":
+            payload = self._body(limit=2 * 1024 * 1024)
+            if isinstance(payload, dict) and "model_id" in payload:
+                from .model_hub import local
+
+                local(self, method)
             return self._json(
-                app.create_session(self._body(limit=2 * 1024 * 1024), world), status=HTTPStatus.CREATED
+                app.create_session(payload, world), status=HTTPStatus.CREATED
             )
         scoped = world if {"world", "version"} & params.keys() else None
         if method == "GET" and len(path) == 4 and path[:2] == ["api", "recordings"] and path[3] == "download":
@@ -969,6 +995,10 @@ def main(argv=None):
     )
     parser.add_argument("--recordings-dir", type=Path, default=DEFAULT_RECORDINGS)
     parser.add_argument("--lidar-azimuth-steps", type=int, default=60)
+    from .model_hub import endpoint
+
+    parser.add_argument("--model-endpoint", type=endpoint, action="append", default=[],
+                        help="allow this exact local policy URL for Model Hub registration")
     args = parser.parse_args(argv)
     if not 8 <= args.lidar_azimuth_steps <= 720:
         parser.error("--lidar-azimuth-steps must be in [8, 720]")
@@ -1048,6 +1078,7 @@ def main(argv=None):
             objects_dir=args.objects_dir,
             layers_dir=args.layers_dir,
             galleries=args.gallery_dir,
+            model_endpoints=args.model_endpoint,
             returns=args.returns_dir,
         )
         from .lidar import LidarConfig
