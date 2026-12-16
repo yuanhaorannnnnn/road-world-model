@@ -1,10 +1,10 @@
 # Road World Model
 
-[English](README.md) · [产品路线图](ROADMAP_zh.md) · [工作台手册](docs/studio.md) · [重建、分支和批量评测](docs/lab-workflows.md) · [架构与代码评审](docs/architecture-review.md) · [实验与验证](docs/verification.md)
+[English](README.md) · [产品路线图](ROADMAP_zh.md) · [产品定位与功能架构](docs/product-architecture.md) · [工作台手册](docs/studio.md) · [重建、分支和批量评测](docs/lab-workflows.md) · [架构与代码评审](docs/architecture-review.md) · [实验与验证](docs/verification.md)
 
-**在同一段重建道路上改变驾驶决策，检查下一刻发生了什么。**
+**以高保真真实场景还原建模为底座，评测验证驾驶算法，并生产训练用合成数据。**
 
-Roadworld 是本地道路世界模型工作台。可以从静态点云重建可驾驶的路面，接入标定图像或已训练的高斯背景，也可以先设计一条弯道。选一个世界，编排旁车从哪边切入，再把正常接近和提前制动放在同一个物理时刻看。
+Roadworld 是面向自动驾驶的高保真道路世界平台，平等支持真实城市/路段三维精建与实车采集数据神经重建。在同一套统一世界底座和 GPU/物理/传感引擎上，既可接入算法执行可追溯的闭环评测与场景编辑，也可通过程序化变体批量生产带自动真值标注的训练用合成数据。
 
 - **驾驶**可以接收键盘、触控或控制器输入。物理状态决定下一帧图像和几何扫描。
 - **多车编排**支持[事件条件与动作](docs/traffic-events.md)、[参考轨迹与 IDM 跟驰](docs/traffic-motion.md)。可以单独校准车头，或让车辆沿参考轨迹行驶。

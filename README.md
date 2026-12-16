@@ -1,10 +1,10 @@
 # Road World Model
 
-[简体中文](README_zh.md) · [Roadmap](ROADMAP.md) · [Studio guide (中文)](docs/studio.md) · [Reconstruction and experiments (中文)](docs/lab-workflows.md) · [Architecture review (中文)](docs/architecture-review.md) · [Verification (中文)](docs/verification.md)
+[简体中文](README_zh.md) · [Roadmap](ROADMAP.md) · [Product & Functional Architecture (中文)](docs/product-architecture.md) · [Studio guide (中文)](docs/studio.md) · [Reconstruction and experiments (中文)](docs/lab-workflows.md) · [Architecture review (中文)](docs/architecture-review.md) · [Verification (中文)](docs/verification.md)
 
-**Change a driving decision on a reconstructed road and inspect what changes at the next physical step.**
+**Ground autonomous driving evaluation and synthetic training data in high-fidelity reconstructions of real roads.**
 
-Roadworld is a local workspace for road reconstruction and closed-loop driving experiments. Reconstruct a drivable road from a static point cloud, attach calibrated imagery or an existing Gaussian background, or design your own curve. Choose a world, arrange a cut-in, then put a normal approach and early braking side by side at the same simulation time.
+Roadworld is a local high-fidelity road world platform supporting both large-scale real-city 3D modeling and vehicle-capture neural reconstruction behind one unified world standard. The same world assets, procedural scenario editor and GPU/physics/sensor kernel power traceable closed-loop algorithm evaluation as well as programmatic batch generation of labeled synthetic training data.
 
 - **Drive** with a keyboard, touch controls or a planner. Vehicle motion changes subsequent camera and geometric LiDAR observations.
 - **Arrange traffic** with [conditional events](docs/traffic-events.md), a [reference path and IDM following](docs/traffic-motion.md). Compare a heading adjustment with continuous path following.

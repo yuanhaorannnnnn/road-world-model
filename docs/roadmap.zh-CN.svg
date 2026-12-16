@@ -1,56 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 720" width="1440" height="720" role="img" aria-labelledby="title desc" lang="zh-CN">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 740" width="1440" height="740" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">Road World Model / 产品路线图</title>
-  <desc id="desc">同一次并线贯穿三个阶段。当前聚焦可信复现，编辑与交互原型并行验证，学习与验证处于研究阶段。</desc>
+  <desc id="desc">三阶段产品路线图：01 高保真世界与闭环评测底座（当前主线），02 场景可编辑性与四维真实度突破（并行攻坚），03 合成数据工厂与训练-评测飞轮（规模化闭环）。</desc>
 
   <defs>
     <style>
-      .font-sans { font-family: "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Liberation Sans", Helvetica, Arial, sans-serif; }
-      .font-mono { font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-      .h1 { font-size: 25px; font-weight: 700; fill: #0F172A; letter-spacing: -0.015em; }
-      .h1-sub { font-size: 25px; font-weight: 500; fill: #334155; letter-spacing: -0.01em; }
-      .subtitle { font-size: 17px; font-weight: 400; fill: #475569; }
+      .font-sans { font-family: "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .font-mono { font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .h1 { font-size: 24px; font-weight: 700; fill: #0F172A; letter-spacing: -0.015em; }
+      .h1-sub { font-size: 24px; font-weight: 500; fill: #334155; }
+      .subtitle { font-size: 15.5px; font-weight: 400; fill: #475569; }
       .stage-num { font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
-      .stage-title { font-size: 22px; font-weight: 700; fill: #0F172A; }
-      .stage-summary { font-size: 17px; font-weight: 400; fill: #334155; }
-      .gate-text { font-size: 17.5px; font-weight: 600; fill: #0F172A; }
-      .pill-text { font-size: 13px; font-weight: 700; letter-spacing: 0.03em; }
-      .legend-text { font-size: 14px; font-weight: 500; fill: #334155; }
-      .diag-label { font-size: 14.5px; font-weight: 600; fill: #334155; }
-      .diag-label-bold { font-size: 15px; font-weight: 700; }
-      .diag-sub { font-size: 14px; font-weight: 500; fill: #475569; }
-      .node-title { font-size: 15px; font-weight: 700; fill: #0F172A; }
-      .micro-badge { font-size: 13px; font-weight: 700; }
+      .stage-title { font-size: 20px; font-weight: 700; fill: #0F172A; }
+      .stage-summary { font-size: 14.5px; font-weight: 400; fill: #334155; }
+      .gate-text { font-size: 14.8px; font-weight: 600; fill: #0F172A; }
+      .pill-text { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
+      .legend-text { font-size: 12.8px; font-weight: 500; fill: #334155; }
+      .diag-title { font-size: 13.5px; font-weight: 700; fill: #0F172A; }
+      .diag-sub { font-size: 12px; font-weight: 500; fill: #475569; }
+      .chip-text { font-size: 12px; font-weight: 700; }
+      .micro { font-size: 11px; font-weight: 600; }
     </style>
 
-    <!-- Directional Arrowhead Markers (matching architecture figure) -->
-    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto-start-reverse">
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
       <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#0F766E"/>
     </marker>
-    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse">
       <path d="M 0 1.4 L 9 5 L 0 8.6 z" fill="#2563EB"/>
     </marker>
-    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse">
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1.4 L 9 5 L 0 8.6 z" fill="#D97706"/>
     </marker>
-    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto-start-reverse">
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
       <path d="M 0 1.3 L 9 5 L 0 8.7 z" fill="#4338CA"/>
     </marker>
-    <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse">
-      <path d="M 0 1.4 L 9 5 L 0 8.6 z" fill="#BE123C"/>
-    </marker>
-    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse">
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1.4 L 9 5 L 0 8.6 z" fill="#64748B"/>
     </marker>
 
-    <!-- Diagonal Hatch for Unknown / Unobserved Regions -->
     <pattern id="hatch-unknown" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
       <rect width="8" height="8" fill="#FFF1F2"/>
-      <line x1="0" y1="0" x2="0" y2="8" stroke="#E11D48" stroke-width="2" stroke-opacity="0.32"/>
-    </pattern>
-
-    <!-- Subtle Contact-Mesh Micro-Grid Pattern -->
-    <pattern id="contact-mesh" width="12" height="10" patternUnits="userSpaceOnUse">
-      <path d="M 0 10 L 6 0 L 12 10 Z" fill="none" stroke="#D97706" stroke-width="0.7" stroke-opacity="0.45"/>
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#E11D48" stroke-width="2" stroke-opacity="0.3"/>
     </pattern>
 
     <filter id="soft-shadow" x="-2%" y="-2%" width="104%" height="106%">
@@ -58,424 +47,263 @@
     </filter>
   </defs>
 
-  <!-- ==================== CANVAS BACKGROUND ==================== -->
-  <rect x="0.5" y="0.5" width="1439" height="719" rx="12" fill="#FAFBFD" stroke="#D8E0EA" stroke-width="1"/>
+  <!-- Canvas -->
+  <rect x="0.5" y="0.5" width="1439" height="739" rx="12" fill="#FAFBFD" stroke="#D8E0EA" stroke-width="1"/>
   <line x1="32" y1="88" x2="1408" y2="88" stroke="#DCE3EC" stroke-width="1"/>
 
   <!-- ==================== HEADER ==================== -->
-  <text x="34" y="42" class="font-sans h1">Road World Model<tspan fill="#94A3B8" font-weight="400"> / </tspan><tspan class="h1-sub">产品路线图</tspan></text>
-  <text x="34" y="70" class="font-sans subtitle">从一次真实并线出发，重建现场，改变条件，再检验驾驶模型能否应对。</text>
+  <text x="34" y="40" class="font-sans h1">Road World Model<tspan fill="#94A3B8" font-weight="400"> / </tspan><tspan class="h1-sub">产品路线图</tspan></text>
+  <text x="34" y="68" class="font-sans subtitle">以高保真真实场景还原建模为底座，驱动算法闭环评测与训练用合成数据生产。</text>
 
-  <!-- Top-Right Compact Legend (matching architecture figure) -->
-  <g transform="translate(944, 15)">
-    <rect x="0" y="0" width="464" height="60" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
-    <!-- Row 1 -->
-    <line x1="16" y1="20" x2="46" y2="20" stroke="#0F766E" stroke-width="2.6" marker-end="url(#arrow-teal)"/>
-    <text x="55" y="24.5" class="font-sans legend-text">自车 / 策略 A</text>
+  <!-- Legend -->
+  <g transform="translate(888, 15)">
+    <rect x="0" y="0" width="520" height="60" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <line x1="16" y1="20" x2="44" y2="20" stroke="#0F766E" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
+    <text x="53" y="24" class="font-sans legend-text">闭环评测</text>
 
-    <line x1="224" y1="20" x2="254" y2="20" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrow-blue)"/>
-    <text x="263" y="24.5" class="font-sans legend-text">策略 B / 编辑</text>
+    <line x1="176" y1="20" x2="204" y2="20" stroke="#2563EB" stroke-width="2.3" marker-end="url(#arrow-blue)"/>
+    <text x="213" y="24" class="font-sans legend-text">编辑与修复</text>
 
-    <!-- Row 2 -->
-    <line x1="16" y1="43" x2="46" y2="43" stroke="#D97706" stroke-width="2.0" marker-end="url(#arrow-amber)"/>
-    <text x="55" y="47.5" class="font-sans legend-text">LiDAR 与接触</text>
+    <line x1="354" y1="20" x2="382" y2="20" stroke="#4338CA" stroke-width="2.4" marker-end="url(#arrow-indigo)"/>
+    <text x="391" y="24" class="font-sans legend-text">合成与飞轮</text>
 
-    <rect x="224" y="34" width="30" height="16" rx="3.5" fill="url(#hatch-unknown)" stroke="#BE123C" stroke-width="1.2" stroke-dasharray="3.5 2"/>
-    <text x="263" y="47.5" class="font-sans legend-text">错位 / 未知</text>
+    <line x1="16" y1="43" x2="44" y2="43" stroke="#D97706" stroke-width="2.1" marker-end="url(#arrow-amber)"/>
+    <text x="53" y="47" class="font-sans legend-text">物理与传感</text>
+
+    <rect x="176" y="35" width="28" height="15" rx="3.5" fill="url(#hatch-unknown)" stroke="#BE123C" stroke-width="1.2" stroke-dasharray="3.5 2"/>
+    <text x="213" y="47" class="font-sans legend-text">真实度 / 未知边界</text>
   </g>
 
-  <!-- ==================== CONTINUOUS ROADWAY BRIDGES BETWEEN STAGES ==================== -->
-  <!-- Bridge 1 -> 2 -->
+  <!-- Bridges -->
   <g id="bridge-12">
-    <rect x="464" y="240" width="40" height="108" fill="#F1F5F9" opacity="0.85"/>
-    <line x1="464" y1="240" x2="504" y2="240" stroke="#CBD5E1" stroke-width="1.4" stroke-dasharray="4 3"/>
-    <line x1="464" y1="294" x2="504" y2="294" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="6 5"/>
-    <line x1="464" y1="348" x2="504" y2="348" stroke="#CBD5E1" stroke-width="1.4" stroke-dasharray="4 3"/>
-    <line x1="469" y1="294" x2="498" y2="294" stroke="#0F766E" stroke-width="2.6" marker-end="url(#arrow-teal)"/>
+    <line x1="468" y1="360" x2="498" y2="360" stroke="#0F766E" stroke-width="2.8" marker-end="url(#arrow-teal)"/>
   </g>
-
-  <!-- Bridge 2 -> 3 -->
   <g id="bridge-23">
-    <rect x="936" y="240" width="40" height="108" fill="#F1F5F9" opacity="0.85"/>
-    <line x1="936" y1="240" x2="976" y2="240" stroke="#CBD5E1" stroke-width="1.4" stroke-dasharray="4 3"/>
-    <line x1="936" y1="294" x2="976" y2="294" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="6 5"/>
-    <line x1="936" y1="348" x2="976" y2="348" stroke="#CBD5E1" stroke-width="1.4" stroke-dasharray="4 3"/>
-    <line x1="941" y1="294" x2="970" y2="294" stroke="#4338CA" stroke-width="2.6" marker-end="url(#arrow-indigo)"/>
+    <line x1="940" y1="360" x2="970" y2="360" stroke="#4338CA" stroke-width="2.8" marker-end="url(#arrow-indigo)"/>
   </g>
 
-  <!-- ==================== STAGE 01: REPRODUCE (CURRENT) ==================== -->
+  <!-- ==================== STAGE 01: WORLDS & EVALUATION ==================== -->
   <g id="stage-01">
     <g filter="url(#soft-shadow)">
-      <rect x="32" y="102" width="432" height="594" rx="10" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.8"/>
+      <rect x="32" y="104" width="432" height="612" rx="10" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.8"/>
     </g>
-    <!-- Header Band + Active Top Accent Bar (ONLY Stage 01 carries current-position styling) -->
-    <path d="M 42 102 H 454 Q 464 102 464 112 V 150 H 32 V 112 Q 32 102 42 102 Z" fill="#F0FDFA"/>
-    <path d="M 42 102 H 454 Q 464 102 464 106.5 H 32 Q 32 102 42 102 Z" fill="#0F766E"/>
-    <line x1="32" y1="150" x2="464" y2="150" stroke="#99F6E4" stroke-width="1.2"/>
+    <path d="M 42 104 H 454 Q 464 104 464 114 V 154 H 32 V 114 Q 32 104 42 104 Z" fill="#F0FDFA"/>
+    <path d="M 42 104 H 454 Q 464 104 464 108.5 H 32 Q 32 104 42 104 Z" fill="#0F766E"/>
+    <line x1="32" y1="154" x2="464" y2="154" stroke="#99F6E4" stroke-width="1.2"/>
 
-    <text x="50" y="135" class="font-mono stage-num" fill="#0F766E">01</text>
-    <text x="86" y="135" class="font-sans stage-title">可信复现</text>
+    <text x="48" y="138" class="font-mono stage-num" fill="#0F766E">01</text>
+    <text x="82" y="138" class="font-sans stage-title">高保真世界与评测底座</text>
+    <rect x="352" y="117" width="96" height="25" rx="12.5" fill="#0F766E"/>
+    <circle cx="368" cy="129.5" r="3.2" fill="#99F6E4"/>
+    <text x="408" y="133.5" text-anchor="middle" class="font-sans pill-text" fill="#FFFFFF">当前主线</text>
 
-    <!-- Current-Position Marker Pill (exclusive to Stage 01) -->
-    <rect x="342" y="114" width="106" height="26" rx="13" fill="#0F766E"/>
-    <circle cx="357" cy="127" r="5.5" fill="#99F6E4" fill-opacity="0.4"/>
-    <circle cx="357" cy="127" r="2.8" fill="#FFFFFF"/>
-    <text x="369" y="131.5" class="font-sans pill-text" fill="#FFFFFF">当前主线</text>
+    <text x="48" y="182" class="font-sans stage-summary">双源建模统一标准，重构四工作区，接入模型闭环评测。</text>
 
-    <!-- Crisp 1-line Summary -->
-    <text x="50" y="178" class="font-sans stage-summary">从同一段驾驶记录追踪两版模型的决策。</text>
+    <!-- Dual-source -> Unified World -->
+    <rect x="48" y="200" width="192" height="72" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
+    <text x="60" y="222" class="font-sans diag-title">路线 A · 城市三维精建</text>
+    <text x="60" y="241" class="font-sans diag-sub">测绘/航测 + Blender PBR</text>
+    <text x="60" y="259" class="font-mono" font-size="10.5" fill="#64748B">大尺度真实城市路网</text>
 
-    <!-- ===== Graphic 1A: Frozen Merge Clip & Dual-Policy Fork ===== -->
-    <rect x="48" y="240" width="400" height="108" rx="4" fill="#F1F5F9"/>
-    <!-- Frozen History Shaded Region -->
-    <rect x="48" y="240" width="136" height="108" rx="4" fill="#EEF2FF" fill-opacity="0.72"/>
-    <!-- Road Curbs & Dashed Centerline -->
-    <line x1="48" y1="240" x2="448" y2="240" stroke="#94A3B8" stroke-width="1.6"/>
-    <line x1="48" y1="348" x2="448" y2="348" stroke="#94A3B8" stroke-width="1.6"/>
-    <line x1="52" y1="294" x2="444" y2="294" stroke="#94A3B8" stroke-width="1.3" stroke-dasharray="8 6"/>
+    <rect x="256" y="200" width="192" height="72" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
+    <text x="268" y="222" class="font-sans diag-title">路线 B · 实采神经重建</text>
+    <text x="268" y="241" class="font-sans diag-sub">多相机/LiDAR → 3DGS</text>
+    <text x="268" y="259" class="font-mono" font-size="10.5" fill="#64748B">主机厂/公开路采即建</text>
 
-    <!-- Vertical Fork / Freeze Boundary -->
-    <line x1="184" y1="228" x2="184" y2="358" stroke="#4338CA" stroke-width="1.7" stroke-dasharray="4 3"/>
-    <polygon points="184,224 189,230 184,236 179,230" fill="#4338CA"/>
+    <path d="M 144 272 L 144 287 L 352 287 L 352 272" fill="none" stroke="#64748B" stroke-width="1.4"/>
+    <line x1="248" y1="287" x2="248" y2="305" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrow-teal)"/>
 
-    <!-- Frozen Clip Label -->
-    <text x="116" y="226" text-anchor="middle" class="font-sans diag-label-bold" fill="#3730A3">驾驶记录</text>
+    <!-- Unified 4-Workspace Bar -->
+    <rect x="48" y="309" width="400" height="74" rx="8" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.3"/>
+    <text x="248" y="330" text-anchor="middle" class="font-sans diag-title" fill="#0F766E">统一世界底座（SHA-256）· 四大空间工作区</text>
+    <rect x="60" y="342" width="88" height="28" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.2"/>
+    <text x="104" y="360" text-anchor="middle" class="font-mono chip-text" fill="#0F766E">Worlds</text>
+    <rect x="156" y="342" width="88" height="28" rx="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.2"/>
+    <text x="200" y="360" text-anchor="middle" class="font-mono chip-text" fill="#2563EB">Studio</text>
+    <rect x="252" y="342" width="90" height="28" rx="6" fill="#0F766E"/>
+    <text x="297" y="360" text-anchor="middle" class="font-mono chip-text" fill="#FFFFFF">Evaluate</text>
+    <rect x="350" y="342" width="86" height="28" rx="6" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.2"/>
+    <text x="393" y="360" text-anchor="middle" class="font-mono chip-text" fill="#4338CA">Synthesize</text>
 
-    <!-- Shared History Path -->
-    <line x1="60" y1="318" x2="184" y2="318" stroke="#4338CA" stroke-width="3.0"/>
-    <circle cx="60" cy="318" r="3.5" fill="#4338CA"/>
+    <line x1="248" y1="383" x2="248" y2="404" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrow-teal)"/>
 
-    <!-- Camera FOV Cone from Ego -->
-    <path d="M 176 316 L 270 274 L 270 339 Z" fill="#2563EB" fill-opacity="0.09" stroke="#60A5FA" stroke-width="1" stroke-dasharray="3 2.5"/>
+    <!-- Closed-loop Evaluation Flow -->
+    <rect x="48" y="408" width="118" height="72" rx="8" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.3"/>
+    <text x="107" y="434" text-anchor="middle" class="font-sans diag-title">模型接入</text>
+    <text x="107" y="454" text-anchor="middle" class="font-sans diag-sub">Model Hub</text>
+    <text x="107" y="470" text-anchor="middle" class="font-sans micro" fill="#0F766E">HTTP / gRPC</text>
 
-    <!-- Merging Neighbor Vehicle + Cut-in Arc -->
-    <path d="M 260 266 C 308 266, 324 304, 374 308" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 3.5" marker-end="url(#arrow-slate)"/>
-    <g transform="translate(240.0 266.0) rotate(11.0)"><rect x="-17" y="-12.5" width="9" height="2.4" rx="1" fill="#475569"/><rect x="8" y="-12.5" width="9" height="2.4" rx="1" fill="#475569"/><rect x="-17" y="10.1" width="9" height="2.4" rx="1" fill="#475569"/><rect x="8" y="10.1" width="9" height="2.4" rx="1" fill="#475569"/><rect x="-24" y="-11" width="48" height="22" rx="6" fill="#E2E8F0" fill-opacity="1" stroke="#475569" stroke-width="1.7"/><path d="M 3 -8 L 11 -6.5 L 11 6.5 L 3 8 Z" fill="#475569" fill-opacity="0.85"/><path d="M -14 -7.5 L -8 -7.5 L -8 7.5 L -14 7.5 Z" fill="#475569" fill-opacity="0.35"/><line x1="22.8" y1="-6.5" x2="22.8" y2="-3.5" stroke="#475569" stroke-width="1.8" stroke-linecap="round"/><line x1="22.8" y1="3.5" x2="22.8" y2="6.5" stroke="#475569" stroke-width="1.8" stroke-linecap="round"/></g>
-    <text x="308" y="226" text-anchor="middle" class="font-sans diag-label" fill="#475569">并线车</text>
+    <line x1="166" y1="444" x2="184" y2="444" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)"/>
 
-    <!-- Forked Trajectories: Policy A (Teal, holds lane) vs Policy B (Blue, yields early inside lane) -->
-    <path d="M 184 318 C 248 318, 312 315, 426 316" fill="none" stroke="#0F766E" stroke-width="2.8" marker-end="url(#arrow-teal)"/>
-    <path d="M 184 318 C 238 319, 274 331, 346 332" fill="none" stroke="#2563EB" stroke-width="2.8" marker-end="url(#arrow-blue)"/>
+    <rect x="188" y="408" width="120" height="72" rx="8" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.3"/>
+    <text x="248" y="434" text-anchor="middle" class="font-sans diag-title">批量闭环</text>
+    <text x="248" y="454" text-anchor="middle" class="font-sans diag-sub">N路×M场景</text>
+    <text x="248" y="470" text-anchor="middle" class="font-sans micro" fill="#2563EB">分层评测矩阵</text>
 
-    <!-- Ego at Fork + Forked Ghost Positions -->
-    <g transform="translate(158.0 318.0)"><rect x="-17" y="-12.5" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="8" y="-12.5" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="-17" y="10.1" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="8" y="10.1" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="-24" y="-11" width="48" height="22" rx="6" fill="#CCFBF1" fill-opacity="1" stroke="#0F766E" stroke-width="1.7"/><path d="M 3 -8 L 11 -6.5 L 11 6.5 L 3 8 Z" fill="#0F766E" fill-opacity="0.85"/><path d="M -14 -7.5 L -8 -7.5 L -8 7.5 L -14 7.5 Z" fill="#0F766E" fill-opacity="0.35"/><line x1="22.8" y1="-6.5" x2="22.8" y2="-3.5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/><line x1="22.8" y1="3.5" x2="22.8" y2="6.5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/></g>
-    <g transform="translate(392.0 316.0) scale(0.80)" opacity="0.72"><rect x="-17" y="-12.5" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="8" y="-12.5" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="-17" y="10.1" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="8" y="10.1" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="-24" y="-11" width="48" height="22" rx="6" fill="#CCFBF1" fill-opacity="1" stroke="#0F766E" stroke-width="1.7"/><path d="M 3 -8 L 11 -6.5 L 11 6.5 L 3 8 Z" fill="#0F766E" fill-opacity="0.85"/><path d="M -14 -7.5 L -8 -7.5 L -8 7.5 L -14 7.5 Z" fill="#0F766E" fill-opacity="0.35"/><line x1="22.8" y1="-6.5" x2="22.8" y2="-3.5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/><line x1="22.8" y1="3.5" x2="22.8" y2="6.5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/></g>
-    <g transform="translate(314.0 331.0) scale(0.78)" opacity="0.78"><rect x="-17" y="-12.5" width="9" height="2.4" rx="1" fill="#2563EB"/><rect x="8" y="-12.5" width="9" height="2.4" rx="1" fill="#2563EB"/><rect x="-17" y="10.1" width="9" height="2.4" rx="1" fill="#2563EB"/><rect x="8" y="10.1" width="9" height="2.4" rx="1" fill="#2563EB"/><rect x="-24" y="-11" width="48" height="22" rx="6" fill="#DBEAFE" fill-opacity="1" stroke="#2563EB" stroke-width="1.7"/><path d="M 3 -8 L 11 -6.5 L 11 6.5 L 3 8 Z" fill="#2563EB" fill-opacity="0.85"/><path d="M -14 -7.5 L -8 -7.5 L -8 7.5 L -14 7.5 Z" fill="#2563EB" fill-opacity="0.35"/><line x1="22.8" y1="-6.5" x2="22.8" y2="-3.5" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round"/><line x1="22.8" y1="3.5" x2="22.8" y2="6.5" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round"/></g>
+    <line x1="308" y1="444" x2="326" y2="444" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)"/>
 
-    <!-- Policy A / B Badges -->
-    <circle cx="426" cy="296" r="11" fill="#0F766E"/>
-    <text x="426" y="300.5" text-anchor="middle" class="font-sans micro-badge" fill="#FFFFFF">A</text>
-    <circle cx="360" cy="332" r="11" fill="#2563EB"/>
-    <text x="360" y="336.5" text-anchor="middle" class="font-sans micro-badge" fill="#FFFFFF">B</text>
+    <rect x="330" y="408" width="118" height="72" rx="8" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.3"/>
+    <text x="389" y="434" text-anchor="middle" class="font-sans diag-title">归因复盘</text>
+    <text x="389" y="454" text-anchor="middle" class="font-sans diag-sub">分支与同机位</text>
+    <text x="389" y="470" text-anchor="middle" class="font-sans micro" fill="#4338CA">首次差异链</text>
 
-    <!-- First-Divergence Event Pin -->
-    <circle cx="244" cy="321" r="6.5" fill="#FFFFFF" stroke="#0F766E" stroke-width="2.2"/>
-    <circle cx="244" cy="321" r="2.6" fill="#0F766E"/>
-    <line x1="244" y1="328" x2="244" y2="394" stroke="#0F766E" stroke-width="1.4" stroke-dasharray="3 2.5"/>
-    <circle cx="244" cy="396" r="2.8" fill="#0F766E"/>
-    <text x="116" y="370" text-anchor="middle" class="font-sans diag-sub" fill="#4338CA">共同历史</text>
-    <text x="256" y="370" class="font-sans diag-label-bold" fill="#0F766E">首次分歧</text>
+    <!-- Probe / Registration Box -->
+    <rect x="48" y="498" width="400" height="68" rx="8" fill="#FFF1F2" stroke="#BE123C" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <text x="64" y="524" class="font-sans diag-title" fill="#9F1239">反作弊与保真度基线</text>
+    <text x="64" y="546" class="font-sans diag-sub" fill="#881337">信号通路探针（置黑/屏蔽）· 留出标线核验 · 错位负对照</text>
 
-    <!-- ===== Graphic 1B: Causal Trace Strip (Camera -> Action -> Response) ===== -->
-    <g transform="translate(50, 396)">
-      <!-- Step 1: Camera Frame -->
-      <rect x="0" y="0" width="114" height="74" rx="7" fill="#FAFCFF" stroke="#93C5FD" stroke-width="1.3"/>
-      <rect x="27" y="10" width="60" height="34" rx="3" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.2"/>
-      <line x1="47" y1="15" x2="34" y2="44" stroke="#64748B" stroke-width="1.1"/>
-      <line x1="67" y1="15" x2="80" y2="44" stroke="#64748B" stroke-width="1.1"/>
-      <line x1="57" y1="16" x2="57" y2="42" stroke="#94A3B8" stroke-width="1" stroke-dasharray="3 2"/>
-      <rect x="48" y="23" width="13" height="8" rx="2" fill="#2563EB" fill-opacity="0.7"/>
-      <text x="57" y="64" text-anchor="middle" class="font-sans diag-label" fill="#1D4ED8">相机帧</text>
-
-      <!-- Arrow 1 -> 2 -->
-      <line x1="115" y1="37" x2="138" y2="37" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)"/>
-
-      <!-- Step 2: Action -->
-      <rect x="141" y="0" width="114" height="74" rx="7" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.3"/>
-      <line x1="162" y1="40" x2="234" y2="40" stroke="#CBD5E1" stroke-width="1.1"/>
-      <line x1="184" y1="12" x2="184" y2="44" stroke="#4338CA" stroke-width="1.1" stroke-dasharray="2.5 2"/>
-      <path d="M 164 31 H 184 V 20 H 232" fill="none" stroke="#0F766E" stroke-width="2.1"/>
-      <path d="M 164 31 H 184 V 38 H 232" fill="none" stroke="#2563EB" stroke-width="2.1"/>
-      <text x="198" y="64" text-anchor="middle" class="font-sans diag-label" fill="#115E59">动作</text>
-
-      <!-- Arrow 2 -> 3 -->
-      <line x1="256" y1="37" x2="279" y2="37" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)"/>
-
-      <!-- Step 3: Response -->
-      <rect x="282" y="0" width="114" height="74" rx="7" fill="#FAFBFF" stroke="#A5B4FC" stroke-width="1.3"/>
-      <line x1="302" y1="42" x2="376" y2="42" stroke="#CBD5E1" stroke-width="1.1"/>
-      <path d="M 304 30 L 326 30 C 344 30, 356 17, 374 16" fill="none" stroke="#0F766E" stroke-width="2.1"/>
-      <path d="M 304 30 L 326 30 C 344 30, 356 38, 374 39" fill="none" stroke="#2563EB" stroke-width="2.1"/>
-      <circle cx="326" cy="30" r="2.8" fill="#4338CA"/>
-      <text x="339" y="64" text-anchor="middle" class="font-sans diag-label" fill="#3730A3">响应</text>
-    </g>
-
-    <!-- ===== Graphic 1C: Held-out Road Spatial Misalignment Negative Control ===== -->
-    <g transform="translate(50, 490)">
-      <rect x="0" y="0" width="396" height="84" rx="8" fill="#FFF5F7" stroke="#E58CA1" stroke-width="1.3" stroke-dasharray="4.5 3"/>
-      <g transform="translate(14, 14)">
-        <rect x="0" y="0" width="126" height="56" rx="5" fill="#FFFFFF" stroke="#FECDD3" stroke-width="1"/>
-        <line x1="12" y1="18" x2="114" y2="18" stroke="#475569" stroke-width="2"/>
-        <line x1="12" y1="44" x2="114" y2="44" stroke="#475569" stroke-width="2"/>
-        <line x1="12" y1="10" x2="114" y2="10" stroke="#BE123C" stroke-width="1.8" stroke-dasharray="5 3"/>
-        <line x1="12" y1="36" x2="114" y2="36" stroke="#BE123C" stroke-width="1.8" stroke-dasharray="5 3"/>
-        <line x1="63" y1="10" x2="63" y2="18" stroke="#BE123C" stroke-width="1.8"/>
-        <rect x="49" y="19" width="28" height="17" rx="4" fill="#FFF1F2" stroke="#BE123C" stroke-width="1"/>
-        <text x="63" y="31.5" text-anchor="middle" class="font-mono" font-size="11.5" font-weight="700" fill="#BE123C">&#x2260;</text>
-      </g>
-      <text x="156" y="37" class="font-sans node-title" fill="#9F1239">道路核对</text>
-      <text x="156" y="61" class="font-sans diag-sub" fill="#475569">查看标线与路网的偏差</text>
-    </g>
-
-    <!-- ===== Stage 01 Gate Bar ===== -->
-    <rect x="50" y="596" width="396" height="84" rx="8" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.3"/>
-    <rect x="62" y="606" width="50" height="21" rx="4" fill="#0F766E"/>
-    <text x="87.0" y="620.5" text-anchor="middle" class="font-sans pill-text" fill="#FFFFFF">目标</text>
-    <text x="62" y="655" class="font-sans gate-text">能从传感器输入追溯到决策和车辆响应。</text>
+    <!-- Stage 01 Goal -->
+    <rect x="48" y="588" width="400" height="108" rx="8" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.2"/>
+    <rect x="64" y="602" width="48" height="22" rx="5" fill="#0F766E"/>
+    <text x="88" y="617" text-anchor="middle" class="font-sans pill-text" fill="#FFFFFF">目标</text>
+    <text x="64" y="648" class="font-sans gate-text">同一工作台切换真实城市与实采世界，</text>
+    <text x="64" y="672" class="font-sans gate-text">接入已训练模型并追溯输入与物理因果。</text>
   </g>
 
-  <!-- ==================== STAGE 02: EDIT & REACT (PROTOTYPING) ==================== -->
+  <!-- ==================== STAGE 02: EDITABLE SCENES & 4-AXIS FIDELITY ==================== -->
   <g id="stage-02">
     <g filter="url(#soft-shadow)">
-      <rect x="504" y="102" width="432" height="594" rx="10" fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.5" stroke-dasharray="7 4"/>
+      <rect x="504" y="104" width="432" height="612" rx="10" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5" stroke-dasharray="6 4"/>
     </g>
-    <!-- Header Band (dashed prototyping tone, NO current-position marker) -->
-    <path d="M 514 103 H 926 Q 935 103 935 112 V 150 H 505 V 112 Q 505 103 514 103 Z" fill="#EFF6FF"/>
-    <line x1="504" y1="150" x2="936" y2="150" stroke="#BFDBFE" stroke-width="1.2"/>
+    <path d="M 514 104 H 926 Q 936 104 936 114 V 154 H 504 V 114 Q 504 104 514 104 Z" fill="#EFF6FF"/>
+    <line x1="504" y1="154" x2="936" y2="154" stroke="#BFDBFE" stroke-width="1.2"/>
 
-    <text x="522" y="135" class="font-mono stage-num" fill="#2563EB">02</text>
-    <text x="558" y="135" class="font-sans stage-title">编辑与交互</text>
+    <text x="520" y="138" class="font-mono stage-num" fill="#2563EB">02</text>
+    <text x="554" y="138" class="font-sans stage-title">场景编辑与四维真实度</text>
+    <rect x="824" y="117" width="96" height="25" rx="12.5" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1"/>
+    <text x="872" y="133.5" text-anchor="middle" class="font-sans pill-text" fill="#1D4ED8">并行攻坚</text>
 
-    <!-- Status Pill -->
-    <rect x="832" y="114" width="88" height="26" rx="13" fill="#DBEAFE" stroke="#93C5FD" stroke-width="1"/>
-    <text x="876.0" y="131.5" text-anchor="middle" class="font-sans pill-text" fill="#1D4ED8">并行原型</text>
+    <text x="520" y="182" class="font-sans stage-summary">全维度拉齐真实度，支持跨道路程序化场景编辑。</text>
 
-    <!-- Crisp 1-line Summary -->
-    <text x="522" y="178" class="font-sans stage-summary">移走遮挡车，改变旁车切入时刻。</text>
+    <!-- Visual Scenario Diagram -->
+    <rect x="520" y="200" width="400" height="122" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+    <!-- Roadway bands -->
+    <rect x="530" y="232" width="380" height="64" fill="#E2E8F0" opacity="0.55"/>
+    <line x1="530" y1="232" x2="910" y2="232" stroke="#94A3B8" stroke-width="1.4"/>
+    <line x1="530" y1="264" x2="910" y2="264" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="7 5"/>
+    <line x1="530" y1="296" x2="910" y2="296" stroke="#94A3B8" stroke-width="1.4"/>
+    <!-- Ego & Off-track curve -->
+    <rect x="548" y="272" width="36" height="16" rx="4" fill="#CCFBF1" stroke="#0F766E" stroke-width="1.6"/>
+    <path d="M 584 280 C 618 280, 628 248, 668 248" fill="none" stroke="#0F766E" stroke-width="2.2" marker-end="url(#arrow-teal)"/>
+    <text x="598" y="222" text-anchor="middle" class="font-sans micro" fill="#0F766E">偏轨 1–6 m 换道</text>
+    <!-- Removed occluder + Repaired / Unknown hatch -->
+    <rect x="688" y="237" width="44" height="24" rx="4" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.3"/>
+    <text x="710" y="253" text-anchor="middle" class="font-sans micro" fill="#1D4ED8">蒸馏修</text>
+    <rect x="740" y="237" width="40" height="24" rx="4" fill="url(#hatch-unknown)" stroke="#BE123C" stroke-width="1.2" stroke-dasharray="3 2"/>
+    <text x="760" y="253" text-anchor="middle" class="font-sans micro" fill="#9F1239">未知区</text>
+    <text x="734" y="222" text-anchor="middle" class="font-sans micro" fill="#2563EB">移车与偏轨修复</text>
+    <!-- Reactive car & VRU -->
+    <rect x="816" y="240" width="34" height="16" rx="4" fill="#FEF3C7" stroke="#D97706" stroke-width="1.5"/>
+    <path d="M 850 248 L 888 264" fill="none" stroke="#2563EB" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrow-blue)"/>
+    <circle cx="878" cy="224" r="5" fill="#FDE68A" stroke="#B45309" stroke-width="1.3"/>
+    <text x="854" y="313" text-anchor="middle" class="font-sans micro" fill="#B45309">反应式周车 + 非刚体 VRU</text>
+    <text x="598" y="313" text-anchor="middle" class="font-sans micro" fill="#475569">物理 LiDAR + 6-DoF 姿态</text>
 
-    <!-- ===== Graphic 2A: Live Editable & Reactive Merge World ===== -->
-    <rect x="520" y="240" width="400" height="108" rx="4" fill="#F1F5F9"/>
-    <!-- Contact Mesh Ground Patch beneath Ego tires -->
-    <rect x="532" y="328" width="80" height="17" rx="2" fill="url(#contact-mesh)" stroke="#F59E0B" stroke-width="0.9" stroke-opacity="0.72"/>
-    <!-- Road Curbs & Dashed Centerline -->
-    <line x1="520" y1="240" x2="920" y2="240" stroke="#94A3B8" stroke-width="1.6"/>
-    <line x1="520" y1="348" x2="920" y2="348" stroke="#94A3B8" stroke-width="1.6"/>
-    <line x1="524" y1="294" x2="916" y2="294" stroke="#94A3B8" stroke-width="1.3" stroke-dasharray="8 6"/>
+    <!-- Four-Axis Fidelity 2x2 Matrix -->
+    <rect x="520" y="338" width="400" height="164" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="720" y="359" text-anchor="middle" class="font-sans diag-title" fill="#0F172A">四维真实度全量攻坚矩阵</text>
 
-    <!-- Cleanly Separated Revealed Evidence vs Unknown Shadow Pocket (inside upper lane y=249..286) -->
-    <!-- Observed road surface evidence (solid Blue patch hit by sensors) -->
-    <rect x="662" y="250" width="40" height="36" rx="3" fill="#DBEAFE" fill-opacity="0.85" stroke="#3B82F6" stroke-width="1.2"/>
-    <!-- Unobserved / Unknown Shadow Pocket right behind (Rose hatch, zero sensor hits inside) -->
-    <rect x="706" y="250" width="42" height="36" rx="3" fill="url(#hatch-unknown)" stroke="#BE123C" stroke-width="1.3" stroke-dasharray="4 2.5"/>
+    <rect x="534" y="370" width="178" height="54" rx="7" fill="#EFF6FF" stroke="#60A5FA" stroke-width="1.2"/>
+    <text x="546" y="391" class="font-sans diag-title" fill="#1D4ED8">A. 视觉与建模</text>
+    <text x="546" y="411" class="font-sans diag-sub">PBR/HDRI + 3DGS + 4K</text>
 
-    <!-- Ego Camera FOV Wedge (Blue, sweeps observed road surface) -->
-    <path d="M 590 319 L 702 266 L 702 342 Z" fill="#2563EB" fill-opacity="0.09" stroke="#60A5FA" stroke-width="1" stroke-dasharray="3 2.5"/>
+    <rect x="728" y="370" width="178" height="54" rx="7" fill="#EFF6FF" stroke="#60A5FA" stroke-width="1.2"/>
+    <text x="740" y="391" class="font-sans diag-title" fill="#1D4ED8">B. 通用生成修复</text>
+    <text x="740" y="411" class="font-sans diag-sub">离线蒸馏 + 掩码锁定单步</text>
 
-    <!-- Ego LiDAR Geometric Rays (Amber) — strike observed evidence & active vehicles, NOT unknown pocket -->
-    <g stroke="#D97706" stroke-width="1.3" stroke-opacity="0.9">
-      <line x1="572" y1="320" x2="672" y2="274"/>
-      <line x1="572" y1="320" x2="692" y2="282"/>
-      <line x1="572" y1="320" x2="812" y2="281"/>
-      <line x1="572" y1="320" x2="838" y2="324"/>
-    </g>
-    <circle cx="672" cy="274" r="2.6" fill="#B45309"/>
-    <circle cx="692" cy="282" r="2.6" fill="#B45309"/>
-    <circle cx="812" cy="281" r="2.6" fill="#B45309"/>
-    <circle cx="838" cy="324" r="2.6" fill="#B45309"/>
+    <rect x="534" y="436" width="178" height="54" rx="7" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.2"/>
+    <text x="546" y="457" class="font-sans diag-title" fill="#B45309">C. 传感器与物理</text>
+    <text x="546" y="477" class="font-sans diag-sub">6-DoF 外参 + 物理 LiDAR</text>
 
-    <!-- Ego Vehicle -->
-    <g transform="translate(572.0 320.0)"><rect x="-17" y="-12.5" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="8" y="-12.5" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="-17" y="10.1" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="8" y="10.1" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="-24" y="-11" width="48" height="22" rx="6" fill="#CCFBF1" fill-opacity="1" stroke="#0F766E" stroke-width="1.7"/><path d="M 3 -8 L 11 -6.5 L 11 6.5 L 3 8 Z" fill="#0F766E" fill-opacity="0.85"/><path d="M -14 -7.5 L -8 -7.5 L -8 7.5 L -14 7.5 Z" fill="#0F766E" fill-opacity="0.35"/><line x1="22.8" y1="-6.5" x2="22.8" y2="-3.5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/><line x1="22.8" y1="3.5" x2="22.8" y2="6.5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/></g>
-    <circle cx="572" cy="320" r="3" fill="#D97706"/>
+    <rect x="728" y="436" width="178" height="54" rx="7" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+    <text x="740" y="457" class="font-sans diag-title" fill="#0F766E">D. 拓扑与反应交通</text>
+    <text x="740" y="477" class="font-sans diag-sub">车道图 + SMART 类 + VRU</text>
 
-    <!-- Edit 1: Removed Occluding Vehicle (cleanly left of revealed patches) -->
-    <g transform="translate(628.0 268.0)"><rect x="-24" y="-11" width="48" height="22" rx="6" fill="#FFFFFF" fill-opacity="0.55" stroke="#94A3B8" stroke-width="1.4" stroke-dasharray="4 2.5"/><path d="M 3 -8 L 11 -6.5 L 11 6.5 L 3 8 Z" fill="#94A3B8" fill-opacity="0.22"/><path d="M -14 -7.5 L -8 -7.5 L -8 7.5 L -14 7.5 Z" fill="#94A3B8" fill-opacity="0.35"/></g>
-    <circle cx="628" cy="268" r="9.5" fill="#FFF1F2" stroke="#BE123C" stroke-width="1.4"/>
-    <path d="M 624.5 264.5 L 631.5 271.5 M 631.5 264.5 L 624.5 271.5" stroke="#BE123C" stroke-width="1.7" stroke-linecap="round"/>
-    <text x="628" y="226" text-anchor="middle" class="font-sans diag-label-bold" fill="#2563EB">移除遮挡车</text>
+    <!-- Center Sync Badge -->
+    <circle cx="720" cy="430" r="18" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.6"/>
+    <text x="720" y="434" text-anchor="middle" class="font-sans micro" fill="#0F766E">一致</text>
 
-    <!-- Edit 2: Shifted Cut-in Timing (Ghost t0 -> Active t' + Delta-t Arrow) -->
-    <g transform="translate(776.0 268.0) scale(0.84)"><rect x="-24" y="-11" width="48" height="22" rx="6" fill="#EFF6FF" fill-opacity="0.55" stroke="#93C5FD" stroke-width="1.4" stroke-dasharray="4 2.5"/><path d="M 3 -8 L 11 -6.5 L 11 6.5 L 3 8 Z" fill="#93C5FD" fill-opacity="0.22"/><path d="M -14 -7.5 L -8 -7.5 L -8 7.5 L -14 7.5 Z" fill="#93C5FD" fill-opacity="0.35"/></g>
-    <line x1="795" y1="268" x2="812" y2="268" stroke="#2563EB" stroke-width="2" marker-end="url(#arrow-blue)"/>
-    <g transform="translate(838.0 272.0) rotate(14.0)"><rect x="-17" y="-12.5" width="9" height="2.4" rx="1" fill="#2563EB"/><rect x="8" y="-12.5" width="9" height="2.4" rx="1" fill="#2563EB"/><rect x="-17" y="10.1" width="9" height="2.4" rx="1" fill="#2563EB"/><rect x="8" y="10.1" width="9" height="2.4" rx="1" fill="#2563EB"/><rect x="-24" y="-11" width="48" height="22" rx="6" fill="#DBEAFE" fill-opacity="1" stroke="#2563EB" stroke-width="1.7"/><path d="M 3 -8 L 11 -6.5 L 11 6.5 L 3 8 Z" fill="#1D4ED8" fill-opacity="0.85"/><path d="M -14 -7.5 L -8 -7.5 L -8 7.5 L -14 7.5 Z" fill="#1D4ED8" fill-opacity="0.35"/><line x1="22.8" y1="-6.5" x2="22.8" y2="-3.5" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round"/><line x1="22.8" y1="3.5" x2="22.8" y2="6.5" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round"/></g>
-    <path d="M 860 279 C 878 288, 888 301, 903 307" fill="none" stroke="#2563EB" stroke-width="2" stroke-dasharray="4 2.5" marker-end="url(#arrow-blue)"/>
-    <text x="828" y="226" text-anchor="middle" class="font-sans diag-label-bold" fill="#2563EB">改切入时刻 (Δt)</text>
+    <!-- Provenance Bar -->
+    <rect x="520" y="514" width="400" height="52" rx="8" fill="#FFF1F2" stroke="#BE123C" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <text x="536" y="537" class="font-sans diag-title" fill="#9F1239">跨模态一致性与失败诚实审计</text>
+    <text x="536" y="555" class="font-sans diag-sub" fill="#881337">视觉-物理 Silhouette 校验 · 必撞测试防乐观偏差 · 未知区保留</text>
 
-    <!-- Reactive Surrounding Vehicle in Lower Lane (braking / yielding wave) -->
-    <g transform="translate(866.0 325.0) rotate(5.0)"><rect x="-17" y="-12.5" width="9" height="2.4" rx="1" fill="#B45309"/><rect x="8" y="-12.5" width="9" height="2.4" rx="1" fill="#B45309"/><rect x="-17" y="10.1" width="9" height="2.4" rx="1" fill="#B45309"/><rect x="8" y="10.1" width="9" height="2.4" rx="1" fill="#B45309"/><rect x="-24" y="-11" width="48" height="22" rx="6" fill="#FEF3C7" fill-opacity="1" stroke="#B45309" stroke-width="1.7"/><path d="M 3 -8 L 11 -6.5 L 11 6.5 L 3 8 Z" fill="#92400E" fill-opacity="0.85"/><path d="M -14 -7.5 L -8 -7.5 L -8 7.5 L -14 7.5 Z" fill="#92400E" fill-opacity="0.35"/><line x1="22.8" y1="-6.5" x2="22.8" y2="-3.5" stroke="#B45309" stroke-width="1.8" stroke-linecap="round"/><line x1="22.8" y1="3.5" x2="22.8" y2="6.5" stroke="#B45309" stroke-width="1.8" stroke-linecap="round"/></g>
-    <path d="M 836 315 Q 829 325 836 335" fill="none" stroke="#D97706" stroke-width="1.8" stroke-linecap="round"/>
-    <path d="M 828 318 Q 823 325 828 332" fill="none" stroke="#D97706" stroke-width="1.4" stroke-opacity="0.7" stroke-linecap="round"/>
-
-    <!-- Clean Non-Crossing Vertical Leader Lines & Labels below Road -->
-    <line x1="682" y1="286" x2="654" y2="357" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="2.5 2"/>
-    <text x="636" y="373" text-anchor="middle" class="font-sans diag-label" fill="#1D4ED8">可信证据</text>
-
-    <line x1="727" y1="286" x2="738" y2="357" stroke="#BE123C" stroke-width="1.2" stroke-dasharray="2.5 2"/>
-    <text x="744" y="373" text-anchor="middle" class="font-sans diag-label-bold" fill="#BE123C">未知区域</text>
-
-    <line x1="862" y1="339" x2="862" y2="357" stroke="#B45309" stroke-width="1.2" stroke-dasharray="2.5 2"/>
-    <text x="858" y="373" text-anchor="middle" class="font-sans diag-label-bold" fill="#92400E">周车响应</text>
-
-    <!-- ===== Graphic 2B: Four-Channel Consistency Hub + Evidence Boundary ===== -->
-    <g transform="translate(522, 400)">
-      <!-- Left: 4-Channel Consistency Frame (spacious clear air around central SYNC medallion) -->
-      <rect x="0" y="0" width="258" height="174" rx="8" fill="#FAFBFD" stroke="#CBD5E1" stroke-width="1.2"/>
-      <!-- Cross-connector spokes -->
-      <line x1="62" y1="39" x2="196" y2="135" stroke="#CBD5E1" stroke-width="1.6"/>
-      <line x1="196" y1="39" x2="62" y2="135" stroke="#CBD5E1" stroke-width="1.6"/>
-      <line x1="62" y1="39" x2="196" y2="39" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="3.5 2.5"/>
-      <line x1="62" y1="135" x2="196" y2="135" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="3.5 2.5"/>
-      <line x1="62" y1="39" x2="62" y2="135" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="3.5 2.5"/>
-      <line x1="196" y1="39" x2="196" y2="135" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="3.5 2.5"/>
-
-      <!-- Node 1: Camera (Blue) -->
-      <rect x="14" y="18" width="96" height="42" rx="7" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.4"/>
-      <text x="62" y="44" text-anchor="middle" class="font-sans node-title" fill="#1D4ED8">相机</text>
-
-      <!-- Node 2: LiDAR (Amber) -->
-      <rect x="148" y="18" width="96" height="42" rx="7" fill="#FFFBEB" stroke="#D97706" stroke-width="1.4"/>
-      <text x="196" y="44" text-anchor="middle" class="font-sans node-title" fill="#92400E">LiDAR</text>
-
-      <!-- Node 3: Contact (Amber) -->
-      <rect x="14" y="114" width="96" height="42" rx="7" fill="#FFFBEB" stroke="#B45309" stroke-width="1.4"/>
-      <text x="62" y="140" text-anchor="middle" class="font-sans node-title" fill="#78350F">接触</text>
-
-      <!-- Node 4: Traffic (Teal) -->
-      <rect x="148" y="114" width="96" height="42" rx="7" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.4"/>
-      <text x="196" y="140" text-anchor="middle" class="font-sans node-title" fill="#115E59">交通</text>
-
-      <!-- Central Sync Medallion (clean clearance from all 4 nodes) -->
-      <circle cx="129" cy="87" r="22" fill="#FFFFFF" stroke="#0F766E" stroke-width="2"/>
-      <text x="129" y="92" text-anchor="middle" class="font-mono" font-size="12" font-weight="700" fill="#0F766E">一致</text>
-
-      <!-- Right: Explicit Observed vs Unknown Boundary Card -->
-      <rect x="270" y="0" width="126" height="174" rx="8" fill="#FFF5F7" stroke="#E58CA1" stroke-width="1.3" stroke-dasharray="4.5 3"/>
-      <text x="333" y="28" text-anchor="middle" class="font-sans diag-label-bold" fill="#9F1239">证据边界</text>
-
-      <!-- Observed Swatch (generous icon-to-text gap) -->
-      <rect x="281" y="44" width="104" height="46" rx="6" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.3"/>
-      <circle cx="297" cy="67" r="6" fill="#2563EB"/>
-      <path d="M 294 67 L 296.2 69.3 L 300.2 64.7" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="320" y="72" class="font-sans diag-label" fill="#1E40AF">有据</text>
-
-      <!-- Divider -->
-      <line x1="286" y1="103" x2="380" y2="103" stroke="#FECDD3" stroke-width="1.1"/>
-
-      <!-- Unknown Swatch -->
-      <rect x="281" y="114" width="104" height="46" rx="6" fill="url(#hatch-unknown)" stroke="#BE123C" stroke-width="1.3" stroke-dasharray="3.5 2"/>
-      <rect x="291" y="125" width="84" height="24" rx="4" fill="#FFFFFF" fill-opacity="0.9"/>
-      <text x="333" y="142" text-anchor="middle" class="font-sans diag-label-bold" fill="#9F1239">未知</text>
-    </g>
-
-    <!-- ===== Stage 02 Gate Bar ===== -->
-    <rect x="522" y="596" width="396" height="84" rx="8" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.3"/>
-    <rect x="534" y="606" width="50" height="21" rx="4" fill="#2563EB"/>
-    <text x="559.0" y="620.5" text-anchor="middle" class="font-sans pill-text" fill="#FFFFFF">目标</text>
-    <text x="534" y="655" class="font-sans gate-text">相机、LiDAR、接触与交通反应一致。</text>
+    <!-- Stage 02 Goal -->
+    <rect x="520" y="588" width="400" height="108" rx="8" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="536" y="602" width="48" height="22" rx="5" fill="#2563EB"/>
+    <text x="560" y="617" text-anchor="middle" class="font-sans pill-text" fill="#FFFFFF">目标</text>
+    <text x="536" y="648" class="font-sans gate-text">跨道路执行同一编辑，相机、LiDAR、物理</text>
+    <text x="536" y="672" class="font-sans gate-text">与交通保持一致，且不扭曲模型评测结论。</text>
   </g>
 
-  <!-- ==================== STAGE 03: LEARN & VALIDATE (RESEARCH) ==================== -->
+  <!-- ==================== STAGE 03: SYNTHETIC DATA FACTORY & FLYWHEEL ==================== -->
   <g id="stage-03">
     <g filter="url(#soft-shadow)">
-      <rect x="976" y="102" width="432" height="594" rx="10" fill="#FCFDFF" stroke="#6366F1" stroke-width="1.4" stroke-dasharray="4.5 3.5"/>
+      <rect x="976" y="104" width="432" height="612" rx="10" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.5" stroke-dasharray="6 4"/>
     </g>
-    <!-- Header Band (research tone, NO current-position marker) -->
-    <path d="M 986 103 H 1398 Q 1407 103 1407 112 V 150 H 977 V 112 Q 977 103 986 103 Z" fill="#EEF2FF"/>
-    <line x1="976" y1="150" x2="1408" y2="150" stroke="#C7D2FE" stroke-width="1.2"/>
+    <path d="M 986 104 H 1398 Q 1408 104 1408 114 V 154 H 976 V 114 Q 976 104 986 104 Z" fill="#EEF2FF"/>
+    <line x1="976" y1="154" x2="1408" y2="154" stroke="#C7D2FE" stroke-width="1.2"/>
 
-    <text x="994" y="135" class="font-mono stage-num" fill="#4338CA">03</text>
-    <text x="1030" y="135" class="font-sans stage-title">学习与验证</text>
+    <text x="992" y="138" class="font-mono stage-num" fill="#4338CA">03</text>
+    <text x="1026" y="138" class="font-sans stage-title">合成数据工厂与飞轮</text>
+    <rect x="1296" y="117" width="96" height="25" rx="12.5" fill="#E0E7FF" stroke="#818CF8" stroke-width="1"/>
+    <text x="1344" y="133.5" text-anchor="middle" class="font-sans pill-text" fill="#3730A3">规模化闭环</text>
 
-    <!-- Status Pill -->
-    <rect x="1304" y="114" width="88" height="26" rx="13" fill="#E0E7FF" stroke="#A5B4FC" stroke-width="1"/>
-    <text x="1348.0" y="131.5" text-anchor="middle" class="font-sans pill-text" fill="#3730A3">研究方向</text>
+    <text x="992" y="182" class="font-sans stage-summary">统一内核批产完美标注数据，独立盲测验证训练增益。</text>
 
-    <!-- Crisp 1-line Summary -->
-    <text x="994" y="178" class="font-sans stage-summary">用失败案例训练，在未见道路上盲测。</text>
+    <!-- Programmatic Sweep -> Batch Render -->
+    <rect x="992" y="200" width="164" height="96" rx="8" fill="#F8FAFC" stroke="#818CF8" stroke-width="1.3"/>
+    <text x="1004" y="222" class="font-sans diag-title" fill="#3730A3">程序化配方扫参</text>
+    <text x="1004" y="242" class="font-sans diag-sub">• 偏轨与长尾交互</text>
+    <text x="1004" y="260" class="font-sans diag-sub">• 车流密度与激进度</text>
+    <text x="1004" y="278" class="font-sans diag-sub">• 光照外观与相机外参</text>
 
-    <!-- ===== Graphic 3A: Multi-Future Fan + Real Failures + Unseen Blind Test ===== -->
-    <rect x="992" y="240" width="234" height="108" rx="4" fill="#F1F5F9"/>
-    <line x1="992" y1="240" x2="1226" y2="240" stroke="#94A3B8" stroke-width="1.6"/>
-    <line x1="992" y1="348" x2="1226" y2="348" stroke="#94A3B8" stroke-width="1.6"/>
-    <line x1="996" y1="294" x2="1222" y2="294" stroke="#94A3B8" stroke-width="1.3" stroke-dasharray="8 6"/>
+    <line x1="1156" y1="248" x2="1182" y2="248" stroke="#4338CA" stroke-width="2.2" marker-end="url(#arrow-indigo)"/>
 
-    <!-- Uncertain Outer Envelope (Hatched Rose Wedge) -->
-    <path d="M 1062 319 C 1124 324, 1170 337, 1220 344 L 1220 326 C 1172 322, 1126 320, 1062 319 Z" fill="url(#hatch-unknown)" stroke="#E58CA1" stroke-width="1" stroke-dasharray="3 2"/>
+    <rect x="1186" y="200" width="206" height="96" rx="8" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.4"/>
+    <text x="1198" y="222" class="font-sans diag-title" fill="#312E81">一等输出 · 同步真值</text>
+    <text x="1198" y="242" class="font-sans diag-sub">多视角 RGB · 物理 LiDAR</text>
+    <text x="1198" y="260" class="font-sans diag-sub">深度 · 2D/3D Box · 分割</text>
+    <text x="1198" y="278" class="font-sans diag-sub">光流 · 轨迹 · 车道拓扑</text>
 
-    <!-- Multi-Future Trajectory Fan (Indigo / Teal arcs) -->
-    <path d="M 1062 319 C 1112 317, 1158 299, 1212 297" fill="none" stroke="#6366F1" stroke-width="1.8" stroke-opacity="0.65"/>
-    <path d="M 1062 319 C 1116 319, 1162 312, 1214 312" fill="none" stroke="#4338CA" stroke-width="2.2" marker-end="url(#arrow-indigo)"/>
-    <path d="M 1062 319 C 1118 322, 1162 328, 1212 330" fill="none" stroke="#0F766E" stroke-width="1.8" stroke-opacity="0.7"/>
+    <line x1="1192" y1="296" x2="1192" y2="316" stroke="#4338CA" stroke-width="2" marker-end="url(#arrow-indigo)"/>
 
-    <!-- Real Failure Trajectory + Rose Failure Pin (!) -->
-    <path d="M 1062 319 C 1102 316, 1128 288, 1154 282" fill="none" stroke="#BE123C" stroke-width="2.2" stroke-dasharray="4 2.5"/>
-    <g transform="translate(1146.0 263.0) rotate(14.0) scale(0.90)"><rect x="-17" y="-12.5" width="9" height="2.4" rx="1" fill="#475569"/><rect x="8" y="-12.5" width="9" height="2.4" rx="1" fill="#475569"/><rect x="-17" y="10.1" width="9" height="2.4" rx="1" fill="#475569"/><rect x="8" y="10.1" width="9" height="2.4" rx="1" fill="#475569"/><rect x="-24" y="-11" width="48" height="22" rx="6" fill="#E2E8F0" fill-opacity="1" stroke="#475569" stroke-width="1.7"/><path d="M 3 -8 L 11 -6.5 L 11 6.5 L 3 8 Z" fill="#475569" fill-opacity="0.85"/><path d="M -14 -7.5 L -8 -7.5 L -8 7.5 L -14 7.5 Z" fill="#475569" fill-opacity="0.35"/><line x1="22.8" y1="-6.5" x2="22.8" y2="-3.5" stroke="#475569" stroke-width="1.8" stroke-linecap="round"/><line x1="22.8" y1="3.5" x2="22.8" y2="6.5" stroke="#475569" stroke-width="1.8" stroke-linecap="round"/></g>
-    <g transform="translate(1038.0 319.0)"><rect x="-17" y="-12.5" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="8" y="-12.5" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="-17" y="10.1" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="8" y="10.1" width="9" height="2.4" rx="1" fill="#0F766E"/><rect x="-24" y="-11" width="48" height="22" rx="6" fill="#CCFBF1" fill-opacity="1" stroke="#0F766E" stroke-width="1.7"/><path d="M 3 -8 L 11 -6.5 L 11 6.5 L 3 8 Z" fill="#0F766E" fill-opacity="0.85"/><path d="M -14 -7.5 L -8 -7.5 L -8 7.5 L -14 7.5 Z" fill="#0F766E" fill-opacity="0.35"/><line x1="22.8" y1="-6.5" x2="22.8" y2="-3.5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/><line x1="22.8" y1="3.5" x2="22.8" y2="6.5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/></g>
+    <!-- Fidelity Guardrail -->
+    <rect x="992" y="320" width="400" height="58" rx="8" fill="#FFF1F2" stroke="#BE123C" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <text x="1008" y="344" class="font-sans diag-title" fill="#9F1239">真实度护栏与血缘隔离</text>
+    <text x="1008" y="364" class="font-sans diag-sub" fill="#881337">像素来源/置信掩码过滤高幻觉帧 · 按道路严格隔离训练与盲测</text>
 
-    <!-- Failure Pin (!) -->
-    <circle cx="1158" cy="282" r="10" fill="#BE123C"/>
-    <text x="1158" y="287" text-anchor="middle" class="font-sans micro-badge" fill="#FFFFFF">!</text>
+    <line x1="1192" y1="378" x2="1192" y2="398" stroke="#4338CA" stroke-width="2" marker-end="url(#arrow-indigo)"/>
 
-    <!-- Labels above road -->
-    <text x="1050" y="226" text-anchor="middle" class="font-sans diag-label-bold" fill="#3730A3">多种未来</text>
-    <text x="1166" y="226" text-anchor="middle" class="font-sans diag-label-bold" fill="#BE123C">真实失败</text>
+    <!-- Flywheel: Train -> Blind Eval -->
+    <rect x="992" y="402" width="182" height="100" rx="8" fill="#FFFFFF" stroke="#818CF8" stroke-width="1.3"/>
+    <text x="1006" y="426" class="font-sans diag-title" fill="#3730A3">训练模型迭代</text>
+    <text x="1006" y="446" class="font-sans diag-sub">Web 队列抽检 +</text>
+    <text x="1006" y="464" class="font-sans diag-sub">无头 CLI 批量导出</text>
+    <text x="1006" y="486" class="font-mono" font-size="10.5" fill="#4338CA">世界+配方哈希可追溯</text>
 
-    <!-- Right Segment: Unseen Road Blind A/B Validation Plate -->
-    <g transform="translate(1240, 212)">
-      <rect x="0" y="0" width="150" height="162" rx="8" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.5"/>
-      <rect x="1" y="1" width="148" height="28" rx="7" fill="#EEF2FF"/>
-      <text x="75" y="20" text-anchor="middle" class="font-sans diag-label-bold" fill="#3730A3">未见道路</text>
+    <line x1="1174" y1="452" x2="1202" y2="452" stroke="#0F766E" stroke-width="2.2" marker-end="url(#arrow-teal)"/>
 
-      <!-- Curved Unseen Road Schematic -->
-      <path d="M 14 102 C 44 102, 58 56, 136 56" fill="none" stroke="#E2E8F0" stroke-width="34" stroke-linecap="butt"/>
-      <path d="M 14 85 C 44 85, 58 39, 136 39" fill="none" stroke="#94A3B8" stroke-width="1.2"/>
-      <path d="M 14 119 C 44 119, 58 73, 136 73" fill="none" stroke="#94A3B8" stroke-width="1.2"/>
-      <!-- v_new solid teal path (upper, clean lane tracking) -->
-      <path d="M 18 99 C 46 99, 60 53, 132 53" fill="none" stroke="#0F766E" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
-      <!-- v_old dashed slate path (lower, drifting toward edge) -->
-      <path d="M 18 106 C 54 108, 72 71, 132 67" fill="none" stroke="#64748B" stroke-width="2" stroke-dasharray="4 3"/>
+    <rect x="1206" y="402" width="186" height="100" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.4"/>
+    <text x="1220" y="423" class="font-sans diag-title" fill="#0F766E">未见真实道路盲测</text>
+    <!-- Improvement curve -->
+    <path d="M 1222 475 Q 1272 469, 1344 456" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-dasharray="4 3"/>
+    <path d="M 1222 471 Q 1272 456, 1344 438" fill="none" stroke="#0F766E" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
+    <text x="1352" y="442" class="font-sans micro" fill="#0F766E">新版</text>
+    <text x="1352" y="465" class="font-sans micro" fill="#64748B">旧版</text>
+    <rect x="1220" y="479" width="158" height="17" rx="4" fill="#0F766E"/>
+    <text x="1299" y="491" text-anchor="middle" class="font-sans micro" fill="#FFFFFF">冻结版本 · 排序稳健性验证</text>
 
-      <!-- Accurately Positioned Labels matching each curve -->
-      <text x="16" y="72" class="font-mono" font-size="12.5" font-weight="700" fill="#0F766E">新版</text>
-      <text x="92" y="96" class="font-mono" font-size="12.5" font-weight="700" fill="#475569">旧版</text>
+    <!-- Evidence Scope -->
+    <rect x="992" y="514" width="400" height="52" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.1"/>
+    <text x="1008" y="537" class="font-sans diag-title" fill="#334155">结论边界透明披露</text>
+    <text x="1008" y="555" class="font-sans diag-sub">单列排序翻转、中断、低保真样本；实车安全性须另行实路验证</text>
 
-      <!-- Blind A/B Pill at bottom of plate -->
-      <rect x="14" y="128" width="122" height="24" rx="12" fill="#3730A3"/>
-      <text x="75" y="144.5" text-anchor="middle" class="font-sans micro-badge" fill="#FFFFFF">独立盲测</text>
-    </g>
-
-    <!-- ===== Graphic 3B: Closed Failure-to-Training-to-Blind-Test Loop ===== -->
-    <!-- Feedback path cleanly linking Futures & Real Failure -> Training & hard tests -->
-    <path d="M 1154 348 V 376 Q 1154 384 1146 384 H 1089 Q 1081 384 1081 392 V 412" fill="none" stroke="#4338CA" stroke-width="2.2" marker-end="url(#arrow-indigo)"/>
-
-    <!-- Training & Hard Tests Node -->
-    <rect x="994" y="418" width="174" height="68" rx="8" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5"/>
-    <text x="1081" y="446" text-anchor="middle" class="font-sans node-title" fill="#312E81">回流训练</text>
-    <text x="1081" y="469" text-anchor="middle" class="font-sans node-title" fill="#312E81">生成测试</text>
-
-    <!-- Horizontal arrow Training -> Compare Old vs new -->
-    <line x1="1169" y1="452" x2="1210" y2="452" stroke="#4338CA" stroke-width="2.2" marker-end="url(#arrow-indigo)"/>
-
-    <!-- Compare Old vs New Node -->
-    <rect x="1216" y="418" width="174" height="68" rx="8" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.5"/>
-    <text x="1303" y="446" text-anchor="middle" class="font-sans node-title" fill="#0F172A">版本对照</text>
-    <text x="1303" y="469" text-anchor="middle" class="font-mono" font-size="14" font-weight="700" fill="#0F766E">旧版与新版</text>
-
-    <!-- Upward arrow from Compare -> Unseen Road Blind Validation Plate -->
-    <path d="M 1315 418 V 380" fill="none" stroke="#4338CA" stroke-width="2.2" marker-end="url(#arrow-indigo)"/>
-
-    <!-- Explicit Uncertainty / Unknown Guardrail Strip -->
-    <g transform="translate(994, 506)">
-      <rect x="0" y="0" width="396" height="68" rx="8" fill="#FFF5F7" stroke="#E58CA1" stroke-width="1.3" stroke-dasharray="4.5 3"/>
-      <rect x="14" y="15" width="46" height="38" rx="5" fill="url(#hatch-unknown)" stroke="#BE123C" stroke-width="1.2" stroke-dasharray="3.5 2"/>
-      <rect x="26" y="23" width="22" height="22" rx="11" fill="#FFFFFF" stroke="#BE123C" stroke-width="1.2"/>
-      <text x="37" y="39" text-anchor="middle" class="font-mono" font-size="13.5" font-weight="700" fill="#BE123C">?</text>
-      <text x="74" y="40" class="font-sans diag-label-bold" fill="#9F1239">证据不足时保留判断</text>
-    </g>
-
-    <!-- ===== Stage 03 Gate Bar ===== -->
-    <rect x="994" y="596" width="396" height="84" rx="8" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.3"/>
-    <rect x="1006" y="606" width="50" height="21" rx="4" fill="#4338CA"/>
-    <text x="1031.0" y="620.5" text-anchor="middle" class="font-sans pill-text" fill="#FFFFFF">目标</text>
-    <text x="1006" y="655" class="font-sans gate-text">在未见道路上独立盲测，验证改进。</text>
+    <!-- Stage 03 Goal -->
+    <rect x="992" y="588" width="400" height="108" rx="8" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.2"/>
+    <rect x="1008" y="602" width="48" height="22" rx="5" fill="#4338CA"/>
+    <text x="1032" y="617" text-anchor="middle" class="font-sans pill-text" fill="#FFFFFF">目标</text>
+    <text x="1008" y="648" class="font-sans gate-text">无限放大效率、标注与可编辑优势，在未见</text>
+    <text x="1008" y="672" class="font-sans gate-text">真实道路上独立验证合成数据带来的提升。</text>
   </g>
 </svg>
