@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>修复复核 · Roadworld</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/base.css" />
+    <link rel="stylesheet" href="/repair.css" />
+    <script src="/world.js"></script>
+    <script type="module" src="/repair.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="breadcrumbs">
+        <a class="brand" data-icon="logo" href="/index.html">Roadworld</a>
+        <a href="/index.html" class="where">世界库</a>
+        <span class="where">修复复核</span>
+      </div>
+      <div class="bar-actions">
+        <button type="button" id="help" class="help">如何生成复核包</button>
+        <button type="button" data-icon="file" class="btn dark" id="open">打开复核包</button>
+        <input hidden type="file" id="local" accept=".zip,application/zip" />
+      </div>
+    </header>
+    <p id="message" role="alert" hidden></p>
+    <div class="top">
+      <div class="heading">
+        <h1 id="title">修复复核</h1>
+        <p id="caption" class="muted" role="status">核对画面、来源和误差…</p>
+      </div>
+      <div id="examples" class="segmented" aria-label="本机合成样例">
+        <button type="button" data-demo="bridge" data-icon="layers">场景样例</button>
+        <button type="button" data-demo="vehicle" data-icon="car">车辆样例</button>
+      </div>
+    </div>
+    <main id="work" hidden>
+      <section id="comparison" aria-label="同一机位的图像对照">
+        <div class="toolbar">
+          <div id="pairs" class="segmented" aria-label="左侧图像"></div>
+          <label class="overlay-label">
+            <span class="sr-only">叠加图层</span>
+            <select id="overlay"></select>
+          </label>
+        </div>
+        <div id="studio">
+          <div id="optic">
+            <canvas
+              id="photo"
+              tabindex="0"
+              role="img"
+              aria-label="同机位图像。点击取样，方向键移动，按住 Shift 每次移动十像素。"
+            ></canvas>
+            <span id="lhs" class="which left"></span>
+            <span id="rhs" class="which right">修复候选</span>
+            <i id="crosshair" hidden></i>
+            <div id="seam">
+              <div class="grip" aria-hidden="true">
+                <svg
+                  viewBox="0 0 30 26"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M10 8 5 13 10 18M20 8 25 13 20 18" />
+                </svg>
+              </div>
+            </div>
+            <input id="wipe" type="range" min="0" max="1000" value="490" step="1" aria-label="左右画面对照分界线" />
+          </div>
+        </div>
+        <div class="figure-note">
+          <span id="legend">拖动分界线对照，点击画面取样。</span>
+          <button type="button" class="pair" data-icon="reset" id="reset">复位</button>
+        </div>
+        <div class="strip">
+          <button class="icon-btn" type="button" id="previous" data-icon="prev" aria-label="上一机位"></button>
+          <div id="film" aria-label="留出机位"></div>
+          <button class="icon-btn" type="button" id="next" data-icon="next" aria-label="下一机位"></button>
+          <output id="number"></output>
+        </div>
+      </section>
+      <aside>
+        <nav class="tabs" aria-label="复核方式">
+          <button type="button" data-section="scores">误差</button>
+          <button type="button" data-section="sample">像素依据</button>
+          <button type="button" data-section="sheet" id="atlas-tab" hidden>训练图集</button>
+        </nav>
+        <div id="scores" class="pane">
+          <div class="between">
+            <h2 id="term">颜色误差</h2>
+            <select id="scope" aria-label="统计范围">
+              <option value="one">当前机位</option>
+              <option value="all">包内全部</option>
+            </select>
+          </div>
+          <div id="scoreline"></div>
+          <p id="verdict"></p>
+          <p id="domain" class="muted"></p>
+          <section class="block">
+            <h2 id="coverage-label"></h2>
+            <div id="distribution" role="img"></div>
+            <dl id="coverage"></dl>
+          </section>
+          <section class="block">
+            <h2 id="control-label">错位对照</h2>
+            <dl id="control"></dl>
+            <p id="meaning" class="muted"></p>
+          </section>
+        </div>
+        <div id="sample" class="pane" hidden>
+          <div class="between">
+            <h2 id="position">像素依据</h2>
+            <span class="muted">像素坐标</span>
+          </div>
+          <div id="patches"></div>
+          <p id="classification"></p>
+          <div id="witness"></div>
+        </div>
+        <div id="sheet" class="pane" hidden>
+          <div class="between">
+            <h2>改色记录</h2>
+            <output id="record-number"></output>
+          </div>
+          <p class="muted">记录的是训练裁剪中的像素，和左侧留出画面没有逐点对应关系。</p>
+          <input type="range" min="1" step="1" id="record" aria-label="图集修改序号" />
+          <div id="record-value"></div>
+        </div>
+        <details id="identity">
+          <summary>文件与复核范围</summary>
+          <dl id="details"></dl>
+          <p class="muted" id="notice"></p>
+          <button type="button" id="metadata" data-icon="export" class="pair">导出清单</button>
+        </details>
+      </aside>
+    </main>
+    <dialog id="guide" aria-labelledby="guide-title">
+      <button id="close-guide" class="icon-btn close" data-icon="x" aria-label="关闭"></button>
+      <h2 id="guide-title">从修复结果打开</h2>
+      <p>先用道路或车辆修复工具生成候选，再从项目根目录导出 ZIP。车辆对照需提供修复前的拟合目录。</p>
+      <h3>静态场景</h3>
+      <pre>python -m tools.export_repair --result 场景修复目录 --out scene.zip</pre>
+      <h3>车辆外观</h3>
+      <pre>python -m tools.export_repair --result 车辆候选目录 --parent 原拟合目录 --out actor.zip</pre>
+      <p>选择「打开复核包」或将 ZIP 拖入此页。浏览器在本机读取，原始文件不会上传。包内含图像，请按采集授权保管。</p>
+      <p>可评分像素有对应的留出观测。缺失区域、遮挡后的未知外观和新增物理面均无法由颜色误差判定。</p>
+    </dialog>
+  </body>
+</html>
