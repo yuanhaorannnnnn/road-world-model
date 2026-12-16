@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>留出视角 · Roadworld</title>
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/quality.css">
+<script src="/world.js"></script>
+<script defer src="/check-grid.js"></script>
+<script defer src="/depth-report.js"></script>
+<script defer src="/quality.js"></script>
+</head>
+<body>
+<header class="bar">
+  <div class="breadcrumbs">
+    <a class="brand" href="/index.html" data-icon="logo">Roadworld</a>
+    <span class="where" id="world-title">留出视角</span>
+  </div>
+  <div class="bar-actions">
+    <a class="btn" data-icon="cube" href="/preview/" data-world>探索空间</a>
+    <a class="btn primary" href="/preview/?inspect=camera" id="take-photo" data-icon="camera">取景</a>
+  </div>
+</header>
+<main>
+  <section class="compare" aria-label="参考画面与重建对照">
+    <div class="row controls">
+      <div class="picker">
+        <button class="icon-btn" id="back" aria-label="上一视角" data-icon="back" disabled></button>
+        <select id="pose" aria-label="相机和采集帧" disabled></select>
+        <button class="icon-btn" id="next" aria-label="下一视角" data-icon="arrow" disabled></button>
+      </div>
+      <div class="modes" role="group" aria-label="画面模式">
+        <button aria-pressed="true" data-mode="reference">参考对照</button>
+        <button aria-pressed="false" data-mode="control">基线对照</button>
+        <button aria-pressed="false" data-mode="map">误差图</button>
+        <button aria-pressed="false" data-mode="z" hidden>深度误差</button>
+      </div>
+    </div>
+    <div id="plate">
+      <div id="loading" role="status">正在读取核验记录…</div>
+      <div id="split" hidden>
+        <canvas id="measured" aria-label="拖动或按左右方向键移动分界线" tabindex="0"></canvas>
+        <div class="split-tag" id="left" aria-hidden="true"></div>
+        <div class="split-tag" id="right" aria-hidden="true">重建</div>
+        <div id="line"><span data-icon="switch"></span></div>
+      </div>
+    </div>
+    <div class="readout">
+      <div id="scale" hidden><span>0</span><i></i><span id="scale-hi">≥ 64</span><span>灰色区域未计入</span></div>
+      <div id="slide">
+        <label for="divider">分界</label><input id="divider" aria-label="对照图分界" type="range" min="0" max="100" value="50" step=".1">
+        <button id="center" data-icon="reset" aria-label="分界线居中"></button>
+      </div>
+      <output id="cursor" aria-live="off"></output>
+    </div>
+  </section>
+  <aside id="report" hidden>
+    <div class="row"><span id="exposures"></span><button class="icon-btn" id="save" title="导出核验记录" aria-label="导出核验记录" data-icon="export"></button></div>
+    <h1>留出视角</h1>
+    <p id="summary"></p>
+    <button class="pair depth-link" data-depth-check hidden data-icon="layers">另看扩展点云深度误差</button>
+    <div id="scope" class="modes" role="group" aria-label="比较区域">
+      <button data-region="static" aria-pressed="true">静态区域</button>
+      <button data-region="ground" aria-pressed="false">近地面</button>
+      <button data-region="extra" aria-pressed="false" hidden>仅估色</button>
+      <button data-region="shift" aria-pressed="false" hidden>相机错位</button>
+    </div>
+    <p id="region-note"></p>
+    <div id="score">
+      <h2>每通道平均绝对误差 <small>RGB · 0–255</small></h2>
+      <div id="metrics"></div>
+      <p id="mask-info"></p>
+      <div id="shift-metrics" hidden></div>
+    </div>
+    <section class="range">
+      <div class="row"><h2 id="chart-title">各视角重建误差</h2><button id="worst" class="pair" data-icon="target">跳至最大值</button></div>
+      <div id="samples" aria-label="按视角选择"></div>
+      <p id="sample-note"></p>
+    </section>
+    <section class="bounds">
+      <h2>能判断什么</h2>
+      <p id="scope-note"></p>
+      <p id="limits"></p>
+      <details>
+        <summary>核验依据与导出</summary>
+        <p id="recheck"></p>
+        <p>单帧对照图为无损 PNG，含参考画面、重建、对照方法和逐像素分组。</p>
+        <div class="buttons">
+          <button class="btn" id="save-data" data-icon="export">核验记录</button>
+          <button class="btn" id="save-grid" data-icon="grid" disabled>单帧对照图</button>
+          <a id="save-pose" class="btn" hidden data-icon="file">机位样本 NPZ</a>
+        </div>
+        <dl id="sources"></dl>
+      </details>
+    </section>
+  </aside>
+</main>
+</body>
+</html>

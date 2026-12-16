@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; style-src 'unsafe-inline'; script-src 'sha256-{{integrity}}'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>控制器输入检查 · Roadworld</title>
+<style>{{style}}</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="brand">{{mark}}<b>Roadworld</b><span>控制器输入检查</span></div>
+  <button id="download" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>原始记录</button>
+</div></header>
+<p id="loading" role="status">正在读取观测、指令与物理样本。<noscript>启用 JavaScript 后可离线查看，或用 verify_policy.py 检查原始数据包。</noscript></p>
+<main hidden>
+ <div class="identity"><b id="road"></b><span id="probe-name"></span><span id="contract"></span><span id="repeat"></span></div>
+ <div class="select-row">
+  <h1 id="headline"></h1>
+  <div class="tabs" role="group" aria-label="输入条件">
+   <button data-case="black">图像置黑</button><button data-case="withheld">屏蔽扫描</button><button data-case="both">同时干预</button>
+  </div>
+ </div>
+ <p id="explanation"></p>
+ <section class="chain" id="chain" aria-label="首次差异的时间顺序"></section>
+ <p id="focus-detail" aria-live="polite"></p>
+ <section class="inspector" aria-label="逐次决策比较">
+  <div class="compare-head">
+    <div class="title"><h2>逐帧对照</h2><span id="clock"></span></div>
+    <div class="tabs" role="group" aria-label="比较的画面">
+      <button data-source="actual" title="控制器入口干预前的实际相机图像">相机输出</button>
+      <button data-source="given" title="交给控制器的图像字节">传入图像</button>
+    </div>
+  </div>
+  <div class="frames">
+    <article id="base">
+      <div class="photo"><img alt="基准组相机图像"><b>原始输入</b><small></small></div>
+      <dl></dl>
+    </article>
+    <article id="other">
+      <div class="photo"><img alt="干预组相机图像"><b></b><small></small></div>
+      <dl></dl>
+    </article>
+  </div>
+  <div class="scrub"><button id="prev" aria-label="上一次决策">‹</button><input type="range" id="seek" min="0" step="1" aria-label="决策序号"><button id="next" aria-label="下一次决策">›</button></div>
+  <p id="moment" aria-live="polite"></p>
+ </section>
+ <section class="plot">
+  <div class="compare-head">
+   <h2>车辆响应</h2>
+   <div class="tabs" role="group" aria-label="查看数据">
+    <button data-graph="speed">车速</button><button data-graph="throttle">油门</button><button data-graph="brake">制动</button><button data-graph="steering_rad">转向</button>
+   </div>
+  </div>
+  <div id="keys"><span>原始输入</span><span id="other-name"></span><small id="unit"></small></div>
+  <svg viewBox="0 0 960 176" id="plot" role="img" aria-label="按决策时刻绘制的两组响应"></svg>
+  <div id="contacts"></div>
+  <p id="interpret"></p>
+ </section>
+ <details id="ledger">
+   <summary>实验条件与原始记录</summary>
+   <dl id="conditions"></dl>
+   <p>各组独立启动，车辆和传感器照常更新。置黑只替换 JPEG，屏蔽只在控制器入口把扫描设为空。复跑比较排除会话标识和临时链接。所有时间均为仿真时刻。</p>
+   <p>首次位姿差异按每个物理步的数值比较。后续观测只比较位姿变化后才开始采样、且在窗口内已经送达决策端的图像字节或扫描回波。短横线表示该项没有可报告的时刻。</p>
+   <p>判读只限这次输入和时间窗口。观察到信号差异不能证明识别了前车或策略适合实车。原始 ZIP 含图像、位置、扫描和仿真标注。</p>
+   <button id="metadata">导出数值 JSON</button>
+ </details>
+ <footer id="footer"></footer>
+</main>
+<script id="evidence" type="application/octet-stream" data-sha256="{{digest}}">{{data}}</script>
+<script>{{script}}</script>
+</body>
+</html>

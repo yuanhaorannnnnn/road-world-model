@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>驾驶 · Roadworld</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/base.css">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/world.js"></script>
+  <script src="/frame-info.js" defer></script>
+  <script src="/camera-meter.js" defer></script>
+  <script src="/spatial-inset.js" defer></script>
+  <script src="/session-space.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="breadcrumbs">
+      <a class="brand" data-icon="logo" href="/index.html" title="返回世界库">Roadworld</a>
+      <span class="where" id="world-name"></span>
+    </div>
+    <nav class="segmented" aria-label="工作视图">
+      <button id="show-drive" aria-pressed="true" data-icon="car">驾驶</button>
+      <button id="show-space" aria-pressed="false" data-icon="cube" disabled title="暂停并查看当前运行的空间轨迹">空间</button>
+    </nav>
+    <div class="bar-actions">
+      <a class="icon-btn" title="场景编排" aria-label="场景编排" id="editor-link" data-icon="sliders" href="/scenario-editor/" data-world></a>
+      <button class="icon-btn" id="info" title="驾驶设置和按键" aria-label="驾驶设置和按键" data-icon="keyboard"></button>
+      <button class="btn" id="btn-trace" data-icon="export" disabled aria-label="导出轨迹" title="导出当前会话物理轨迹和运行历史"><span>导出轨迹</span></button>
+      <button class="icon-btn" id="full" data-icon="expand" aria-label="全屏" title="全屏"></button>
+    </div>
+  </header>
+  <main id="stage" data-collision="false" aria-label="闭环驾驶">
+    <div id="camera-slot" hidden></div>
+    <div id="street-feed" hidden></div>
+    <div id="stage-placeholder" role="status" aria-live="polite">
+      <div>
+        <h2 id="placeholder-title">正在打开世界</h2>
+        <p id="placeholder-detail">检查道路和仿真服务。</p>
+        <div id="subsystem-grid" hidden><span id="sub-road"></span><span id="sub-physics"></span><span id="sub-camera"></span><span id="sub-lidar"></span></div>
+        <button id="btn-retry-init" class="btn" hidden>重新连接</button>
+        <a href="/index.html" id="reselect" hidden>返回世界库</a>
+      </div>
+    </div>
+    <div class="scene">
+      <div class="status"><i></i><span id="live-state">加载中</span><span id="hud-time">0.00 s</span></div>
+      <details id="scenario-menu">
+        <summary title="更换场景"><h1 id="hud-scenario">直行道路</h1><svg><use href="/icons.svg#down"/></svg></summary>
+        <div id="scenario-group" class="menu" role="group" aria-label="行驶场景">
+          <button class="seg-btn" data-scenario="straight" aria-pressed="true">直行跟车<small>前车以 2 m/s 行驶</small></button>
+          <button class="seg-btn" data-scenario="solo" aria-pressed="false">单车驾驶<small>只放置自车</small></button>
+          <button class="seg-btn" data-scenario="collision" aria-pressed="false">静止前车<small>检查底盘接触反馈</small></button>
+          <button class="seg-btn" data-scenario="editor" hidden>前车制动</button>
+          <button class="seg-btn" data-scenario="cutin" hidden>旁车切入</button>
+          <button class="seg-btn" data-scenario="traffic" hidden>多车编排</button>
+          <a href="/traffic.html" id="traffic-link" class="pair" data-icon="layers" data-world hidden>多车编排</a>
+          <a href="/scenario-editor/" class="pair" data-icon="sliders" data-world>编排新场景</a>
+        </div>
+      </details>
+      <p id="scenario-progress" hidden></p>
+    </div>
+    <div id="view-group" class="segmented" role="group" aria-label="相机视角">
+      <button class="seg-btn" data-view="chase">车后</button>
+      <button class="seg-btn" data-view="elevated" title="高位跟拍，便于观察前后车辆接近时的自车">高位</button>
+      <button class="seg-btn" data-view="cockpit" aria-pressed="true">前视</button>
+    </div>
+    <div id="feed-controls" hidden>
+      <div class="segmented" role="group" aria-label="画面来源">
+        <button class="seg-btn" type="button" id="show-sensor" aria-pressed="true" title="任务相机交付给控制器和录制器的画面">相机原帧</button>
+        <button class="seg-btn" type="button" id="show-street" aria-pressed="false" title="浏览器按同刻姿态重绘街景">三维街景</button>
+      </div>
+      <span id="feed-note" role="status" hidden></span>
+    </div>
+    <div class="notices">
+      <div id="collision-badge" data-state="clear" role="status"><span id="collision-text"></span></div>
+      <div id="stage-banner" role="status" hidden><span id="stage-banner-text"></span><button id="stage-banner-action" hidden></button></div>
+      <div id="feedback-line" role="status" hidden></div>
+      <div id="recording-status" hidden></div>
+    </div>
+    <div class="readout">
+      <div class="speed"><strong id="speed-kmh">—</strong> km/h</div>
+      <div class="gauge"><i></i></div>
+      <div class="small"><button id="gear-indicator" title="切换前进或倒车（G）">D 前进</button><span id="gap-label"><span id="gap-title">中心纵距</span> <b id="gap">—</b></span></div>
+    </div>
+    <button id="inset" title="暂停并查看三维空间" aria-label="暂停并查看三维空间" hidden>
+      <div id="mapmini"></div><span class="insetLabel" data-icon="cube">空间视图 <svg><use href="/icons.svg#link"/></svg></span>
+    </button>
+    <section id="lidar-pip" aria-label="几何扫描预览，未做硬件标定" hidden>
+      <div id="lidar-slot"></div><span>几何 LiDAR</span>
+      <button id="btn-lidar-close" class="icon-btn" data-icon="x" aria-label="收起几何扫描"></button>
+    </section>
+    <div class="session-controls">
+      <button class="icon-btn" id="btn-reset" title="重置场景（R）" aria-label="重置场景" data-icon="reset" disabled></button>
+      <details id="task-start-menu">
+        <summary class="pill" id="btn-start-task" aria-disabled="true" data-icon="play">开始驾驶</summary>
+        <div class="menu">
+          <button id="start-without-recording" data-icon="play" disabled>直接开始</button>
+          <button id="start-with-recording" disabled>录制相机<small id="start-camera-label">前视</small></button>
+        </div>
+      </details>
+      <button id="btn-pause" class="pill" hidden aria-pressed="false" title="暂停或继续（Space）">
+        <svg id="icon-pause"><use href="/icons.svg#pause"/></svg><svg id="icon-play" hidden><use href="/icons.svg#play"/></svg><span id="btn-pause-label">暂停</span>
+      </button>
+      <button id="btn-fork" class="pill" data-icon="path" aria-label="从暂停处创建分支" title="从暂停处创建分支" hidden>分支</button>
+      <button id="btn-finish" data-icon="stop" aria-label="结束驾驶" hidden><span id="btn-finish-label">结束驾驶</span></button>
+      <a id="recording-download" class="pill" data-icon="export" hidden>下载录制</a>
+    </div>
+    <div id="meters" aria-label="控制输入"><div title="油门"><i id="throttle-fill"></i></div><div title="转向"><i id="steer-fill-left"></i><i id="steer-fill-right"></i></div><div title="制动"><i id="brake-fill"></i></div></div>
+    <div id="touch-controls" hidden>
+      <div>
+        <button class="drive-pad" data-control="left" aria-label="左转" data-icon="back"></button>
+        <button class="drive-pad" data-control="right" aria-label="右转" data-icon="arrow"></button>
+      </div>
+      <div>
+        <button class="drive-pad" data-control="brake">制动</button>
+        <button class="drive-pad" data-control="throttle">油门</button>
+      </div>
+    </div>
+    <footer>
+      <div class="timing">
+        <button type="button" id="camera-pulse" popovertarget="camera-meter" hidden title="查看 GPU 任务相机和原帧">
+          <svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 9h4l3-7 4 12 3-8 2 3h2"/></svg>
+          GPU <span id="camera-cost"></span>
+        </button>
+        <span id="hud-tick">Tick —</span><span id="hud-fps" title="浏览器显示新相机帧的频率">画面 — FPS</span>
+      </div>
+      <div id="keys"><span><kbd>W</kbd> 油门</span><span><kbd>S</kbd> 制动</span><span><kbd>A</kbd><kbd>D</kbd> 转向</span><span><kbd>Space</kbd> 暂停</span></div>
+      <div class="aux">
+        <button id="btn-lidar" aria-label="显示或隐藏几何扫描" title="几何扫描" data-icon="layers"></button>
+        <button id="btn-touch-toggle" aria-pressed="false" title="触屏驾驶" aria-label="触屏驾驶" data-icon="switch"></button>
+        <button id="btn-fit" data-icon="clean" title="完整相机画幅" aria-label="完整相机画幅" aria-pressed="false"></button>
+      </div>
+    </footer>
+  </main>
+  <section id="session-space" hidden aria-label="本次驾驶轨迹">
+    <div class="orbit">
+      <div id="drive-viewport"></div>
+      <div class="tag" id="driver" hidden>自车</div>
+      <div class="tag" id="other" hidden>前车</div>
+      <p id="space-status" role="status"></p>
+      <button type="button" id="space-street" class="icon-btn" data-icon="layers2" aria-label="显示重建街景" hidden></button>
+      <button class="icon-btn" id="recenter" data-icon="target" aria-label="定位车辆" title="定位车辆"></button>
+    </div>
+    <aside>
+      <div class="summary">
+        <span id="inspect-state">驾驶暂停</span><h2 id="inspect-title"></h2>
+        <button id="return-drive" title="返回驾驶"><img alt="当前会话最近一次相机观测"><span id="latest-view"></span></button>
+      </div>
+      <section>
+        <h3>选中时刻 <b id="sample-time"></b></h3>
+        <dl id="sample-data"></dl>
+      </section>
+      <details id="actuation">
+        <summary>控制指令与观测</summary>
+        <dl id="command-data"></dl>
+        <p id="input-note"></p>
+      </details>
+      <div id="trace-events"></div>
+      <p id="retention"></p>
+      <a data-world class="btn" href="/preview/" data-icon="cube">探索空间</a>
+    </aside>
+    <div class="trace-control">
+      <button class="icon-btn" id="step-prev" data-icon="prev" aria-label="上一个物理步"></button>
+      <span id="trace-start"></span><input type="range" min="0" id="trace-cursor" aria-label="回看物理步"><span id="trace-end"></span>
+      <button class="icon-btn" id="step-next" data-icon="next" aria-label="下一个物理步"></button>
+    </div>
+  </section>
+  <aside id="camera-meter" popover="auto" aria-labelledby="meter-title">
+    <div class="meter-head">
+      <h2 id="meter-title">任务相机</h2><span id="meter-seq"></span>
+      <button type="button" aria-label="关闭相机信息" data-icon="x" popovertarget="camera-meter" popovertargetaction="hide"></button>
+    </div>
+    <p id="meter-device"></p>
+    <div class="meter-values">
+      <div>本帧耗时<strong id="meter-last"></strong></div>
+      <div><span id="meter-window">P95</span><strong id="meter-p95"></strong></div>
+    </div>
+    <svg id="meter-plot" viewBox="0 0 276 52" role="img" aria-label="任务相机耗时，最右为当前帧">
+      <path class="meter-grid" d="M4 46H272M4 24H272M4 2H272"/>
+      <path id="meter-fill"/><path id="meter-line"/><circle id="meter-dot" r="3"/>
+    </svg>
+    <p class="meter-note">实际耗时含排队、渲染、车辆合成和 JPEG 编码。</p>
+    <dl>
+      <dt>图像</dt><dd id="meter-source"></dd>
+      <dt>仿真采样</dt><dd id="meter-cadence"></dd>
+      <dt>曝光中点</dt><dd id="meter-time"></dd>
+      <dt>可读取</dt><dd id="meter-delivery"></dd>
+    </dl>
+    <button id="meter-save" type="button" data-icon="export">保存相机原帧 <small id="meter-size"></small></button>
+    <p id="meter-error" role="status" hidden></p>
+  </aside>
+  <dialog id="settings">
+    <button class="icon-btn close" aria-label="关闭" data-icon="x"></button>
+    <h2>驾驶与仿真</h2>
+    <p id="scenario-hint"></p>
+    <div class="settings-row">
+      <label for="simulation-mode">仿真模式</label>
+      <select id="simulation-mode"><option value="">批量推进</option><option value="sync">同步</option><option value="async">异步</option></select>
+    </div>
+    <p id="mode-hint">切换模式将创建新会话。</p>
+    <dl class="shortcuts"><dt>W / S</dt><dd>加速 / 制动</dd><dt>A / D</dt><dd>向左 / 向右转向</dd>
+      <dt>G</dt><dd>切换前进与倒车</dd><dt>V</dt><dd>切换视角</dd><dt>Space / R</dt><dd>暂停或继续 / 重置</dd></dl>
+    <h3 id="backend-status-pill"><span id="backend-status-text">连接中</span></h3>
+    <p id="provenance-line"></p>
+    <dl>
+      <dt>观测设备</dt><dd id="brand-spec"></dd>
+      <dt>控制来源</dt><dd id="driver-source"></dd>
+      <dt>相机</dt><dd id="hud-view"></dd>
+      <dt>状态</dt><dd><span id="speed-ms"></span> · <span id="yaw-readout"></span></dd>
+      <dt>油门</dt><dd id="throttle-value"></dd>
+      <dt>制动</dt><dd id="brake-value"></dd>
+      <dt>转向</dt><dd id="steer-value"></dd>
+    </dl>
+    <details class="frame-panel"><summary>当前画面的几何与颜色来源</summary><section id="frame-info"></section></details>
+    <a href="/scenario-editor/" data-world class="btn" data-icon="sliders">场景编排</a><a href="/preview/" data-world class="btn" data-icon="cube">探索空间</a>
+  </dialog>
+</body></html>

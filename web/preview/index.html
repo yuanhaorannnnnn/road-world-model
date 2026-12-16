@@ -2,60 +2,401 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>实采道路资产预览</title>
-  <link rel="stylesheet" href="../style.css">
-  <link rel="stylesheet" href="preview.css">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>探索空间 · Roadworld</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/base.css">
+  <link rel="stylesheet" href="/preview/preview.css">
+  <link rel="stylesheet" href="/preview/view.css">
+  <link rel="stylesheet" href="/preview/observation.css">
+  <link rel="stylesheet" href="/preview/overlap.css">
+  <link rel="stylesheet" href="/preview/returns.css">
+  <link rel="stylesheet" href="/preview/walk.css">
+  <script src="/world.js"></script>
+  <script src="/depth-report.js" defer></script>
+  <script src="/preview/lanes.js" defer></script>
+  <script src="/scenario-editor/route.js" defer></script>
+  <script src="/preview/optics.js" defer></script>
+  <script src="/preview/measure.js" defer></script>
+  <script src="/preview/overlap-panel.js" defer></script>
+  <script src="/preview/return-panel.js" defer></script>
+  <script src="/preview/observation-panel.js" defer></script>
+  <script src="/preview/walk.js" defer></script>
+  <script src="/preview/view.js" defer></script>
+  <script src="/preview/inspector.js" defer></script>
 </head>
-<body class="asset-preview">
-  <header class="preview-header">
-    <div>
-      <h1 class="brand-title">实采道路资产预览</h1>
-      <p id="asset-id" class="asset-id">读取道路包…</p>
+<body>
+  <header class="bar">
+    <div class="breadcrumbs"><a class="brand" data-icon="logo" href="/index.html" title="返回世界库">Roadworld</a><span class="where" id="asset-id">探索空间</span></div>
+    <div class="bar-actions">
+      <a class="btn" id="open-sweep" data-icon="eye" hidden>偏轨扫描</a>
+      <button class="btn" id="open-view" data-icon="camera" disabled>取景</button>
+      <a class="btn" id="drive" data-icon="car" data-world href="/drive.html">驾驶</a>
+      <a class="btn primary" id="arrange" data-icon="sliders" data-world href="/scenario-editor/">场景编排</a>
     </div>
-    <a class="tool-btn" href="/">返回驾驶台</a>
   </header>
-  <main class="preview-main">
-    <section class="viewport" aria-label="道路三维视图">
-      <div class="preview-toolbar">
-        <div class="segmented" role="group" aria-label="显示图层">
-          <button class="seg-btn" data-mode="splats" aria-pressed="false" disabled>3DGS</button>
-          <button class="seg-btn is-active" data-mode="mesh" aria-pressed="true" disabled>物理网格</button>
-          <button class="seg-btn" data-mode="overlay" aria-pressed="false" disabled>叠加</button>
+  <main>
+    <section id="stage" aria-label="道路三维视图">
+      <div id="viewport"></div>
+      <div class="tools">
+        <div class="layers" role="group" aria-label="显示图层">
+          <button data-mode="scenery" aria-pressed="false" hidden disabled>环境</button>
+          <button data-mode="support" aria-pressed="false" hidden disabled>接触范围</button>
+          <button data-mode="survey" aria-pressed="true" disabled>空间</button>
+          <button data-mode="points" aria-pressed="false" disabled>点云</button>
+          <button data-mode="surfels" aria-pressed="false" disabled>面元</button>
+          <button data-mode="mesh" aria-pressed="false" disabled>接触网格</button>
+          <button data-mode="context" aria-pressed="false" hidden disabled>扩展点云</button>
+          <button data-mode="splats" aria-pressed="false" hidden disabled>3DGS</button>
+          <button data-mode="overlay" aria-pressed="false" hidden disabled>叠加</button>
         </div>
-        <button class="tool-btn" id="home-view" disabled>道路全览</button>
-        <button class="tool-btn" id="curb-view" hidden disabled>定位路缘</button>
       </div>
-      <div id="viewport" aria-label="拖动旋转道路，点选位置查询路面"></div>
-      <p id="load-status" class="preview-status" role="status">正在加载预览…</p>
+      <div class="disc-tools" hidden>
+        <button class="btn" id="density" aria-pressed="false" data-icon="layers">支撑点数</button>
+        <span id="density-key" hidden>1<i></i><span></span></span>
+      </div>
+      <div class="lane-key" hidden><span>拟合</span><span>留出</span><span>区间外</span></div>
+      <div class="zoom">
+        <button class="icon-btn" id="zoom-in" disabled data-icon="plus" title="放大" aria-label="放大"></button>
+        <button class="icon-btn" id="zoom-out" disabled data-icon="minus" title="缩小" aria-label="缩小"></button>
+        <button class="icon-btn" id="home-view" disabled data-icon="target" title="道路全览" aria-label="道路全览"></button>
+      </div>
+      <div class="shortcuts">
+        <button class="btn dark" id="walk-in" disabled data-icon="path">自由漫游</button>
+        <button class="btn" id="near-view" disabled data-icon="camera">近路面</button>
+        <button class="btn" id="curb-view" hidden disabled>定位路缘</button>
+      </div>
+      <p id="load-status" role="status">正在加载道路空间…</p>
     </section>
-    <aside class="preview-inspection" aria-label="道路检查">
-      <section>
+    <aside aria-label="道路检查">
+      <section id="pixel-inspection" hidden>
+        <div class="view-heading">
+          <h2 tabindex="-1" id="locate-heading">像素定位</h2>
+          <button class="icon-btn" id="clear-rays" data-icon="x" aria-label="清除定位"></button>
+        </div>
+        <button id="reopen-image" aria-label="返回像素检查">
+          <canvas id="ray-image"></canvas><span class="pair" data-icon="back">返回取景</span>
+        </button>
+        <dl id="located-values"></dl>
+        <p id="located-note"></p>
+        <div class="view-buttons">
+          <button class="btn" id="refocus-ray" data-icon="target">定位</button>
+          <button class="btn" id="save-ray" data-icon="export">导出测量</button>
+        </div>
+      </section>
+      <div class="intro">
+        <span id="kind" class="pair" data-icon="cube">空间检查</span>
+        <h1 id="name">道路重建</h1>
+        <p id="inventory"></p>
+        <a id="quality" class="pair" data-icon="eye" hidden><span>留出视角</span><svg><use href="/icons.svg#arrow"/></svg></a>
+        <button class="pair depth-link" data-depth-check hidden data-icon="layers">深度检查</button>
+      </div>
+      <div id="inspector-tabs" hidden>
+        <button aria-pressed="true" id="surface-tab">路面查询</button>
+        <button aria-pressed="false" id="lanes-tab">标线核验</button>
+      </div>
+      <section id="landscape-info" hidden>
+        <h2 id="landscape-name"></h2>
+        <p id="landscape-size"></p>
+        <p>环境只提供合成画面。接触网格决定车轮支撑，原始面元决定深度、车辆遮挡和激光回波。</p>
+        <div class="landscape-actions">
+          <button class="pair" id="crossing-view" data-icon="target">回到推荐视角</button>
+          <a class="pair" id="scene-asset" data-icon="export">下载 GLB</a>
+        </div>
+        <a class="btn" id="remix" data-icon="sliders">用这条道路新建世界</a>
+      </section>
+      <section id="lanes" hidden>
+        <h2>标线横向残差</h2>
+        <p id="line-stats"></p>
+        <div id="shifts" role="group" aria-label="切换拟合线的法向偏移"></div>
+        <p id="control"></p>
+        <div id="exclusions"></div>
+        <details open>
+          <summary>检查点</summary>
+          <div id="checks"></div>
+        </details>
+        <p>蓝色为拟合点，绿色为可比检查点，橙色超出拟合区间。白线只在有网格支持的区间显示。粉色虚线表示人为错位。</p>
+        <p>各组来自同次采集。共用标定误差无法分离，缺少独立测绘基准。</p>
+        <button class="btn" id="save-alignment" data-icon="export">导出核验记录</button>
+      </section>
+      <section id="disc" hidden>
+        <h2>面元检查</h2>
+        <p id="disc-note" role="status">点选一个面元，检查它在空间中的位置。</p>
+        <dl id="disc-data"></dl>
+        <p>支撑点数为同一体素中参与计算的原始点数。多点可能来自同一次采集。颜色按对数刻度显示数量，不能据此推断精度。</p>
+        <button class="btn" id="save-disc" disabled data-icon="export">导出射线</button>
+      </section>
+      <section class="probe">
         <h2>路面查询</h2>
-        <p id="surface-summary" role="status">点选物理网格，查看高程与法向。</p>
-        <dl class="inspection-values">
+        <p id="surface-summary" role="status">点选网格，查看高程与表面法向。</p>
+        <dl>
           <dt>坐标（m）</dt><dd id="surface-position">—</dd>
           <dt>法向</dt><dd id="surface-normal">—</dd>
-          <dt>与仿真路面高程差</dt><dd id="surface-delta">—</dd>
-          <dt>与仿真法向夹角</dt><dd id="surface-angle">—</dd>
+          <dt>仿真高程差</dt><dd id="surface-delta">—</dd>
+          <dt>仿真法向差</dt><dd id="surface-angle">—</dd>
         </dl>
+        <p>两次查询使用同一接触面。差值用于检查显示与仿真是否一致。</p>
       </section>
       <section>
-        <h2>资产来源</h2>
-        <dl class="inspection-values">
-          <dt>道路包 SHA-256</dt><dd id="manifest-digest">—</dd>
-          <dt>接触网格 SHA-256</dt><dd id="mesh-digest">—</dd>
-          <dt>3DGS 权重 SHA-256</dt><dd id="checkpoint-digest">—</dd>
-          <dt>仿真实例</dt><dd id="runtime-match">核对中…</dd>
+        <h2>数据与覆盖</h2>
+        <p id="scope"></p>
+        <p id="warning" hidden role="alert"></p>
+        <dl>
+          <dt>道路包</dt><dd id="manifest-digest">—</dd>
+          <dt>接触网格</dt><dd id="mesh-digest">—</dd>
+          <dt>渲染资产</dt><dd id="checkpoint-digest">—</dd>
         </dl>
-        <p>物理网格覆盖区对应可查询的路面。网格外标为无覆盖。</p>
+        <p id="runtime-match">正在核对运行版本…</p>
+        <a class="btn" data-icon="trajectory" hidden id="review">查看配准对照</a>
       </section>
     </aside>
   </main>
-  <script type="module">
-    import("./viewer.bundle.js").catch(() => {
-      document.querySelector("#load-status").textContent = "预览程序尚未构建或加载失败。请检查 README 中的资产预览命令。";
-    });
-  </script>
-</body>
-</html>
+  <dialog id="walk" aria-labelledby="walk-name">
+    <div class="walk-header">
+      <div class="walk-id"><span class="pair" data-icon="path">自由漫游</span><h2 id="walk-name"></h2></div>
+      <div class="walk-actions">
+        <button class="btn" id="walk-extra" aria-pressed="false" title="在其余标定帧里查找可补充的颜色" hidden>扩展取色</button>
+        <button class="btn" id="walk-reset" data-icon="reset">回起点</button>
+        <button class="btn" id="walk-pick" data-icon="target" disabled>检查像素</button>
+        <button class="icon-btn" id="walk-close" data-icon="x" aria-label="退出漫游"></button>
+      </div>
+    </div>
+    <div id="walk-field">
+      <div id="walk-photo" hidden>
+        <canvas id="walk-image" tabindex="0" aria-label="漫游相机。拖动转向，点选像素，WASD 移动，R 升高，F 降低，方向键转向"></canvas>
+        <i id="walk-aim" aria-hidden="true"></i>
+      </div>
+      <span id="walk-status" role="status">正在生成起点视角…</span>
+      <div class="walk-cue" hidden>
+        <span id="walk-coverage"></span>
+        <span id="walk-source"></span>
+      </div>
+      <div class="walk-map" hidden>
+        <canvas width="354" height="200" id="walk-map" aria-label="相机朝向和参考轨迹"></canvas>
+        <span id="walk-height"></span>
+      </div>
+    </div>
+    <div class="walk-dock">
+      <div id="walk-route" hidden>
+        <button class="icon-btn" id="walk-play" aria-label="沿参考轨迹前进" title="沿参考轨迹前进" data-icon="play"></button>
+        <label for="walk-s">沿参考轨迹</label>
+        <input id="walk-s" step="0.01" type="range" aria-label="沿参考轨迹移动（米）">
+        <output for="walk-s" id="walk-station"></output>
+      </div>
+      <div class="walk-footer">
+        <div class="walk-place">
+          <span id="walk-position"></span>
+          <span>静态世界 · 不推进车辆仿真</span>
+        </div>
+        <div class="walk-pad" role="group" aria-label="移动相机">
+          <button data-key="a" aria-label="向左移动" data-icon="back"></button>
+          <button data-key="w" aria-label="向前移动" data-icon="arrow"></button>
+          <button data-key="s" aria-label="向后移动" data-icon="arrow"></button>
+          <button data-key="d" aria-label="向右移动" data-icon="arrow"></button>
+          <button data-key="r" aria-label="升高相机" data-icon="plus"></button>
+          <button data-key="f" aria-label="降低相机" data-icon="minus"></button>
+        </div>
+        <div class="walk-help">
+          <span>拖动转向 · 点选像素</span>
+          <span id="walk-key-tip">W A S D 平移 · R F 升降</span>
+        </div>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="sensor" aria-labelledby="view-title">
+    <div class="sensor-head">
+      <h2 id="view-title">相机取景</h2>
+      <span id="view-world"></span>
+      <button class="pair" id="open-observation" data-icon="cube" disabled>三维取景</button>
+      <button class="pair" id="load-measurement" data-icon="file">复核测量</button>
+      <input type="file" accept="application/json,.json" hidden id="measurement-file">
+      <button class="icon-btn close" aria-label="关闭取景" data-icon="x"></button>
+    </div>
+    <div class="sensor-body">
+      <section id="film" aria-label="完整相机视场">
+        <div id="view-layers" role="group" aria-label="取景图层">
+          <button data-film="color" aria-pressed="true">颜色</button>
+          <button data-film="depth" aria-pressed="false">深度</button>
+          <button data-film="source" aria-pressed="false">来源</button>
+          <button data-film="mix" aria-pressed="false" hidden>着色权重</button>
+          <button data-film="sensitivity" aria-pressed="false" hidden>敏感区</button>
+          <button data-film="compare" aria-pressed="false">分屏对照</button>
+        </div>
+        <div id="frame-box">
+          <canvas id="view-canvas" hidden tabindex="0" aria-label="点选像素，方向键精调，按住 Shift 每次移动十个像素"></canvas>
+          <span id="view-state" role="status">正在渲染当前机位…</span>
+        </div>
+        <div id="film-footer">
+          <input hidden id="divider" aria-label="颜色与深度分界" min="0" max="100" step="0.5" value="50" type="range">
+          <div id="view-key"></div>
+        </div>
+      </section>
+      <div class="sensor-side">
+        <div id="view-extra" hidden>
+          <label><input id="extend-color" type="checkbox">扩展取色</label>
+          <button id="find-extra" type="button" disabled>定位新增像素</button>
+        </div>
+        <div class="view-heading"><h3>像素检查</h3><span id="view-shape"></span></div>
+        <dl id="ray" aria-live="polite"></dl>
+        <div class="view-buttons">
+          <button class="btn" data-icon="measure" id="ray-anchor" disabled>设为起点</button>
+          <button class="btn" data-icon="cube" id="locate-ray" disabled>空间定位</button>
+        </div>
+        <p id="measurement" aria-live="polite"></p>
+        <p id="view-note"></p>
+        <button class="pair depth-link" data-depth-check hidden data-icon="measure">查看深度检查</button>
+        <div class="view-heading"><h3>调整机位</h3><button id="reset-view" data-icon="reset" class="pair">归零</button></div>
+        <select id="view-base" aria-label="基准机位">
+          <option value="spawn">道路起点</option>
+          <option value="orbit">当前空间机位</option>
+          <option value="walk" hidden>漫游机位</option>
+          <option value="receipt" hidden>测量机位</option>
+          <option value="saved" disabled>已保存的机位</option>
+        </select>
+        <div id="adjust"></div>
+        <p>使用驾驶相机的内参。拖动后松开更新画面，切换机位不推进仿真。</p>
+        <button class="pair" data-icon="eye" id="sweep-view" hidden disabled>从此机位偏轨扫描</button>
+        <div class="view-buttons">
+          <button id="pin-view" class="btn" disabled data-icon="pin">保存机位</button>
+          <button id="export-view" class="btn primary" disabled data-icon="export">导出 ZIP</button>
+        </div>
+        <p role="status" id="saved-note"></p>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="observation" aria-labelledby="obs-title">
+    <div class="obs-bar">
+      <div class="obs-heading"><h2 id="obs-title">三维取景</h2><span id="obs-world"></span></div>
+      <div class="obs-actions">
+        <button id="obs-save" data-icon="export" disabled title="导出本帧所有有深度的点">导出 PLY</button>
+        <button id="obs-glb" data-icon="export" hidden disabled title="导出可见面的网格与整张取景图。裁剪和法向着色不影响导出。">导出 GLB</button>
+        <button id="obs-source" data-icon="camera">原取景 ZIP</button>
+        <button class="icon-btn" id="obs-close" data-icon="x" aria-label="返回相机取景"></button>
+      </div>
+    </div>
+    <div id="obs-work">
+    <section id="obs-body">
+      <div id="obs-scene"></div>
+      <div id="obs-overlay">
+        <svg aria-hidden="true"><line id="obs-line" /><line id="ret-join" /></svg>
+        <i id="ret-peer" hidden></i>
+        <i id="obs-a" hidden></i><i id="obs-b" hidden></i>
+      </div>
+      <div id="obs-toolbar">
+        <div class="obs-selector" role="group" aria-label="观察方向">
+          <button data-look="camera">原机位</button>
+          <button data-look="angle" aria-pressed="true">斜视</button>
+          <button data-look="above">俯视</button>
+        </div>
+        <div class="obs-selector" role="group" aria-label="三维观察模式">
+          <button data-ink="rgb" aria-pressed="true">点云</button><button data-ink="surface" title="从相邻深度点生成带原图的可见面，可导出 GLB">表面</button>
+          <button data-ink="support">来源</button>
+          <button data-ink="overlap" aria-pressed="false">双机位</button>
+          <button data-ink="returns" aria-pressed="false" hidden title="把重建用的原始点投到同一像素，检查扩展深度">原始点</button>
+        </div>
+      </div>
+      <div id="obs-legend" hidden></div>
+      <div id="obs-skin" hidden>
+        <span>仅可见面</span><button id="obs-normal" aria-pressed="false" title="用每个三角形的世界法向着色，查看深度起伏">法向着色</button>
+      </div>
+      <div id="overlap-key" hidden><span>比 B 近</span><i></i><span>比 B 远</span></div>
+      <div id="ret-mode" hidden></div>
+      <button id="obs-thumb" title="回到取景图的选中位置" aria-label="回看取景图中的测量位置">
+        <canvas></canvas><span>原取景</span>
+      </button>
+      <div id="obs-message" role="status"></div>
+      <div id="obs-clip">
+        <div class="obs-count"><strong id="obs-count"></strong><span id="obs-moving" hidden>移动时抽样</span></div>
+        <label><span>光轴深度</span><input id="obs-range" type="range" min="0" max="1000" value="1000"><output id="obs-far"></output></label>
+      </div>
+    </section>
+    <aside id="returns" aria-label="原始点与扩展深度" hidden>
+      <div class="returns-top">
+        <h3>原始点对照</h3>
+        <button id="return-export" data-icon="export" disabled>对照 ZIP</button>
+      </div>
+      <p id="return-wait" role="status"></p>
+      <button id="return-retry" hidden>重新投影</button>
+      <div id="return-result" hidden>
+        <div id="return-switch" role="group" aria-label="三维绘制深度">
+          <button id="return-main" aria-pressed="true">原取景</button>
+          <button id="return-alt" aria-pressed="false">替代深度</button>
+        </div>
+        <canvas id="return-map" aria-label="深度差分布。点选回看三维位置，也可在主视图用方向键选点。"></canvas>
+        <div class="returns-key"><span>原始点更近</span><i></i><span>更远</span></div>
+        <div class="ret-stats">
+          <div><small>同像素有原始点</small><b id="ret-coverage"></b></div>
+          <div><small>相差超过 <span id="ret-mm"></span> m</small><b id="ret-changed"></b></div>
+        </div>
+        <button id="return-next" data-icon="target"><span id="ret-next-text">定位分歧</span></button>
+        <p id="ret-empty" hidden></p>
+        <div id="ret-reading" aria-live="polite">
+          <b id="ret-point"></b>
+          <dl>
+            <dt>扩展深度</dt><dd id="ret-base"></dd>
+            <dt>原始点深度</dt><dd id="ret-direct"></dd>
+            <dt>原始点减扩展</dt><dd id="ret-delta"></dd>
+            <dt>替代结果</dt><dd id="ret-action"></dd>
+          </dl>
+          <span id="ret-xyz"></span>
+        </div>
+        <p>仅比较扩展层。深色区域无对照。原始点参与过重建，同一像素可能含前后景。差异色在 1 m 处饱和。</p>
+        <p>替代深度只沿原像素射线移动分歧点，不改颜色、遮挡或驾驶。分歧按扩展面元最大半径标出，不代表验收标准。导出的 PLY 保留实际投影点坐标。</p>
+      </div>
+    </aside>
+    <aside id="overlap" aria-label="双机位投影核验" hidden>
+      <div class="overlap-top">
+        <h3>机位 B</h3>
+        <select id="ov-from" aria-label="第二机位">
+          <option value="step">邻近机位</option>
+          <option value="bookmark">已保存机位</option>
+          <option value="same">原位重拍</option>
+        </select>
+        <button id="ov-export" data-icon="export" title="导出两份原取景和核验结果" disabled>双机位 ZIP</button>
+      </div>
+      <div id="ov-wait" role="status"></div>
+      <button id="ov-retry" hidden>重新取景</button>
+      <div id="ov-result" hidden>
+        <div class="ov-target">
+          <canvas id="ov-photo" aria-label="第二机位的完整图像和当前点投影"></canvas>
+          <p id="ov-placement"></p>
+        </div>
+        <div class="ov-details">
+          <div class="obs-selector" role="group" aria-label="投影使用的机位">
+            <button data-offset="0" aria-pressed="true">原外参</button>
+            <button data-offset="1" aria-pressed="false">B 外参左移 1 m</button>
+          </div>
+          <p id="ov-match"></p>
+          <div class="ov-jump"><b>共同支持 · A → B</b><button id="ov-probe">定位 P95 样本</button></div>
+          <div id="ov-primary"></div>
+          <p id="ov-effect"></p>
+          <details>
+            <summary>反向与缺失统计</summary>
+            <div id="ov-reverse"></div>
+            <div id="ov-reasons"></div>
+          </details>
+          <p class="ov-legend">青色代表投影点在 B 观测之前，红色代表在后，差值达 1 m 时颜色饱和。暗灰色缺少共同支持。遮挡和采样也能产生差异。</p>
+          <p>错位只改机位 B 的外参，使用原画面。正反两组各自使用两种外参下都有深度的源像素。远端裁剪不改变统计。</p>
+        </div>
+      </div>
+    </aside>
+    </div>
+    <div class="obs-results">
+      <div class="obs-line">
+        <div><small>原像素</small><b id="obs-pixel"></b></div>
+        <div><small>光轴深度</small><b id="obs-z"></b></div>
+        <div class="obs-origin"><small>来源</small><b id="obs-kind"></b></div>
+        <div class="ret-metric"><small>原始点深度</small><b id="ret-live">—</b></div>
+        <div class="ret-metric ret-gap"><small>深度差</small><b id="ret-gap">—</b></div>
+        <div id="obs-surface"><small>同处接触面</small><b id="obs-ground"></b></div>
+        <div><small>两点直距</small><b id="obs-distance"></b></div>
+      </div>
+      <div class="obs-actions">
+        <button id="obs-anchor" data-icon="measure" disabled>设为起点</button>
+        <button id="obs-receipt" data-icon="export" disabled>导出测量</button>
+        <button id="obs-back" data-icon="target">回看原像素</button>
+      </div>
+      <p id="obs-explain"><strong id="obs-limits"></strong><span id="obs-help">拖动旋转，点选测量。只显示本帧有深度的像素，背面和空洞保持缺失。远端裁剪只影响显示。</span></p>
+    </div>
+  </dialog>
+</body></html>

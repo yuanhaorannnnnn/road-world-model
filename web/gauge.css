@@ -1,0 +1,159 @@
+#gauge-return {
+  padding: 6px 13px;
+  background: var(--glass);
+  border-radius: 22px;
+}
+#gauge-return[hidden], #gauge [hidden] { display: none !important; }
+#gauge { width:min(1260px,95vw); }
+#gauge .paper-head { padding-block:12px; }
+#gauge-opening {
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:16px;
+  padding:80px 26px;
+}
+#gauge-opening button { color:var(--accent); }
+#gauge-work {
+  display:grid;
+  min-height:0;
+  grid-template-columns:minmax(0,1fr) clamp(374px,34vw,422px);
+  height:min(738px,calc(93dvh - 59px));
+}
+#gauge-sheet {
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  min-width:0;
+  background:#101e2c;
+  color:white;
+}
+#gauge-plan {
+  width:100%;
+  height:100%;
+  display:block;
+  cursor:crosshair;
+  position:absolute;
+  inset:0;
+}
+#gauge-legend, #gauge-scale {
+  display:flex;
+  align-items:center;
+  border-radius:12px;
+  gap:2px;
+  position:absolute;
+  top:18px;
+  background:#0d1b2ce8;
+  padding:4px;
+  backdrop-filter:blur(9px);
+  box-shadow:0 2px 12px #0718252e;
+}
+#gauge-legend { left:17px; }
+#gauge-scale { right:17px; }
+#gauge-sheet :is(button,span){
+  font-size:12px;
+  color:inherit;
+  padding:6px 10px;
+  border-radius:8px;
+  font-weight:500;
+}
+#gauge-sheet button:hover { background:#ffffff17; }
+#gauge-scale button[aria-pressed=true] { background:#e5f0ff;color:#182635; }
+#gauge-legend :is(span,button)::before {
+  display:inline-block;content:"";margin-right:7px;
+  vertical-align:middle;color:#79ffcf;width:13px;border-top:3px solid;
+}
+#gauge-legend #gauge-refs::before { color:#ffd078; border-top-style:dashed; }
+#gauge-legend #gauge-photo::before { display:none; }
+#gauge-legend [aria-pressed=false] { color:#8695a8; }
+#gauge-legend [aria-pressed=false]::before { opacity:.43; }
+#gauge-credit {
+  position:absolute;
+  left:50%;bottom:17px;
+  transform:translateX(-50%);
+  font-size:11px;
+  max-width:64%;line-height:1.55;
+  text-align:center;
+  padding:3px 11px;
+  background:#091727ca;
+  color:#dde8f4;
+  border-radius:6px;
+}
+#gauge-detail {
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  padding:21px 24px;
+  font-size:13px;
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+#gauge-detail>* { flex:none; }
+#gauge-detail button:not(.solid) { color:#455976; border-radius:7px; }
+#gauge-detail button:not(.solid):hover { background:var(--active);color:var(--accent); }
+#gauge-detail button[aria-pressed=true] { color:var(--accent); background:var(--active); }
+.gauge-switches { display:flex; align-items:center; gap:2px; justify-content:space-between; }
+.gauge-switches button { font-weight:550; font-size:12px; padding:7px 9px; }
+#gauge-axis {
+  padding:10px 12px;
+  width:100%;
+  font-size:14px;
+  font-weight:500;
+  border:1px solid var(--line);
+  border-radius:9px;
+  background:var(--paper);
+}
+.gauge-sample { display:grid; grid-template-columns:26px minmax(0,1fr) 26px 72px; align-items:center; gap:8px; }
+.gauge-sample span { font-size:12px; color:var(--sub); text-align:right; }
+.gauge-sample button { display:grid; place-items:center; width:27px; height:29px; }
+#gauge-at { width:100%; margin:0; accent-color:var(--accent); }
+.gauge-readings {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:15px;
+  color:var(--sub);
+  border-top:1px solid var(--line);
+  padding-top:16px;
+}
+.gauge-readings strong {
+  display:block;
+  color:var(--ink);
+  font-weight:550;
+  font-size:26px;
+  line-height:1.29;
+  margin-top:5px;
+  letter-spacing:-.035em;
+}
+#gauge-rule { width:100%;height:96px;border-radius:10px; }
+#gauge-rule.control { height:126px; }
+#gauge-values {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  gap:7px 12px;align-items:center;
+}
+#gauge-values dt { color:var(--sub); }
+#gauge-values dd { font-weight:500;text-align:right; }
+#gauge-control { display:flex;align-items:center;gap:9px;cursor:pointer;min-height:22px; }
+#gauge-wrong { accent-color:var(--accent);width:15px;height:15px;margin:0; }
+#gauge-note { line-height:1.68;color:var(--sub); }
+#gauge-view {
+  min-height:40px;display:flex;align-items:center;justify-content:center;gap:7px;margin-top:auto;
+  background:var(--accent);color:#fff;border-radius:10px;font-weight:550;
+}
+#gauge-view:hover { background:#1849c8; }
+@media (max-height:790px) {
+  #gauge-detail { gap:7px; padding:10px 20px; }
+  .gauge-readings { padding-top:9px; }
+  .gauge-readings strong { font-size:22px; }
+  #gauge-values { gap:4px 8px; }
+}
+@media (max-width:890px) {
+  #gauge-work { grid-template-columns:100%;grid-template-rows:340px auto;overflow:auto; }
+  #gauge-detail { overflow:visible; }
+}
+@media (max-width:490px) {
+  #gauge-scale { top:66px;left:17px;right:auto; }
+  #gauge-detail { padding:12px; }
+  .gauge-switches { flex-wrap:wrap; }
+}

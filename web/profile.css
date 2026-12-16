@@ -1,0 +1,539 @@
+.bottom #details {
+  width: auto;
+  padding-inline: 14px;
+  gap: 7px;
+  color: white;
+}
+.bottom #details:hover {
+  background: #0b1925c7;
+}
+#details svg:not([viewBox]) {
+  width: 16px;
+}
+#info {
+  width: min(1064px, 94vw);
+  padding: 0;
+  overflow: auto;
+  max-height: 92dvh;
+  overscroll-behavior: contain;
+}
+.profile-head,
+.profile-head > div,
+.profile-bottom,
+.profile-links,
+.profile-overlay,
+.elevation-label,
+.profile-ends {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.profile-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 18px 24px 16px;
+  justify-content: space-between;
+  background: #fffffffa;
+  border-bottom: 1px solid var(--line);
+}
+.profile-head > div {
+  min-width: 0;
+}
+#info .profile-head .close {
+  position: static;
+  flex-shrink: 0;
+}
+#profile-title {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.44;
+  overflow-wrap: anywhere;
+  font-weight: 570;
+}
+.profile-head span {
+  padding-left: 13px;
+  border-left: 1px solid var(--line);
+  color: var(--sub);
+  white-space: nowrap;
+}
+#profile-state:not(:empty) {
+  font-size: 13px;
+  margin: 20px 24px;
+  color: var(--sub);
+}
+#profile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 32%);
+  gap: 25px;
+  padding: 22px 24px;
+}
+#profile[hidden],
+#quality[hidden] {
+  display: none;
+}
+.profile-plot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: clamp(178px, 26vh, 250px) auto 105px auto auto;
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background: linear-gradient(118deg, #142239, #0e192b);
+  color: white;
+}
+.profile-overlay {
+  position: absolute;
+  pointer-events: none;
+  font-size: 12px;
+  color: #cbdaea;
+  z-index: 1;
+  padding: 14px 16px;
+  gap: 18px;
+}
+.profile-overlay span:before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: #526e8b;
+  margin-right: 6px;
+}
+#profile-origin:before {
+  background: #b8bdff;
+  border-radius: 50%;
+}
+.profile-plot canvas {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  touch-action: none;
+  cursor: crosshair;
+}
+.elevation-label {
+  padding: 12px 18px 7px;
+  color: #bed0e7;
+  justify-content: space-between;
+  font-size: 12px;
+  border-top: 1px solid #ffffff1c;
+}
+#profile-readout {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 550;
+}
+#profile-height {
+  width: calc(100% - 36px);
+  margin: 0 18px;
+}
+#profile-s {
+  width: calc(100% - 22px);
+  margin: 0 11px;
+  height: 24px;
+  accent-color: #80e5cc;
+  outline-offset: 1px;
+}
+.profile-ends {
+  margin: -1px 17px 13px;
+  color: #abbcd1;
+  font-size: 11px;
+  justify-content: space-between;
+}
+.profile-controls {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  justify-content: center;
+}
+.profile-fields {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 13px;
+}
+.profile-fields label {
+  font-size: 12px;
+  color: var(--sub);
+  min-width: 0;
+}
+.profile-fields select {
+  color: var(--ink);
+  margin-top: 7px;
+  font-size: 14px;
+  width: 100%;
+  padding-inline: 11px;
+}
+.profile-controls table {
+  border-collapse: collapse;
+  font-size: 13px;
+  width: 100%;
+  margin-top: 20px;
+}
+.profile-controls th,
+.profile-controls td {
+  font-weight: 450;
+  text-align: right;
+  height: 41px;
+  border-bottom: 1px solid var(--line);
+  padding: 0;
+}
+.profile-controls td {
+  font-family: var(--font);
+  white-space: nowrap;
+}
+.profile-controls thead th {
+  height: 32px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.profile-controls th:first-child {
+  text-align: left;
+}
+.profile-controls tbody th:before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  vertical-align: 1px;
+  border-radius: 8px;
+  display: inline-block;
+  background: #3996f0;
+  margin-right: 8px;
+}
+.profile-controls tbody tr:nth-child(2) th:before {
+  background: #fff;
+  box-shadow: inset 0 0 0 1.6px #445775;
+}
+.profile-controls tbody tr:nth-child(3) th:before {
+  background: #0db796;
+}
+.profile-controls .missing {
+  color: var(--risk);
+}
+.profile-controls td button {
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--accent);
+  padding: 7px 0 7px 7px;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: #91b5ff;
+}
+#profile-scope {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--sub);
+  margin: 15px 0 18px;
+}
+.profile-links {
+  gap: 9px;
+}
+.profile-links .btn {
+  gap: 6px;
+  width: auto;
+  padding-inline: 12px;
+  font-size: 13px;
+  flex: 1;
+  white-space: nowrap;
+}
+.profile-links .btn:first-child {
+  flex: 1.25;
+}
+.profile-bottom {
+  align-items: start;
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+  padding: 17px 24px;
+}
+#profile-facts {
+  min-width: 0;
+  flex: 1;
+}
+#profile-facts summary {
+  padding-block: 7px;
+  cursor: pointer;
+  color: var(--sub);
+  width: max-content;
+  font-size: 14px;
+}
+#profile-facts[open] summary {
+  color: var(--ink);
+  font-weight: 550;
+}
+#facts {
+  margin-top: 14px;
+  max-width: 690px;
+  line-height: 1.7;
+  grid-template-columns: minmax(95px, auto) minmax(0, 1fr);
+}
+#validity {
+  font-size: 13px;
+  margin-bottom: 0;
+}
+.profile-checks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+#info #marking,
+#info #quality {
+  background: var(--active);
+  color: var(--accent);
+  flex-shrink: 0;
+  min-height: 36px;
+  padding-inline: 12px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+#info #marking:hover,
+#info #quality:hover {
+  background: #e3edff;
+}
+@media (min-width: 961px) and (max-width: 1030px) {
+  #feature .bottom {
+    top: 19px;
+    right: 20px;
+    bottom: auto;
+  }
+}
+@media (max-width: 800px) {
+  #profile {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 15px 18px;
+  }
+  .profile-plot {
+    grid-template-rows: 160px auto 90px auto auto;
+  }
+  .profile-controls table {
+    margin-top: 11px;
+  }
+  .profile-controls th,
+  .profile-controls td {
+    height: 36px;
+  }
+  #profile-scope {
+    margin: 11px 0 13px;
+  }
+}
+@media (max-width: 610px) {
+  .bottom #details {
+    padding-inline: 10px;
+    gap: 5px;
+    height: 33px;
+    font-size: 11px;
+  }
+  #info {
+    width: calc(100vw - 20px);
+    max-height: 95dvh;
+    border-radius: 14px;
+  }
+  .profile-head {
+    padding: 10px 13px;
+  }
+  #profile-title {
+    font-size: 17px;
+  }
+  .profile-head span {
+    font-size: 12px;
+    padding-left: 9px;
+  }
+  #profile {
+    padding: 11px;
+    gap: 15px;
+  }
+  .profile-plot {
+    grid-template-rows: 143px auto 86px auto auto;
+    border-radius: 11px;
+  }
+  .profile-overlay {
+    padding: 10px 13px;
+    font-size: 11px;
+  }
+  .elevation-label {
+    padding: 9px 13px 2px;
+  }
+  #profile-readout {
+    font-size: 13px;
+  }
+  #profile-height {
+    margin: 0 13px;
+    width: calc(100% - 26px);
+  }
+  #profile-s {
+    margin: 0 6px;
+    width: calc(100% - 12px);
+  }
+  .profile-ends {
+    margin: 0 13px 9px;
+  }
+  .profile-controls {
+    padding: 0 4px;
+  }
+  .profile-fields select {
+    margin-top: 4px;
+    font-size: 13px;
+  }
+  .profile-bottom {
+    padding: 11px 15px;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  #profile-facts summary {
+    font-size: 13px;
+  }
+  #profile-facts[open] {
+    flex-basis: 100%;
+  }
+  #facts {
+    grid-template-columns: 95px minmax(0, 1fr);
+    gap: 9px;
+    font-size: 12px;
+  }
+  #info #marking,
+  #info #quality {
+    font-size: 12px;
+    gap: 6px;
+    padding: 0 8px;
+  }
+}
+@media (max-width: 565px) {
+  #info .profile-checks {
+    flex-basis: 100%;
+  }
+  #info .profile-checks a {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 395px) {
+  #feature .bottom {
+    right: 8px;
+    gap: 4px;
+  }
+  #feature .bottom #scan,
+  #feature .bottom #details,
+  #feature .bottom #evidence {
+    padding-inline: 9px;
+    gap: 5px;
+  }
+  #feature .bottom #evidence > svg {
+    display: none;
+  }
+}
+@media (max-width: 350px) {
+  #feature .bottom #scan svg,
+  #feature .bottom #details svg {
+    display: none;
+  }
+  #profile-title {
+    font-size: 16px;
+  }
+  .profile-head span {
+    display: none;
+  }
+  .profile-links .btn {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+  .profile-plot {
+    grid-template-rows: 114px auto 72px auto auto;
+  }
+}
+
+@media (max-height: 500px) and (min-width: 720px) {
+  #info {
+    max-height: 97dvh;
+    width: calc(100vw - 24px);
+  }
+  .profile-head {
+    padding: 4px 14px;
+  }
+  #profile-title {
+    font-size: 17px;
+  }
+  #profile {
+    grid-template-columns: minmax(0, 1fr) 280px;
+    padding: 9px 14px;
+    gap: 15px;
+  }
+  .profile-plot {
+    grid-template-rows: 128px auto 62px auto auto;
+  }
+  .profile-overlay {
+    font-size: 11px;
+    padding: 8px 12px;
+  }
+  .elevation-label {
+    padding: 6px 14px 2px;
+  }
+  #profile-readout {
+    font-size: 12px;
+  }
+  .profile-ends {
+    margin-bottom: 4px;
+  }
+  .profile-controls table {
+    margin-top: 6px;
+  }
+  .profile-controls td,
+  .profile-controls th,
+  .profile-controls thead th {
+    height: 28px;
+    font-size: 12px;
+  }
+  .profile-controls td button {
+    padding-block: 3px;
+  }
+  .profile-fields select {
+    margin-top: 2px;
+    height: 31px;
+    font-size: 13px;
+  }
+  #profile-scope {
+    font-size: 12px;
+    margin: 5px 0 8px;
+  }
+  .profile-links .btn {
+    height: 32px;
+  }
+  .profile-bottom {
+    padding: 6px 15px;
+  }
+}
+@media (max-height: 700px) and (max-width: 380px) {
+  #profile {
+    gap: 10px;
+  }
+  .profile-head {
+    padding: 5px 12px;
+  }
+  .profile-plot {
+    grid-template-rows: 112px auto 62px auto auto;
+  }
+  .profile-ends {
+    margin-bottom: 5px;
+  }
+  .profile-controls table {
+    margin-top: 5px;
+  }
+  .profile-controls td,
+  .profile-controls th,
+  .profile-controls thead th {
+    height: 29px;
+    font-size: 12px;
+  }
+  .profile-controls td button {
+    padding-block: 4px;
+  }
+  #profile-scope {
+    font-size: 12px;
+    margin: 7px 0;
+  }
+  .profile-fields select {
+    height: 32px;
+  }
+}

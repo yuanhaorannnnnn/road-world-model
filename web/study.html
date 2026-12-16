@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'sha256-{{integrity}}'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>跨世界复盘 · Roadworld</title>
+<style>{{style}}</style>
+</head>
+<body>
+<header>
+  <div class="logo">{{mark}}<b>Roadworld</b><span>跨世界复盘</span></div>
+  <div class="commands">
+    <span id="integrity" role="status">本地文件</span>
+    <button id="source" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/></svg>原始记录</button>
+    <button class="primary" id="save-all" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>实验包</span> ZIP</button>
+  </div>
+</header>
+<p id="progress" role="status">正在读取本地记录…<noscript>需启用 JavaScript 才能交互。也可用 tools/export_study.py --check 核对数据。</noscript></p>
+<main id="study" hidden>
+  <section class="focus" aria-label="选中试验的空间回放">
+    <div class="viewport" id="viewport">
+      <div id="space"></div>
+      <div class="caption">
+        <div id="kind"></div>
+        <h1 id="title"></h1>
+        <div id="condition"></div>
+      </div>
+      <div class="space-actions">
+        <button id="mesh" aria-pressed="false">网格</button>
+        <button id="follow" aria-pressed="false">跟随</button>
+        <button id="home" title="复位视角" aria-label="复位视角"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4m0 5h5m-5 0a9 9 0 1 1 1 9"/></svg></button>
+      </div>
+      <div id="ego" class="actor" hidden>自车</div>
+      <div id="npc" class="actor" hidden>旁车</div>
+      <div id="space-status" role="status"></div>
+      <div class="stamp"><b id="now"></b><span id="stage-note"></span></div>
+      <div class="hints">拖动旋转 · 滚轮或双指缩放</div>
+    </div>
+    <div class="player" id="player">
+      <p class="time-warning" id="unmatched" role="status" hidden></p>
+      <div class="transport">
+        <button class="round" id="play" aria-label="播放"><svg aria-hidden="true" viewBox="0 0 24 24"><path id="play-glyph" d="M7 4l13 8-13 8z"/></svg></button>
+        <button id="back" title="上一个样本" aria-label="上一个样本"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 5v14m12-14L8 12l10 7z"/></svg></button>
+        <button id="next" title="下一个样本" aria-label="下一个样本"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 5v14M6 5l10 7-10 7z"/></svg></button>
+        <output for="seek" id="clock"></output>
+        <label id="lock-box"><input type="checkbox" id="lock">切换时锁定时刻</label>
+      </div>
+      <div class="plot" id="plot">
+        <svg preserveAspectRatio="none" id="lines" aria-hidden="true" viewBox="0 0 1000 100"></svg>
+        <div id="cursor"></div>
+        <span id="axis">纵距 / m</span><span id="threshold"></span>
+        <input id="seek" aria-label="选择物理样本" type="range" min="0" max="0" value="0" step="1">
+      </div>
+      <div id="marks"></div>
+      <div class="arms" aria-label="同一物理时刻的两种驾驶策略">
+        <button id="approach"><span>正常接近</span><b></b><small></small></button>
+        <button id="early_brake"><span>提前制动</span><b></b><small></small></button>
+      </div>
+    </div>
+    <div class="absent" id="absent" hidden></div>
+  </section>
+  <aside>
+    <div class="overview">
+      <div class="kicker" id="scope"></div>
+      <div class="line"><h2 id="name"></h2>
+        <div class="modes" aria-label="查看哪一次运行"><button id="first" aria-pressed="true">首跑</button><button id="second" aria-pressed="false">复跑</button></div>
+      </div>
+      <div class="counts" id="counts"></div>
+    </div>
+    <div id="table-frame"><table id="matrix" aria-label="选择道路与输入条件"></table></div>
+    <p class="reading" id="reading"></p>
+    <div class="detail" aria-live="polite">
+      <h3 id="finding"></h3>
+      <p id="explanation"></p>
+    </div>
+    <div class="opposites" id="opposites"></div>
+    <div class="params">
+      <div class="line"><h3>本列输入</h3><button id="save-plan" class="link">导出复跑清单 ↗</button></div>
+      <dl id="settings"></dl>
+    </div>
+  </aside>
+  <p class="limits" id="limits"></p>
+</main>
+<dialog id="records" aria-labelledby="records-title">
+  <div class="line"><h2 id="records-title">原始记录</h2><button id="close" aria-label="关闭"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+  <p id="record-name"></p>
+  <dl id="hashes"></dl>
+  <p id="identity"></p>
+  <div class="downloads"><button id="save-row" class="primary">下载当前记录 JSON</button><button id="save-version">下载本列清单</button></div>
+  <p>将清单带回「跨世界对照」，选择对应版本的世界重跑。下载实验包可查看原始输入、两次运行、环境摘要、完整物理记录和三维几何。内容相同的物理记录按 SHA-256 共用一份。</p>
+  <p>本地核对命令</p><code>python tools/export_study.py --check roadworld-study.zip</code>
+</dialog>
+<script id="evidence" type="application/octet-stream" data-sha256="{{digest}}">{{data}}</script>
+<script>{{script}}</script>
+</body>
+</html>

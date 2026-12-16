@@ -1,0 +1,410 @@
+#obs-work {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+#obs-work.two-views {
+  grid-template-columns: minmax(0, 1fr) clamp(334px, 26vw, 405px);
+}
+#overlap {
+  display: block;
+  min-height: 0;
+  min-width: 0;
+  padding: 15px 22px 22px;
+  background: #152032;
+  border: 0;
+  border-left: 1px solid #ffffff21;
+  scrollbar-width: thin;
+  scrollbar-color: #61728a transparent;
+  color: #eff4ff;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#overlap h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.overlap-top,
+.ov-jump,
+#ov-export,
+#overlap-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+}
+.overlap-top {
+  position: sticky;
+  top: -1px;
+  z-index: 1;
+  background: #152032;
+  margin-bottom: 14px;
+}
+#overlap .overlap-top h3 {
+  flex: none;
+}
+#ov-from {
+  background: #213047;
+  border: 1px solid #43536b;
+  font-size: 12px;
+  color: #eaf1ff;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+#overlap p,
+#ov-wait {
+  margin: 6px 0 10px;
+  line-height: 1.65;
+  font-size: 12px;
+  color: #c1cde0;
+  overflow-wrap: anywhere;
+}
+#overlap #ov-placement {
+  font-size: 11px;
+}
+#overlap #ov-effect {
+  color: #daedff;
+}
+#ov-wait:empty {
+  display: none;
+}
+#ov-photo {
+  display: block;
+  max-height: 240px;
+  width: 100%;
+  object-fit: contain;
+  background: #0d1523;
+  border-radius: 9px;
+}
+#overlap .obs-selector {
+  display: flex;
+  background: #0a1424;
+}
+#overlap .obs-selector button {
+  flex: 1;
+  font-size: 12px;
+  height: 29px;
+}
+#overlap .obs-selector button:hover {
+  background: #35445d;
+}
+#overlap .obs-selector button[aria-pressed="true"] {
+  background: #e9f2ff;
+  color: #162742;
+  font-weight: 580;
+}
+#ov-retry,
+#ov-probe,
+#ov-export {
+  font-size: 12px;
+  border: 1px solid #52617a;
+  padding: 5px 8px;
+  white-space: nowrap;
+  border-radius: 7px;
+  color: #cfe5ff;
+}
+#ov-export {
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  padding: 7px 8px;
+  background: #273850;
+  border-color: #40516a;
+}
+#ov-export svg:not([viewBox]) {
+  width: 15px;
+  height: 15px;
+}
+@media (max-height: 490px) and (orientation: landscape) {
+  #ov-export svg {
+    display: none;
+  }
+  .overlap-top {
+    gap: 4px;
+  }
+  #overlap .overlap-top h3 {
+    font-size: 12px;
+  }
+  #overlap #ov-export,
+  #overlap #ov-from {
+    font-size: 11px;
+    padding: 6px 5px;
+  }
+}
+@media (max-width: 670px) and (orientation: landscape) {
+  #overlap .overlap-top h3 {
+    display: none;
+  }
+}
+#ov-export:hover:not(:disabled),
+#ov-probe:hover:not(:disabled),
+#ov-retry:hover {
+  background: #3c5171;
+  color: white;
+}
+#overlap #ov-match {
+  color: #e7efff;
+  font-size: 13px;
+  min-height: 53px;
+  margin: 12px 0;
+  line-height: 1.65;
+}
+#ov-match small {
+  display: block;
+  color: #bbcae1;
+  font-size: 12px;
+}
+#ov-match b {
+  color: #fff;
+}
+.ov-jump {
+  border-top: 1px solid #ffffff24;
+  font-size: 13px;
+  padding-top: 16px;
+}
+#overlap table {
+  font-size: 12px;
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0 11px;
+}
+#overlap th,
+#overlap td {
+  text-align: right;
+  padding: 6px 0 6px 4px;
+  border-bottom: 1px solid #ffffff19;
+  white-space: nowrap;
+}
+#overlap th {
+  color: #b9c9dd;
+  font-weight: 500;
+}
+#overlap td:first-child,
+#overlap th:first-child {
+  text-align: left;
+  padding-left: 0;
+}
+#overlap #ov-primary tr:nth-child(2) td {
+  font-weight: 650;
+}
+#overlap details {
+  margin: 13px 0;
+  border: 1px solid #ffffff21;
+  border-width: 1px 0;
+  padding: 12px 0;
+}
+#overlap summary {
+  font-size: 12px;
+  color: #dfebff;
+}
+#overlap-key {
+  position: absolute;
+  top: 74px;
+  right: 21px;
+  padding: 7px 9px;
+  background: #0d1523ed;
+  color: #eaf2ff;
+  border-radius: 7px;
+  font-size: 11px;
+  pointer-events: none;
+}
+#overlap-key i {
+  width: 73px;
+  height: 6px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #1feeda, #c9d1dc, #ff4f75);
+}
+@media (max-width: 1060px) {
+  #obs-work.two-views {
+    grid-template-columns: minmax(0, 1fr) 308px;
+  }
+  #overlap {
+    padding: 13px 15px 18px;
+  }
+  .two-views #obs-clip {
+    left: 12px;
+    right: 12px;
+    gap: 8px;
+  }
+  .two-views #obs-range {
+    width: 87px;
+  }
+  .two-views #obs-clip label,
+  .two-views .obs-count {
+    font-size: 11px;
+    padding: 5px 9px;
+    gap: 7px;
+  }
+  .two-views #obs-moving {
+    display: none !important;
+  }
+  .two-views #obs-toolbar {
+    left: 12px;
+    right: 12px;
+  }
+  .two-views .obs-selector button {
+    padding-inline: 10px;
+  }
+  .two-views #obs-thumb {
+    left: 12px;
+    width: 107px;
+  }
+  .two-views #overlap-key {
+    right: 12px;
+  }
+}
+@media (max-width: 850px) and (min-width: 661px) {
+  .two-views #obs-clip {
+    flex-direction: column;
+    align-items: start;
+    gap: 5px;
+  }
+  .two-views #obs-clip label {
+    width: 100%;
+  }
+  .two-views #obs-range {
+    flex: 1;
+  }
+  .two-views .obs-selector button {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+  #overlap-key {
+    top: 59px;
+  }
+}
+@media (max-width: 660px) {
+  #obs-work.two-views {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 51%) minmax(0, 1fr);
+  }
+  #overlap {
+    padding: 0 14px 18px;
+    border-left: 0;
+    border-top: 1px solid #ffffff2e;
+  }
+  .overlap-top {
+    padding: 10px 0;
+    background: #152032;
+  }
+  #overlap h3 {
+    font-size: 14px;
+  }
+  #overlap .overlap-top {
+    margin: 0;
+  }
+  #ov-from {
+    padding: 5px 8px;
+  }
+  #overlap-key {
+    top: 55px;
+    padding: 4px 6px;
+    font-size: 10px;
+    gap: 6px;
+  }
+  #overlap-key i {
+    width: 42px;
+  }
+  .two-views #obs-thumb {
+    width: 76px;
+    top: 55px;
+  }
+  #obs-toolbar .obs-selector button {
+    font-size: 12px;
+    padding-inline: 8px;
+    height: 27px;
+  }
+  .two-views #obs-clip {
+    bottom: 7px;
+    gap: 4px;
+  }
+  .two-views .obs-count,
+  .two-views #obs-clip label {
+    font-size: 10px;
+    line-height: 16px;
+    padding: 3px 6px;
+  }
+  .two-views #obs-range {
+    flex: 1;
+  }
+  #ov-photo {
+    max-height: 170px;
+  }
+  #observation:has(.two-views) .obs-results {
+    padding-top: 8px;
+    padding-bottom: 9px;
+  }
+  #observation:has(.two-views) #obs-explain {
+    display: none;
+  }
+}
+@media (max-width: 395px) {
+  #obs-toolbar .obs-selector button {
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+  #obs-toolbar {
+    left: 8px;
+    right: 8px;
+  }
+}
+@media (max-width: 350px) {
+  #obs-toolbar .obs-selector button {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+  .two-views #obs-toolbar {
+    left: 6px;
+    right: 6px;
+  }
+  .two-views #obs-thumb {
+    width: 62px;
+  }
+}
+@media (max-height: 490px) and (orientation: landscape) {
+  #obs-work.two-views {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) clamp(232px, 36vw, 300px);
+  }
+  #obs-toolbar .obs-selector button {
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+  #overlap-key {
+    top: 48px;
+    font-size: 10px;
+  }
+  .two-views .obs-count {
+    display: none;
+  }
+  .two-views #obs-clip label {
+    width: 100%;
+  }
+  .two-views #obs-range {
+    flex: 1;
+  }
+  #obs-work.two-views #obs-toolbar {
+    left: 5px;
+    right: 5px;
+  }
+  #overlap table,
+  #overlap p,
+  #overlap #ov-match,
+  .ov-jump,
+  #ov-probe {
+    font-size: 11px;
+  }
+  #overlap {
+    padding-inline: 11px;
+  }
+  #ov-photo {
+    max-height: 106px;
+  }
+}
+@media (max-width: 560px) and (max-height: 410px) {
+  #obs-toolbar .obs-selector button {
+    padding-inline: 4px;
+    font-size: 10px;
+  }
+}

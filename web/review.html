@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; style-src 'unsafe-inline'; script-src 'sha256-{{integrity}}'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>闭环实验记录 · Roadworld</title>
+<style>{{style}}</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="brand" href="#overview">{{mark}}<b>Roadworld</b><span>闭环实验记录</span></a>
+    <nav><a href="#overview">对照</a><a href="#inspection">核验</a><a href="#sources">原始记录</a></nav>
+    <div class="utilities">
+      <button id="print" title="打印或保存为 PDF" aria-label="打印或保存为 PDF"><svg viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/></svg></button>
+      <button id="download" class="primary" disabled><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>数据包<span> · ZIP</span></button>
+    </div>
+  </div>
+</header>
+<div id="load" role="status"><noscript>启用 JavaScript 后可离线查看。也可用 tools/verify_review.py 提取记录。</noscript><span>正在读取内嵌记录…</span></div>
+<main id="overview" hidden>
+  <div class="identity"><b id="road"></b><span id="input-kind"></span><span id="study"></span><code id="revision"></code></div>
+  <section class="intro">
+    <div class="immersive" id="stage">
+      <div id="photograph">
+        <div id="camera">
+          <img id="second" draggable="false" alt=""><img id="first" draggable="false" alt="">
+          <canvas id="blend" aria-label="两种策略的可见车身叠影" hidden></canvas>
+          <div class="shade"></div>
+          <div class="divider"><i><svg viewBox="0 0 24 24"><path d="m9 7-5 5 5 5m6-10 5 5-5 5"/></svg></i></div>
+          <input type="range" id="wipe" aria-label="左侧画面宽度" min="0" max="1000" value="500">
+          <div class="image-labels"><button id="show-a"></button><span><button id="echo" hidden>叠影</button><button id="centre">滑动</button></span><button id="show-b"></button></div>
+          <div class="which"><span id="capture"></span><span id="pixels"></span></div>
+        </div>
+        <p id="caption"></p>
+        <p id="still"></p>
+      </div>
+      <div id="scene" hidden>
+        <div class="canvas-wrap">
+        <div id="viewport"></div>
+        <div class="scene-labels">
+          <div class="select"><button id="scene-a"></button><button id="scene-b"></button></div>
+          <div class="select right"><button id="layer" aria-pressed="false">网格</button><button id="home">复位</button></div>
+        </div>
+        <div class="which"><span id="scene-time"></span><button id="control" aria-pressed="false" hidden></button></div>
+        <div id="space-status" role="status"></div>
+        </div>
+        <p id="scene-caption"></p>
+      </div>
+    </div>
+    <article class="statement">
+      <div class="switch" id="modes"><button id="photo" aria-pressed="true">同机位</button><button id="space" aria-pressed="false">三维回放</button></div>
+      <h1 id="headline"></h1>
+      <p id="lead"></p>
+      <div id="highlights"></div>
+      <a class="attention" href="#inspection">
+        <div><small id="what"></small><strong id="insight"></strong></div>
+        <svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+      </a>
+    </article>
+  </section>
+  <section id="trajectory" class="trajectory">
+    <div class="transport">
+      <button id="play" aria-label="播放轨迹"><svg viewBox="0 0 24 24"><path d="M6 3v18l14-9Z"/></svg></button>
+      <button id="prev" aria-label="上一个物理步"><svg viewBox="0 0 24 24"><path d="M6 5v14M18 5 8 12l10 7z"/></svg></button>
+      <button id="next" aria-label="下一个物理步"><svg viewBox="0 0 24 24"><path d="M18 5v14M6 5l10 7-10 7z"/></svg></button>
+      <output id="clock"></output><span id="duration"></span><span id="instant"></span>
+      <div class="select" id="axis"><button data-key="gap" aria-pressed="true">纵距</button><button data-key="speed">速度</button><button data-key="brake">制动</button></div>
+    </div>
+    <div class="motion">
+      <div id="chart">
+        <div id="plot"><canvas id="curves" aria-hidden="true"></canvas>
+          <input type="range" id="seek" aria-label="两组轨迹共用的物理时刻" min="0" value="0">
+        </div>
+        <div id="events" aria-label="定位到事件时刻"></div>
+      </div>
+      <div class="states"><table id="states"><thead><tr><th></th><th id="distance-heading"></th><th>车速</th><th>制动量</th></tr></thead><tbody></tbody></table>
+      <p id="delta"></p></div>
+    </div>
+    <div class="timeline-note" id="sampling"></div>
+  </section>
+  <section id="inspection" class="inspection">
+    <div class="chapter"><span>01</span><h2 id="inspection-heading"></h2><p id="inspection-note"></p></div>
+    <div id="analysis"></div>
+  </section>
+  <section id="sources">
+    <div class="chapter"><span>02</span><h2>原始记录</h2><p id="check" role="status"></p></div>
+    <div>
+      <dl id="facts"></dl><div id="attachments"></div>
+      <details><summary>输入与文件摘要</summary><pre id="inputs"></pre></details>
+      <p class="fine">复合图、相机内参、位姿、遮挡深度和车辆标签都在同机位数据包内。用项目的 <code>tools/verify_review.py</code> 可在 CPU 上复核。摘要可核对内容变化，无法认证数据来源。</p>
+    </div>
+  </section>
+  <footer><b>Roadworld</b><span>离线记录 · 请按原数据授权范围使用</span><a href="#overview">回到对照 ↑</a></footer>
+</main>
+<script id="evidence" type="application/octet-stream" data-sha256="{{digest}}">{{data}}</script>
+<script>{{script}}</script>
+</body>
+</html>

@@ -1,0 +1,452 @@
+#sensor {
+  padding: 0;
+  width: min(96vw, 1550px);
+  max-width: 96vw;
+  max-height: 94dvh;
+  overscroll-behavior: contain;
+  overflow: hidden;
+}
+#sensor[open] {
+  display: flex;
+  flex-direction: column;
+}
+.sensor-head,
+.view-heading,
+.view-buttons,
+#view-layers,
+#view-key,
+#view-key span,
+#adjust label {
+  display: flex;
+  align-items: center;
+}
+.sensor-head {
+  position: relative;
+  min-height: 63px;
+  padding: 0 25px;
+  gap: 17px;
+  border-bottom: 1px solid var(--line);
+  background: white;
+}
+.sensor-head h2 {
+  margin: 0;
+  font-size: 18px;
+  flex: none;
+}
+#view-world {
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 58%;
+}
+#load-measurement {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--accent);
+}
+#sensor .close {
+  position: static;
+}
+.sensor-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(306px, 22vw, 350px);
+  height: min(84dvh, calc(56vw + 48px));
+  min-height: 0;
+}
+.sensor-side {
+  padding: 24px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#film {
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: #0e1725;
+  color: #f3f7fd;
+}
+#view-layers {
+  gap: 2px;
+  background: #253144;
+  padding: 4px;
+  border-radius: 11px;
+  margin: 16px auto;
+}
+#view-layers button {
+  border-radius: 8px;
+  height: 30px;
+  padding: 0 15px;
+  color: #d5dfeb;
+  font-size: 13px;
+}
+#view-layers button:hover {
+  background: #34435b;
+}
+#view-layers [aria-pressed="true"],
+#view-layers [aria-pressed="true"]:hover {
+  background: white;
+  color: var(--ink);
+}
+#frame-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  isolation: isolate;
+}
+#view-canvas {
+  display: block;
+  cursor: crosshair;
+  width: auto;
+  height: auto;
+  max-height: 100%;
+  max-width: 100%;
+  outline-offset: 0;
+}
+#view-canvas:focus-visible {
+  outline: 1px solid #80aaff;
+}
+#view-canvas.pending {
+  opacity: 0.45;
+  pointer-events: none;
+}
+#view-state {
+  position: absolute;
+  max-width: 90%;
+  color: #e7edf7;
+  padding: 8px 14px;
+  border-radius: 9px;
+  background: #07111eeb;
+  font-size: 13px;
+}
+#film-footer {
+  padding: 17px 24px 23px;
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  min-height: 62px;
+}
+#divider {
+  width: min(430px, 90%);
+  margin: 0;
+  accent-color: #bedaff;
+}
+#view-key {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 22px;
+  font-size: 12px;
+  color: #d5dfeb;
+}
+#view-key span {
+  gap: 7px;
+}
+#view-key i {
+  width: 10px;
+  height: 10px;
+  box-shadow: inset 0 0 0 1px #ffffff44;
+  border-radius: 3px;
+}
+#view-key .scale {
+  height: 6px;
+  width: min(28vw, 225px);
+  border-radius: 6px;
+}
+#sensor h3 {
+  font-size: 15px;
+  margin: 0;
+}
+#sensor p {
+  font-size: 12px;
+  margin: 12px 0 17px;
+  line-height: 1.65;
+}
+.view-heading {
+  justify-content: space-between;
+  gap: 8px;
+}
+#view-shape,
+#reset-view {
+  font-size: 12px;
+  color: var(--sub);
+}
+#view-shape {
+  font-family: var(--mono);
+}
+#reset-view {
+  gap: 5px;
+  border-radius: 6px;
+  padding: 4px 7px;
+}
+#reset-view svg:not([viewBox]) {
+  width: 15px;
+  height: 15px;
+}
+#sensor #ray {
+  font-size: 13px;
+  margin: 15px 0;
+  gap: 7px 9px;
+}
+#ray dd {
+  color: #21324f;
+  font-family: var(--font);
+  font-size: 13px;
+}
+#ray .metric {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+#sensor #view-note {
+  margin: 0 0 17px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+#view-base {
+  display: block;
+  width: 100%;
+  font-size: 13px;
+  margin: 11px 0 16px;
+}
+#adjust {
+  display: grid;
+  gap: 13px;
+}
+#adjust label {
+  gap: 12px;
+  font-size: 13px;
+  color: var(--sub);
+}
+#adjust input {
+  min-width: 0;
+  flex: 1;
+  accent-color: var(--accent);
+  margin: 0;
+  height: 18px;
+}
+#adjust output {
+  font: 12px/1.5 var(--mono);
+  color: var(--ink);
+  width: 63px;
+  text-align: right;
+}
+.view-buttons {
+  gap: 7px;
+}
+.view-buttons button {
+  flex: 1;
+  padding-inline: 6px;
+}
+#saved-note:empty {
+  display: none;
+}
+@media (min-width: 931px) and (max-height: 825px) {
+  .sensor-head {
+    min-height: 51px;
+  }
+  .sensor-side {
+    padding: 16px 20px;
+  }
+  #sensor #ray {
+    gap: 4px 9px;
+    margin: 10px 0;
+  }
+  #sensor #view-note {
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+  }
+  #sensor p {
+    margin: 10px 0 13px;
+    line-height: 1.5;
+  }
+  #adjust {
+    gap: 9px;
+  }
+  #view-base {
+    margin: 8px 0 12px;
+    padding-block: 6px;
+  }
+}
+@media (max-width: 930px) {
+  #sensor {
+    overflow: auto;
+    border-radius: 14px;
+  }
+  .sensor-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding-inline: 14px;
+    gap: 11px;
+    min-height: 52px;
+  }
+  .sensor-head h2 {
+    font-size: 16px;
+  }
+  #view-world {
+    font-size: 12px;
+    padding-left: 11px;
+    max-width: 44%;
+  }
+  .sensor-body {
+    display: block;
+    height: auto;
+    min-height: 0;
+    flex: none;
+  }
+  #film {
+    height: clamp(320px, 77vw, 68dvh);
+  }
+  #view-layers {
+    margin: 10px auto;
+  }
+  #view-layers button {
+    font-size: 12px;
+    padding-inline: 12px;
+  }
+  #film-footer {
+    min-height: 48px;
+    padding: 11px 12px 14px;
+  }
+  #view-key {
+    font-size: 11px;
+    gap: 6px 11px;
+  }
+  #view-key span {
+    gap: 4px;
+  }
+  .sensor-side {
+    padding: 18px;
+    overflow: visible;
+  }
+  #adjust {
+    gap: 15px;
+  }
+  #sensor #ray {
+    gap: 6px;
+  }
+}
+@media (max-width: 405px) {
+  .bar .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .bar-actions {
+    gap: 5px;
+  }
+  .bar .btn {
+    font-size: 12px;
+    padding-inline: 9px;
+  }
+  #view-layers button {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 340px) {
+  #view-layers button {
+    padding-inline: 8px;
+  }
+}
+.intro .depth-link {
+  margin-left: 5px;
+}
+.sensor-side .depth-link {
+  margin-bottom: 14px;
+}
+#sensor #view-note:has(+ .depth-link:not([hidden])) {
+  padding: 0;
+  border: none;
+  margin-bottom: 5px;
+}
+#view-layers:has([data-film="sensitivity"]:not([hidden])) button {
+  padding-inline: 11px;
+}
+@media (max-width: 480px) {
+  #view-layers:has([data-film="sensitivity"]:not([hidden])) button {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 350px) {
+  #view-layers:has([data-film="sensitivity"]:not([hidden])) button {
+    padding-inline: 5px;
+  }
+}
+#view-extra:not([hidden]) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid #e6eaf1;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+}
+#view-extra label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 540;
+  cursor: pointer;
+}
+#extend-color {
+  accent-color: #295bfc;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  margin: 0;
+}
+#find-extra {
+  background: #eef3ff;
+  color: #174dd7;
+  border-radius: 8px;
+  font-size: 12px;
+  padding: 6px 10px;
+}
+#find-extra:disabled {
+  opacity: 0.45;
+  color: #566072;
+  background: #edf0f4;
+}
+#sweep-view {
+  color: var(--accent);
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+@media (max-width: 700px) {
+  .bar:has(#open-sweep:not([hidden])) .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .bar:has(#open-sweep:not([hidden])) .btn {
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+  .bar:has(#open-sweep:not([hidden])) .bar-actions {
+    gap: 5px;
+  }
+  .bar:has(#open-sweep:not([hidden])) .bar-actions svg:not([viewBox]) {
+    display: none;
+  }
+  #view-layers:has([data-film="mix"]:not([hidden])) button {
+    padding-inline: 6px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 370px) {
+  .bar:has(#open-sweep:not([hidden])) {
+    padding: 0 9px;
+    gap: 5px;
+  }
+  .bar:has(#open-sweep:not([hidden])) .btn {
+    padding-inline: 6px;
+  }
+  #view-layers:has([data-film="mix"]:not([hidden])) button {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+}

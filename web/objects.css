@@ -1,0 +1,249 @@
+#object-dialog {
+  width: min(1000px, 96vw);
+  padding: 26px 30px;
+}
+#object-dialog h2 {
+  margin-bottom: 19px;
+}
+#object-for {
+  font-weight: 450;
+  color: var(--sub);
+  font-size: 16px;
+}
+#appearance {
+  gap: 8px;
+  padding: 5px 9px;
+  background: #f4f7fc;
+  border-radius: 9px;
+}
+#appearance:hover {
+  background: #e9f1fd;
+}
+#object-name {
+  margin-left: auto;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  max-width: 62%;
+}
+#appearance > svg {
+  color: var(--sub);
+  width: 14px;
+  height: 14px;
+}
+#match-objects {
+  margin-left: 13px;
+}
+.objects-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(270px, 28vw, 292px);
+  gap: 25px;
+}
+.objects-view {
+  min-width: 0;
+}
+.stage-object {
+  height: clamp(260px, 35vh, 398px);
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 70%, #f9fbff 7%, #e6edf6 79%);
+  border-radius: 14px;
+}
+#object-viewport,
+#object-viewport canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+#object-show,
+.object-view-buttons {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: #ffffffdf;
+  padding: 3px;
+  border-radius: 24px;
+}
+#object-show {
+  top: 12px;
+  left: 12px;
+}
+#object-show button,
+.object-view-buttons button {
+  padding: 4px 10px;
+  font-size: 12.5px;
+  border-radius: 18px;
+  color: var(--sub);
+}
+#object-show button[aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+}
+.object-view-buttons {
+  bottom: 12px;
+  right: 12px;
+}
+#object-angle {
+  position: absolute;
+  right: 12px;
+  top: 17px;
+  color: #3b4d65;
+  font-size: 12px;
+  background: #ffffffdf;
+  padding: 5px 10px;
+  border-radius: 10px;
+}
+@media (max-width: 520px) {
+  #object-angle {
+    top: 10px;
+    right: 8px;
+    font-size: 11px;
+    padding: 4px;
+    max-width: 48%;
+    text-align: right;
+  }
+  #object-show {
+    left: 7px;
+  }
+}
+#object-empty {
+  max-width: 290px;
+  padding: 16px;
+}
+#object-empty h3 {
+  margin-top: 0;
+  margin-bottom: 10px;
+  font-size: 18px;
+}
+#object-empty p {
+  line-height: 1.8;
+  color: var(--sub);
+}
+#object-study .line {
+  margin: 9px 0 5px;
+}
+#object-study .line > div,
+.object-foot > div,
+#object-fit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#object-study .line span {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--sub);
+}
+#object-sheet {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 200px;
+  object-fit: contain;
+  margin: auto;
+  border-radius: 9px;
+}
+.object-stages,
+#object-scores {
+  display: grid;
+  text-align: center;
+  font-size: 12px;
+  color: var(--sub);
+  margin-top: 6px;
+  grid-template-columns: repeat(4, 1fr);
+}
+.objects-action select {
+  width: 100%;
+  margin: 7px 0 10px;
+}
+.objects-action label {
+  font-weight: 580;
+}
+#object-dialog h3 small {
+  font-weight: 450;
+  font-size: 11px;
+  margin-left: 6px;
+  color: var(--sub);
+}
+#object-scores {
+  grid-template-columns: repeat(3, 1fr);
+  text-align: left;
+  gap: 12px;
+  margin: 8px 0 10px;
+}
+#object-scores small,
+#object-scores strong {
+  display: block;
+}
+#object-scores small {
+  font-size: 12px;
+}
+#object-scores strong {
+  font-size: 22px;
+  color: var(--ink);
+}
+#object-scores div:nth-child(2) strong {
+  color: #2267ee;
+}
+#object-download {
+  margin: 8px auto;
+}
+#object-fit {
+  border-top: 1px solid var(--line);
+  padding-top: 17px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+  gap: 9px 12px;
+}
+.object-foot {
+  padding-top: 17px;
+  border-top: 1px solid var(--line);
+  margin-top: 21px;
+}
+#object-message {
+  padding: 11px 13px;
+  margin-top: 14px;
+  background: #e9f3ff;
+  color: #2050a9;
+  border-radius: 9px;
+}
+@media (max-width: 810px) {
+  #object-dialog {
+    padding: 20px;
+  }
+  .objects-body {
+    display: block;
+  }
+  .objects-action {
+    margin-top: 20px;
+  }
+  #object-dialog h2 {
+    font-size: 19px;
+  }
+  #object-for {
+    font-size: 14px;
+  }
+  .object-foot {
+    display: grid;
+  }
+  .object-foot > div {
+    justify-content: flex-end;
+  }
+  #object-summary h3 {
+    margin-top: 15px;
+  }
+  .stage-object {
+    height: 240px;
+  }
+  #object-message {
+    font-size: 13px;
+  }
+}

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>外观核验 · Roadworld</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/base.css" />
+    <link rel="stylesheet" href="/fit-review.css" />
+    <link rel="stylesheet" href="/score-domain.css" />
+    <script src="/world.js"></script>
+    <script type="module" src="/fit-review.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="breadcrumbs">
+        <a class="brand" href="/index.html" data-icon="logo">Roadworld</a><a class="where" id="world"></a
+        ><span class="where">外观核验</span>
+      </div>
+      <div class="bar-actions">
+        <a class="btn" data-icon="cube" id="explore">探索空间</a
+        ><a class="btn primary" data-icon="car" id="drive">进入驾驶</a>
+      </div>
+    </header>
+    <p id="notice" role="status">正在核对留出图像…</p>
+    <main id="workspace" hidden>
+      <section class="viewer">
+        <div class="tools">
+          <div class="chooser">
+            <button class="icon-btn" id="prev" data-icon="back" aria-label="上一张"></button>
+            <select id="image" aria-label="采集时刻和相机"></select>
+            <button class="icon-btn" id="next" data-icon="arrow" aria-label="下一张"></button>
+          </div>
+          <div class="modes" role="group" aria-label="画面模式">
+            <button data-mode="split" aria-pressed="true">原图对照</button>
+            <button data-mode="difference">像素误差</button>
+            <button data-mode="blend">外观来源</button>
+          </div>
+        </div>
+        <div id="stage">
+          <div id="frame">
+            <canvas id="photo" aria-label="原图与重建图，拖动分界或调节下方滑块"></canvas>
+            <div class="tag left" id="left">参考原图</div>
+            <div class="tag right" id="right"></div>
+            <div id="divider"><span data-icon="switch"></span></div>
+          </div>
+          <div id="pending" role="status" hidden></div>
+        </div>
+        <div class="readout">
+          <div id="slide">
+            <span>分界</span
+            ><input type="range" min="0" max="1000" step="1" id="split" value="500" aria-label="调整图像分界" /><button
+              class="icon-btn"
+              id="reset"
+              data-icon="reset"
+              aria-label="分界居中"
+            ></button>
+          </div>
+          <div id="legend" hidden></div>
+          <output id="position"></output>
+        </div>
+        <div id="strip" aria-label="留出记录"></div>
+      </section>
+      <aside>
+        <h1 id="heading"></h1>
+        <p id="extent"></p>
+        <p id="origin"></p>
+        <div class="line">
+          <h2>静态区域颜色误差</h2>
+          <button
+            class="icon-btn"
+            id="download"
+            data-icon="export"
+            aria-label="下载核验数据"
+            title="下载核验数据"
+          ></button>
+        </div>
+        <div id="scores">
+          <div id="domain" class="score-domain"></div>
+          <p id="range-note" aria-live="polite"></p>
+          <div class="columns"><span>渲染方式</span><span>本张</span><span>总体</span></div>
+          <div id="models"></div>
+          <p id="contrast"></p>
+        </div>
+        <p>选一行查看画面。RGB 平均绝对误差为 0–255，越低越接近参考图。总体按像素数加权。</p>
+        <div id="negative">
+          <h2>相机错位检查</h2>
+          <p id="shift-note"></p>
+          <button id="shift" class="score"></button>
+          <p id="finding"></p>
+        </div>
+        <details>
+          <summary>当前照片与测量范围</summary>
+          <dl id="details"></dl>
+        </details>
+      </aside>
+    </main>
+  </body>
+</html>

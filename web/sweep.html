@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>偏轨扫描 · Roadworld</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/base.css" />
+    <link rel="stylesheet" href="/sweep.css" />
+    <script src="/world.js"></script>
+    <script type="module" src="/sweep.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="breadcrumbs">
+        <a class="brand" href="/index.html" data-icon="logo">Roadworld</a><a id="world" class="where"></a
+        ><span class="where">偏轨扫描</span>
+      </div>
+      <div class="bar-actions">
+        <a id="back" class="btn" data-icon="back"><span>探索空间</span></a>
+        <button class="btn dark" id="export" data-icon="export" disabled>导出扫描</button>
+      </div>
+    </header>
+    <div id="error" role="alert" hidden></div>
+    <main hidden>
+      <div class="workspace">
+        <section class="screen" aria-label="光学对照">
+          <div class="screen-head">
+            <div id="modes" role="group" aria-label="图像图层">
+              <button data-mode="original">原始画面</button>
+              <button data-mode="split" aria-pressed="true">补色对照</button>
+              <button data-mode="origin">颜色来源</button>
+              <button data-mode="missing">几何缺口</button>
+            </div>
+            <div><button id="hole" class="pair" data-icon="target">定位补色</button></div>
+          </div>
+          <div id="film">
+            <div id="capture" hidden>
+              <canvas id="image" tabindex="0" aria-label="点选画面检查像素，方向键微调"></canvas>
+              <div id="flag"><span>原始画面</span><span>显示补色</span></div>
+              <div id="locus"></div>
+              <div id="rule"><i></i></div>
+            </div>
+            <p id="waiting" role="status">正在渲染中心机位</p>
+          </div>
+          <div class="screen-foot">
+            <strong id="position"></strong
+            ><input type="range" id="bar" min="0" max="100" value="48" aria-label="图像分界" />
+            <div id="legend"></div>
+          </div>
+        </section>
+        <section class="strip" aria-label="横移机位">
+          <div class="line">
+            <div class="transport">
+              <button id="play" class="icon-btn" data-icon="play" aria-label="往返播放" disabled></button>
+              <strong id="origin"></strong>
+            </div>
+            <span id="loading" role="status"></span>
+          </div>
+          <div id="tiles"></div>
+          <div id="track"></div>
+        </section>
+      </div>
+      <aside>
+        <section class="controls">
+          <div class="line">
+            <h1>偏轨扫描</h1>
+            <button class="icon-btn" id="help" data-icon="more" aria-label="证据说明"></button>
+          </div>
+          <p id="description"></p>
+          <div class="fields" id="branch" hidden>
+            <label
+              >相机<select id="view">
+                <option value="chase">车后跟拍</option>
+                <option value="elevated">高位跟拍</option>
+                <option value="cockpit">车载前向</option>
+              </select></label
+            >
+            <label>物理时刻 <small>s</small><input id="seconds" type="number" step=".01" min="0" /></label>
+          </div>
+          <div class="fields">
+            <label
+              >左右范围<select id="radius">
+                <option value="1">± 1 m</option>
+                <option value="2">± 2 m</option>
+                <option value="4" selected>± 4 m</option>
+                <option value="8">± 8 m</option>
+                <option value="12">± 12 m</option>
+              </select></label
+            >
+            <label
+              >机位数<select id="count">
+                <option value="5">5 个</option>
+                <option value="9">9 个</option>
+              </select></label
+            >
+          </div>
+          <button id="scan" class="btn primary" data-icon="camera">重新扫描</button>
+        </section>
+        <section id="support">
+          <div class="line">
+            <h2>缺少背景深度</h2>
+            <span id="unit">占背景像素</span>
+          </div>
+          <div id="distribution"></div>
+          <dl id="values"></dl>
+          <p id="limit"></p>
+        </section>
+        <section id="probe">
+          <div class="line">
+            <h2>像素依据</h2>
+            <span id="uv"></span>
+          </div>
+          <dl id="pixel"></dl>
+          <p id="note"></p>
+        </section>
+      </aside>
+    </main>
+    <dialog id="guide">
+      <form method="dialog"><button class="icon-btn close" data-icon="x" aria-label="关闭"></button></form>
+      <h2>怎样看偏轨扫描</h2>
+      <p>固定投影、朝向和时刻，仅将镜头向左或向右平移。横移不改变车辆位置，也不把新画面输入控制器。</p>
+      <p>
+        比例按每个机位实际可见的背景像素计算，排除插入的车辆。原始画面可以包含建模、投影或学习得到的颜色。渲染器给出的有限深度不代表真实距离已经验证。
+      </p>
+      <p>
+        显示补色只对原本无颜色支持的区域作邻域插值。它不增加几何，也不能证明遮挡背后实际存在的内容。图层中的方向和混合权重不代表预测准确率。
+      </p>
+      <h3>离线核对</h3>
+      <p>
+        扫描包包含原图、补色图、来源、深度、车辆
+        ID、相机位姿、版本和摘要。分支取景另存物理状态摘要。下载到本机后可在项目环境中运行
+      </p>
+      <code>python -m tools.audit_sweep sweep.zip</code>
+      <p id="version"></p>
+    </dialog>
+  </body>
+</html>

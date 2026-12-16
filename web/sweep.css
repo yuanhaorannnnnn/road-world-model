@@ -1,0 +1,639 @@
+body {
+  background: #f6f8fc;
+}
+main {
+  max-width: 2100px;
+  padding: 22px clamp(15px, 3vw, 56px) 27px;
+  margin: auto;
+  display: grid;
+  gap: clamp(22px, 2.5vw, 49px);
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 22vw, 370px);
+}
+.workspace {
+  min-width: 0;
+}
+.line,
+.screen-head,
+.screen-foot,
+#modes,
+#legend,
+.transport,
+#distribution button,
+.screen-head > div,
+#flag,
+.screen-head .pair,
+#track,
+.strip > div:first-child {
+  display: flex;
+  align-items: center;
+}
+.line,
+.screen-head,
+.screen-foot,
+#flag,
+.strip > div:first-child {
+  justify-content: space-between;
+  gap: 12px;
+}
+.screen {
+  --dark: #101923;
+  position: relative;
+  isolation: isolate;
+  background: var(--dark);
+  color: #f7faff;
+  border-radius: 18px;
+  height: clamp(440px, calc(100dvh - 337px), 940px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+.screen-head {
+  padding: 14px 19px 12px;
+}
+#modes {
+  padding: 4px;
+  background: #263344;
+  border-radius: 20px;
+  gap: 3px;
+}
+#modes button {
+  border-radius: 18px;
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 28px;
+  padding: 0 13px;
+  white-space: nowrap;
+}
+#modes button:hover,
+.screen-head .pair:hover {
+  background: #34465d;
+}
+#modes button[aria-pressed="true"] {
+  background: #f4f8ff;
+  color: var(--ink);
+}
+.screen-head .pair {
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #dbe9fc;
+}
+#film {
+  height: 100%;
+  min-width: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+#capture {
+  position: absolute;
+  overflow: hidden;
+  cursor: crosshair;
+  user-select: none;
+}
+#image {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: pinch-zoom;
+}
+#flag {
+  position: absolute;
+  left: 15px;
+  right: 15px;
+  top: 13px;
+  pointer-events: none;
+}
+#flag span {
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: #102032bf;
+  color: #fff;
+  font-size: 12px;
+  backdrop-filter: blur(8px);
+}
+#locus {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.6px solid white;
+  box-shadow:
+    0 0 0 1.5px #142038,
+    inset 0 0 0 1px #142038;
+  transform: translate(-50%, -50%);
+  position: absolute;
+  pointer-events: none;
+}
+#rule {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  background: white;
+  box-shadow: 0 0 2px #14203691;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+  touch-action: none;
+}
+#rule:before {
+  content: "";
+  position: absolute;
+  inset: 0 -10px;
+}
+#rule i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 37px;
+  background: white;
+  border-radius: 14px;
+  box-shadow: 0 2px 14px #0b16354f;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+}
+#rule i:after {
+  content: "";
+  width: 4px;
+  height: 12px;
+  border-inline: 2px solid #475b75;
+}
+.screen-foot {
+  padding: 12px 21px 15px;
+  min-height: 52px;
+}
+#position {
+  font-size: 15px;
+  font-weight: 570;
+  white-space: nowrap;
+}
+#bar {
+  min-width: 70px;
+  max-width: 440px;
+  flex: 1;
+  accent-color: #ecf5ff;
+  height: 4px;
+  margin: 0 15px;
+}
+#legend {
+  gap: 4px 12px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #c9d8eb;
+}
+#legend span {
+  white-space: nowrap;
+}
+#legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  display: inline-block;
+}
+#waiting {
+  color: #becfe2;
+  font-size: 14px;
+}
+.transport {
+  gap: 11px;
+}
+.strip {
+  padding-top: 16px;
+  --n: 5;
+}
+.strip strong {
+  font-size: 15px;
+  font-weight: 550;
+}
+#play {
+  border-radius: 50%;
+  height: 36px;
+  width: 36px;
+  background: var(--ink);
+  color: white;
+}
+#play:hover {
+  background: #34465d;
+}
+#loading {
+  color: var(--sub);
+  font-size: 12.5px;
+}
+#tiles {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  margin: 11px 0 6px;
+}
+#tiles button {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--sub);
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  border-radius: 10px;
+  outline-offset: 3px;
+  position: relative;
+  min-width: 0;
+}
+#tiles canvas {
+  width: 100%;
+  height: clamp(46px, 10vh, 116px);
+  object-fit: cover;
+  border-radius: 9px;
+  background: #e0e7f1;
+  filter: brightness(0.9);
+  overflow: hidden;
+}
+#tiles button[aria-pressed="true"] canvas {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  filter: none;
+}
+#tiles button[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+#tiles button:hover {
+  background: transparent;
+}
+#tiles button:hover canvas {
+  filter: none;
+}
+#track {
+  justify-content: space-between;
+  margin: 1px calc(50% / var(--n)) 0;
+  position: relative;
+  height: 12px;
+}
+#track:before {
+  content: "";
+  width: 100%;
+  height: 1px;
+  position: absolute;
+  top: 5px;
+  background: #bcc8d7;
+}
+#track i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #a5b6ca;
+  z-index: 1;
+}
+#track .picked {
+  background: var(--accent);
+  outline: 2px solid white;
+  box-shadow: 0 0 0 3px var(--accent);
+}
+aside {
+  padding: 1px 0 12px;
+}
+h1 {
+  font-size: 26px;
+  letter-spacing: -0.04em;
+}
+h2 {
+  font-size: 16px;
+}
+aside p,
+dialog p {
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.68;
+  margin-top: 8px;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 15px 0 13px;
+}
+label {
+  font-size: 13px;
+  color: var(--sub);
+}
+label select,
+label input {
+  margin-top: 6px;
+  font-size: 14px;
+  width: 100%;
+  color: var(--ink);
+  height: 38px;
+  display: block;
+}
+#scan {
+  width: 100%;
+  margin-bottom: 3px;
+}
+#scan[aria-busy="true"] {
+  background: white;
+  border-color: var(--line);
+  color: var(--ink);
+}
+aside section + section {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+aside .line span,
+#distribution {
+  font-size: 12px;
+  color: var(--sub);
+}
+#distribution {
+  display: grid;
+  gap: 2px;
+  margin: 10px -5px;
+}
+#distribution button {
+  padding: 4px 6px;
+  gap: 12px;
+  border-radius: 6px;
+  width: 100%;
+}
+#distribution button[aria-pressed="true"] {
+  background: #e4edff;
+  color: #1148ba;
+}
+#distribution small {
+  width: 54px;
+  text-align: right;
+  font-size: 12px;
+}
+#distribution span {
+  width: 64px;
+  white-space: nowrap;
+  text-align: left;
+}
+#distribution div {
+  height: 6px;
+  flex: 1;
+  border-radius: 3px;
+  background: #dfe6ee;
+  position: relative;
+}
+#distribution i {
+  display: block;
+  height: 100%;
+  background: #889dba;
+  border-radius: 3px;
+}
+#distribution button[aria-pressed="true"] i {
+  background: var(--accent);
+}
+aside dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  font-size: 13.5px;
+  gap: 7px 10px;
+  margin-top: 10px;
+}
+dt {
+  color: var(--sub);
+}
+dd {
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-weight: 530;
+}
+#probe {
+  padding-bottom: 15px;
+}
+#error {
+  padding: 10px 18px;
+  background: #ffefea;
+  color: #982f1a;
+  text-align: center;
+}
+#guide {
+  width: min(500px, 95vw);
+}
+#guide code {
+  display: block;
+  margin-top: 14px;
+  font-size: 13px;
+}
+#version {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+@media (min-width: 1000px) and (min-height: 770px) {
+  .workspace {
+    position: sticky;
+    top: 20px;
+    align-self: start;
+  }
+}
+@media (max-width: 1150px) {
+  main {
+    gap: 20px;
+    padding-inline: 20px;
+  }
+  .screen-head {
+    padding: 12px;
+    gap: 4px;
+  }
+  #modes button {
+    font-size: 12.5px;
+    padding: 0 10px;
+  }
+  .screen-head .pair {
+    font-size: 12px;
+    gap: 4px;
+  }
+  #bar {
+    max-width: 160px;
+  }
+  #tiles {
+    gap: 6px;
+  }
+  #tiles button {
+    font-size: 11.5px;
+  }
+}
+@media (max-width: 980px) {
+  main {
+    display: block;
+    max-width: 920px;
+    padding: 14px;
+  }
+  .screen {
+    height: clamp(340px, 65vw, 570px);
+  }
+  .strip {
+    padding: 13px 5px 18px;
+  }
+  #tiles canvas {
+    height: clamp(45px, 9vw, 82px);
+  }
+  aside {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 26px;
+    padding: 0 6px;
+  }
+  aside section + section {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  #probe {
+    grid-column: 1/-1;
+    padding: 16px 0;
+    border-top: 1px solid var(--line);
+  }
+  .breadcrumbs .where:last-child {
+    display: none;
+  }
+  .bar .btn {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 620px) {
+  .bar .where,
+  .bar-actions .btn svg:not([viewBox]) {
+    display: none;
+  }
+  .bar .brand {
+    font-size: 17px;
+    gap: 5px;
+  }
+  .bar .brand svg:not([viewBox]) {
+    width: 25px;
+    height: 25px;
+  }
+  .bar-actions {
+    gap: 5px;
+  }
+  .bar-actions .btn {
+    font-size: 12px;
+    height: 32px;
+  }
+  #back {
+    border: 0;
+  }
+  main {
+    padding: 9px;
+  }
+  .screen {
+    border-radius: 13px;
+    height: clamp(290px, 84vw, 465px);
+  }
+  .screen-head {
+    padding: 9px 7px 5px;
+    justify-content: center;
+  }
+  #modes {
+    padding: 3px;
+    gap: 1px;
+  }
+  #modes button {
+    font-size: 12px;
+    padding: 0 8px;
+  }
+  .screen-head .pair {
+    font-size: 0;
+    padding: 5px;
+    gap: 0;
+  }
+  .screen-foot {
+    padding: 7px 10px;
+    min-height: 41px;
+  }
+  #position {
+    font-size: 12px;
+  }
+  #legend {
+    gap: 3px 8px;
+    font-size: 10px;
+  }
+  #legend i {
+    width: 6px;
+    height: 6px;
+    margin-right: 3px;
+  }
+  #bar {
+    margin: 0 3px;
+  }
+  #flag {
+    inset: 8px 8px auto;
+  }
+  #flag span {
+    font-size: 10px;
+  }
+  .strip strong {
+    font-size: 13px;
+  }
+  #play {
+    width: 30px;
+    height: 30px;
+  }
+  #loading {
+    font-size: 11px;
+  }
+  #tiles {
+    gap: 4px;
+  }
+  #tiles canvas {
+    height: 48px;
+    border-radius: 6px;
+  }
+  #tiles button {
+    font-size: 10.5px;
+  }
+  #tiles button[aria-pressed="true"] canvas {
+    outline-offset: 1px;
+  }
+  #tiles:has(button:nth-child(9)) span {
+    font-size: 9px;
+  }
+  #track {
+    display: none;
+  }
+  aside {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding-inline: 7px;
+  }
+  .controls {
+    order: 0;
+  }
+  #probe {
+    order: 1;
+  }
+  #support {
+    order: 2;
+  }
+  .controls h1 {
+    font-size: 21px;
+  }
+  aside p {
+    font-size: 12.5px;
+  }
+  .fields {
+    margin: 10px 0;
+  }
+  #probe {
+    padding: 14px 0;
+  }
+}
+@media (max-width: 360px) {
+  #modes button {
+    padding-inline: 5px;
+  }
+  .bar .brand {
+    font-size: 0;
+  }
+  .screen-head {
+    gap: 0;
+  }
+  #tiles button {
+    font-size: 10px;
+  }
+}

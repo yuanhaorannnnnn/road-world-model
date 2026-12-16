@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>新建道路 · Roadworld</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/base.css">
+  <link rel="stylesheet" href="/create.css">
+  <script src="/world.js"></script>
+  <script src="/design.js" defer></script>
+  <script src="/create.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <div class="breadcrumbs">
+    <a class="brand" href="/index.html" data-icon="logo">Roadworld</a>
+    <a class="where" href="/index.html">世界库</a>
+    <span class="where">新建道路</span>
+  </div>
+  <div class="bar-actions">
+    <button class="btn" id="guide" data-icon="file">输入格式</button>
+    <button class="btn dark" id="export-world" data-icon="export" disabled>下载道路包</button>
+  </div>
+</header>
+<main>
+  <section id="stage" aria-label="世界预览">
+    <div class="viewport">
+      <div id="viewport"></div>
+      <span id="spawn" hidden>起点</span>
+      <div class="layers" role="group" aria-label="显示图层">
+        <button data-layer="scenery" aria-pressed="false" hidden>环境</button>
+        <button data-layer="support" aria-pressed="false" hidden>支撑</button>
+        <button data-layer="survey" aria-pressed="true">空间</button>
+        <button data-layer="points" aria-pressed="false">点云</button>
+        <button data-layer="surfels" aria-pressed="false">面元</button>
+        <button data-layer="mesh" aria-pressed="false">接触网格</button>
+      </div>
+      <div class="tools">
+        <button id="crossing" data-icon="eye" title="回到推荐视角" aria-label="回到推荐视角" hidden></button>
+        <button id="near" aria-pressed="false" data-icon="camera">近路面</button>
+        <button id="home" data-icon="target">全景</button>
+      </div>
+      <div class="zoom">
+        <button id="plus" aria-label="放大" data-icon="plus"></button>
+        <button id="minus" aria-label="缩小" data-icon="minus"></button>
+      </div>
+      <div id="notice" role="status">
+        <div id="blueprint" hidden>
+          <svg viewBox="0 0 300 126" aria-hidden="true">
+            <path id="road-plan"></path>
+            <path id="medial"></path>
+            <circle id="origin" r="5.5"></circle>
+          </svg>
+          <b id="profile"></b>
+        </div>
+        <span id="notice-label">正在读取世界库…</span>
+      </div>
+      <div id="scene-note" hidden></div>
+      <div class="legend" hidden><span>参考线</span><span id="scale"></span><span>拖动旋转 · 滚轮或双指缩放</span></div>
+      <button id="start-camera" title="查看起点相机" aria-label="查看起点相机" hidden>
+        <img id="thumb" alt="道路起点的几何投影">
+        <span data-icon="camera"><b id="camera-title">起点投影</b></span>
+      </button>
+    </div>
+    <div id="metrics">
+      <div><span>参考线长度</span><strong id="length">—</strong></div>
+      <div><span>有支撑的路面</span><strong id="area">—</strong></div>
+      <div><span>三维面元</span><strong id="surfels">—</strong></div>
+      <div><span>垂向残差 P95</span><strong id="error">—</strong></div>
+    </div>
+  </section>
+  <aside>
+    <section id="form-section">
+      <div class="intro"><h1>新建道路</h1><span id="status">本地构建</span></div>
+      <a id="based-on" class="pair" data-icon="copy" hidden><span></span></a>
+      <div class="source" role="group" aria-label="输入来源">
+        <button id="design" data-icon="path">参数生成</button>
+        <button id="file" data-icon="layers2">导入点云</button>
+      </div>
+      <form id="settings" autocomplete="off">
+        <div id="shape" hidden>
+          <section id="habitat" hidden>
+            <div class="section-heading">
+              <h2>环境</h2>
+              <div id="seed-control">
+                <label>种子<input name="seed" type="number" min="0" max="999999" value="17" step="1" required></label>
+                <button type="button" id="shuffle" data-icon="switch" title="更换种子，重新布置环境" aria-label="更换环境种子"></button>
+              </div>
+            </div>
+            <div id="styles" role="group" aria-label="合成环境"></div>
+          </section>
+          <div class="section-heading"><h2>道路形态</h2><button type="button" class="pair" id="defaults" data-icon="reset">恢复默认</button></div>
+          <div id="sliders"></div>
+          <div class="export-actions">
+            <button type="button" id="landscape" class="pair" data-icon="export" hidden disabled>环境模型 · GLB</button>
+            <button type="button" id="sample" class="pair" data-icon="export" disabled>道路点云 · NPZ</button>
+          </div>
+        </div>
+        <div id="upload" hidden>
+          <input type="file" id="cloud" accept=".npz" hidden>
+          <button type="button" id="choose" data-icon="layers">
+            <b id="filename">选择或拖入 NPZ 文件</b>
+            <span id="filesize">包含 points 与 route · 最大 32 MiB</span>
+          </button>
+          <label class="source-kind">数据来源
+            <select name="kind">
+              <option value="external">外部导入</option>
+              <option value="synthetic">程序生成</option>
+            </select>
+          </label>
+          <p>点击「构建预览」时，文件送至本机仿真服务。原始文件不写入道路包。</p>
+          <button type="submit" class="btn" id="preview" data-icon="cube">构建预览</button>
+        </div>
+        <div class="names" id="identity">
+          <label>世界名称<input name="title" required maxlength="64" placeholder="输入世界名称"></label>
+          <label>标识<input name="id" required maxlength="64" pattern="[a-z0-9][a-z0-9_\-]{0,63}" spellcheck="false" placeholder="road-01"></label>
+        </div>
+        <details id="advanced">
+          <summary>起点与拟合设置</summary>
+          <div class="names">
+            <label>起点里程（m）<input value="10" type="number" name="spawn_m" min="0" max="5000" step="any" required></label>
+            <label>拟合半径（m）<input value="7" type="number" name="radius_m" min="2" max="30" step="any" required></label>
+          </div>
+          <label class="check"><input type="checkbox" name="follow_route" checked>默认沿参考轨迹编排切入</label>
+        </details>
+      </form>
+      <div id="diagnostic" hidden><h2>覆盖检查</h2><p id="support"></p></div>
+    </section>
+    <section id="finish">
+      <p id="limit" hidden></p>
+      <p id="problem" role="alert" hidden></p>
+      <label class="check" id="storage" hidden><input type="checkbox" id="persist">在本机库中持久保存</label>
+      <p id="lifetime"></p>
+      <button class="btn primary" id="join" data-icon="plus" disabled>加入世界库</button>
+    </section>
+    <section id="result" hidden>
+      <div class="success"><i></i>已加入世界库</div>
+      <h1 id="created-title"></h1>
+      <p id="created-note"></p>
+      <div class="links">
+        <a class="btn primary" id="edit" data-icon="sliders">场景编排</a>
+        <a class="btn" id="explore" data-icon="cube">探索空间</a>
+        <a class="btn" id="drive" data-icon="car">进入驾驶</a>
+      </div>
+      <div id="receipt">
+        <h2>生成记录</h2>
+        <dl id="facts"></dl>
+        <button id="download" class="pair" data-icon="file">保存生成记录 · JSON</button>
+      </div>
+      <a id="again" href="/create.html" class="pair" data-icon="plus">再建一条道路</a>
+    </section>
+  </aside>
+</main>
+<dialog id="camera-panel">
+  <button class="icon-btn close" data-icon="x" aria-label="关闭起点投影"></button>
+  <h2 id="camera-heading">起点投影</h2>
+  <img id="camera-full" alt="沿道路起点方向投影得到的点云">
+  <p id="camera-note">虚拟相机采用跟拍机位，只投影当前点云。深色背景表示没有可见面元。</p>
+</dialog>
+<dialog id="help">
+  <button class="icon-btn close" data-icon="x" aria-label="关闭"></button>
+  <h2>准备米制点云</h2>
+  <p>使用右手坐标，Z 轴向上，坐标原点靠近道路。下面四种数组装入同一个 NPZ。</p>
+  <dl>
+    <dt>points</dt><dd>N × 3 静态点云 XYZ。地面需有重复观测。</dd>
+    <dt>route</dt><dd>M × 3 有序地面参考线 XYZ，长度 12 m 至 5 km。起点应有路面支持。</dd>
+    <dt>rgb</dt><dd>可选。与点云一一对应的 N × 3 颜色，uint8。</dd>
+    <dt>check_points</dt><dd>可选。单独留出的 K × 3 近地检查点，计算高程误差。</dd>
+  </dl>
+  <p>浏览器接受 32 MiB 以内的文件，解压后数组合计最多 64 MiB，单项最多 100 万行。大规模采集和逐帧 PLY 可从世界库查看命令行方式。</p>
+  <p>「参数生成」可以导出完整的输入示例。重新导入时将来源设为「程序生成」。</p>
+  <button class="btn primary" id="close-help">返回</button>
+</dialog>
+</body></html>

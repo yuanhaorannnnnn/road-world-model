@@ -1,0 +1,42 @@
+.score-domain {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-radius: 10px;
+  padding: 3px;
+  gap: 1px;
+  margin-block: 9px;
+  background: #eef2f8;
+}
+.score-domain button {
+  min-height: 33px;
+  padding: 4px 0;
+  color: var(--sub);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 520;
+}
+.score-domain button[aria-pressed="true"] {
+  color: var(--ink);
+  background: white;
+  box-shadow: 0 1px 4px #1d385e12;
+}
+.score-domain button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+#contrast {
+  font-size: 13px;
+  color: #184a80;
+  padding-inline-start: 11px;
+  border-left: 2px solid #679bf7;
+  margin-block: 13px;
+  line-height: 1.65;
+}
+#contrast:empty {
+  display: none;
+}
+@media (max-width: 640px) {
+  .score-domain button {
+    min-height: 39px;
+  }
+}

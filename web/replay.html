@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>闭环对照 · Roadworld</title>
+  <link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/replay.css"><link rel="stylesheet" href="/paired-view.css">
+<script src="/paired-overlay.js" defer></script><script src="/paired-lens.js" defer></script><script src="/paired-view.js" defer></script>
+<link rel="stylesheet" href="/crossings.css">
+<script src="/crossings.js" defer></script>
+<script src="/frame-info.js" defer></script>
+<script src="/feedback.js" defer></script>
+<script src="/world.js"></script><script src="/spatial-inset.js" defer></script><script src="/repeat.js" defer></script><script src="/comparison-details.js" defer></script><script src="/replay-timeline.js" defer></script><script src="/replay.js" defer></script>
+</head><body class="drive">
+<section id="problem" role="status"><h1>正在读取两组轨迹</h1><p></p><a href="/index.html">返回世界库</a> <a data-world href="/scenario-editor/">场景编排</a></section>
+<main id="studio" hidden>
+<header>
+ <a href="/index.html" title="返回世界库" class="identity"><svg><use href="/icons.svg#logo"/></svg><b>Roadworld</b><i></i><span id="name"></span></a>
+ <nav aria-label="切换工作视图"><button data-layout="drive"><svg><use href="/icons.svg#car"/></svg>驾驶</button><button data-layout="world"><svg><use href="/icons.svg#cube"/></svg>空间</button></nav>
+ <div class="actions">
+  <button data-do="fork" hidden title="在这一刻创建分支" aria-label="在这一刻创建分支"><svg><use href="/icons.svg#path"/></svg><span>分支</span></button>
+  <button data-do="pair" title="同机位对照" aria-label="同机位对照"><svg><use href="/icons.svg#switch"/></svg><span>同机位</span></button>
+  <button data-do="notes" title="实验依据与限制" aria-label="实验依据与限制"><svg><use href="/icons.svg#more"/></svg></button>
+  <button data-do="export" title="导出双轨数据" aria-label="导出双轨数据"><svg><use href="/icons.svg#export"/></svg><span>导出对照</span></button>
+  <button data-do="fullscreen" aria-label="全屏"><svg><use href="/icons.svg#expand"/></svg></button>
+ </div>
+</header>
+<section class="main-view">
+ <div id="world" class="world">
+  <div id="viewport" class="standing"></div>
+  <div id="cameraPlane" class="plane driving"><img id="hero" alt="所选时刻的重渲染视角"></div>
+  <p id="spaceError" class="standing" role="alert" hidden></p>
+  <p id="cameraError" class="driving" role="status" hidden></p>
+   <div id="npcLabel" class="anchor"><div><b></b><em id="actor-role">旁车</em><span id="npcGap"></span></div><i></i></div>
+   <div id="egoLabel" class="anchor"><div><b></b>自车<span id="egoSpeed"></span></div><i></i></div>
+  <div class="sceneTitle driving"><div class="session"><span></span><em class="source"></em></div><h1>旁车切入</h1></div>
+  <div class="control driving grouped"><button data-do="chase">车后</button><button data-do="elevated">高位</button><button data-do="cockpit">前视</button></div>
+  <div class="tools standing">
+   <button id="street-layer" type="button" aria-label="显示重建街景" hidden><svg><use href="/icons.svg#cube"/></svg></button>
+   <button data-do="path" title="显示两车轨迹" aria-label="显示两车轨迹"><svg><use href="/icons.svg#path"/></svg></button>
+   <button data-do="tags" title="显示车辆标注" aria-label="显示车辆标注"><svg><use href="/icons.svg#pin"/></svg></button>
+   <button data-do="discs" title="切换到定向面元" aria-label="切换到定向面元" aria-pressed="false"><svg><use href="/icons.svg#layers2"/></svg></button>
+   <span></span><button data-do="zoom" title="放大路段" aria-label="放大路段"><svg><use href="/icons.svg#plus"/></svg></button><button data-do="out" title="缩小路段" aria-label="缩小路段"><svg><use href="/icons.svg#minus"/></svg></button>
+   <button data-do="focus" title="跟随自车" aria-label="跟随自车"><svg><use href="/icons.svg#target"/></svg></button>
+  </div>
+  <div class="map-title standing"><strong>道路重建</strong><span id="layers"></span></div>
+  <button data-do="validation" class="standing check" hidden data-icon="measure">几何核验</button>
+  <div id="negative" class="standing" hidden><span id="evidence-key">粉色虚线为错位对照 · 绿色为留出点</span><button data-do="removeNegative" data-icon="x" aria-label="隐藏核验标记"></button></div>
+  <button class="standing panelToggle" data-do="fold" aria-label="展开或收起对照栏"><svg><use href="/icons.svg#fold"/></svg></button>
+  <div class="speedo driving">
+   <div class="speed"><strong id="speed"></strong><span>km/h</span></div>
+   <div class="dial"><i></i></div>
+   <div class="tiny"><span>自车速度</span><span><em class="basis"></em> <b id="distance"></b></span></div>
+  </div>
+  <div class="decision driving">
+   <div class="grouped">
+    <button data-mode="approach"><i></i>正常接近</button>
+    <button data-mode="early_brake"><i></i>提前制动</button>
+   </div>
+  </div>
+  <div class="tracker standing"><span><i></i>自车</span><span><i></i>旁车</span><span class="future">后续轨迹</span></div>
+  <button id="inset" class="driving" data-layout="world" aria-label="查看道路三维空间">
+   <div id="mapmini"></div><div class="insetLabel"><svg><use href="/icons.svg#cube"/></svg>空间视图<svg><use href="/icons.svg#link"/></svg></div>
+  </button>
+ </div>
+ <aside class="standing">
+  <div class="asideIntro"><div class="session"><span></span><em class="source"></em></div><h1>旁车切入</h1></div>
+  <button id="monitor" data-layout="drive"><img alt="当前车后视角"><span id="previewMode"></span><time id="previewTime" hidden></time><svg><use href="/icons.svg#expand"/></svg></button>
+  <div class="modes">
+   <div class="rowTitle"><h2>同刻对照</h2><span id="refTime"></span></div>
+   <button data-mode="approach"><i></i><span>正常接近<small></small></span><b id="normalGap"></b></button>
+   <button data-mode="early_brake"><i></i><span>提前制动<small></small></span><b id="earlyGap"></b></button>
+   <div id="delta"></div>
+  </div>
+  <div class="eventList"></div>
+  <button data-do="validation" class="verify" hidden data-icon="measure">几何核验<span></span></button>
+  <a id="back" href="/scenario-editor/" data-world data-icon="sliders">返回场景编排</a>
+ </aside>
+</section>
+<footer>
+ <div class="transport">
+  <div class="player">
+   <button data-do="prev" title="上一采样帧" aria-label="上一采样帧"><svg><use href="/icons.svg#prev"/></svg></button>
+   <button data-do="play" aria-label="播放回放" title="播放回放"><svg><use href="/icons.svg#play"/></svg></button>
+   <button data-do="next" title="下一采样帧" aria-label="下一采样帧"><svg><use href="/icons.svg#next"/></svg></button>
+  </div>
+  <div class="time"><b id="clock"></b><span>/</span><em id="duration"></em></div>
+  <span class="current" id="event"></span>
+  <div class="endTools">
+   <button data-do="tags" class="driving" title="车辆标注" aria-label="车辆标注"><svg><use href="/icons.svg#pin"/></svg></button>
+   <button data-do="overlay" class="driving" title="隐藏或显示空间视图" aria-label="隐藏或显示空间视图"><svg><use href="/icons.svg#layers"/></svg></button>
+   <div class="standing chartLegend"><span class="basis"></span><span><i></i>正常接近</span><span><i></i>提前制动</span></div>
+  </div>
+ </div>
+ <div class="rail" id="rail">
+  <div class="railLines"><div class="played"></div></div>
+  <svg id="curve" class="standing" viewBox="0 0 1400 72" preserveAspectRatio="none"></svg>
+  <div class="markers"></div>
+  <span class="ordinate standing"></span><span class="ordinate second standing"></span><div id="ticks"></div>
+  <div id="head"></div>
+  <input type="range" min="0" max="1" value="0" id="seek" aria-label="选择回放时刻">
+ </div>
+</footer>
+</main>
+<dialog id="details">
+<button class="icon-btn close" data-icon="x" data-do="close" aria-label="关闭"></button>
+<h2>实验依据</h2>
+<div class="tabs"><button data-tab="summary">运行条件</button><button data-tab="events">事件</button><button data-tab="geometry">几何核验</button><button data-tab="frame-info">画面来源</button></div>
+<section id="summary"></section><section id="events" hidden></section>
+<section id="geometry" hidden></section>
+<section id="frame-info" class="frame-panel" hidden></section>
+<div class="links"><a id="edit" data-world href="/scenario-editor/" class="btn" data-icon="sliders">场景编排</a><a class="btn" data-world href="/preview/" data-icon="cube">探索空间</a></div>
+</dialog>
+<dialog id="export">
+<button class="icon-btn close" data-icon="x" data-do="close" aria-label="关闭"></button>
+<h2>导出对照</h2>
+<p>保存 <strong id="review-time"></strong> 的同机位画面，以及两组完整轨迹、事件和已有的核验证据。用浏览器打开即可离线查看。</p>
+<label><input type="checkbox" id="review-spatial" checked>附带三维模型，支持旋转和逐步回放</label>
+<label hidden><input type="checkbox" id="review-extra">对这一帧使用扩展取色</label>
+<button data-do="review" class="btn primary" data-icon="export">离线交互报告 · HTML</button>
+<p id="review-status" role="status"></p>
+<small>报告包含图像和位姿。勾选三维模型还会写入点云和接触网格，请留意数据使用权限。</small>
+<h3>单独导出数据</h3>
+<button data-do="json" class="btn" data-icon="file">完整报告 · JSON</button>
+<button data-do="csv" class="btn" data-icon="export">双轨表 · CSV</button>
+</dialog>
+<dialog id="paired" aria-labelledby="paired-title">
+ <div class="pair-top">
+  <div class="pair-name"><svg><use href="/icons.svg#switch"/></svg><h2 id="paired-title">同机位对照</h2><span id="pair-road"></span></div>
+  <div class="pair-modes" role="group" aria-label="画面对照方式">
+   <button data-pair="wipe">滑动</button><button data-pair="echo">叠影</button><button data-pair="mask">可见区域</button>
+  </div>
+  <div class="pair-actions">
+   <button id="pair-extra" aria-pressed="false" title="仅为本次同机位取景启用更多标定帧" hidden>扩展取色</button>
+   <button id="pair-save" title="导出完整画面、车辆掩码与复核数据" aria-label="导出复核数据" disabled><svg><use href="/icons.svg#export"/></svg><span>导出取景</span></button>
+   <button data-do="close" aria-label="返回回放"><svg><use href="/icons.svg#x"/></svg></button>
+  </div>
+ </div>
+ <div class="pair-body">
+  <div class="pair-screen" id="pair-screen" hidden>
+   <canvas id="pair-picture" tabindex="0" aria-label="使用同一背景及相机合成两条轨迹的车辆位置，使用方向键检查像素"></canvas>
+   <div class="wipe-line" aria-hidden="true"><i><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4m8-8 4 4-4 4"/></svg></i></div>
+   <input type="range" min="0" max="1000" value="500" id="pair-divider" aria-label="左侧画面宽度">
+   <div id="pair-cursor" hidden></div>
+  </div>
+  <div id="pair-state" role="status"></div>
+ </div>
+ <div class="pair-controls">
+  <div id="pair-a" class="pair-readout"></div>
+  <div id="pair-center"><small>自车位置差</small><strong id="pair-distance">—</strong></div>
+  <div id="pair-b" class="pair-readout"></div>
+ </div>
+ <div class="pair-track">
+  <div class="pair-step">
+   <button id="pair-prev" aria-label="上一物理步"><svg><use href="/icons.svg#prev"/></svg></button>
+   <output id="pair-time"></output>
+   <button id="pair-next" aria-label="下一物理步"><svg><use href="/icons.svg#next"/></svg></button>
+  </div>
+  <input id="pair-seek" type="range" min="0" step="1" aria-label="选择同刻物理样本">
+  <div id="pair-events" role="group" aria-label="选择关键时刻"></div>
+ </div>
+ <div class="pair-note"><span id="pair-help"></span><span id="pair-count"></span></div>
+</dialog>
+</body></html>
