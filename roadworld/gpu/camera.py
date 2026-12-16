@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from ..camera import _rigid_transform
+from ..camera import _rigid_transform, mounted_pose
 from ..protocol import CameraFrame
 from . import driver, vehicles
 
@@ -90,7 +90,7 @@ class Camera:
     @driver.on_device
     def prepare(self, ego, override=None):
         pose = (
-            _rigid_transform(ego, "ego") @ self.ego_from_camera
+            mounted_pose(_rigid_transform(ego, "ego"), self.ego_from_camera)
             if override is None
             else _rigid_transform(override, "camera")
         )
@@ -101,7 +101,7 @@ class Camera:
         if not math.isfinite(time):
             raise ValueError("expected a finite exposure timestamp")
         pose = (
-            _rigid_transform(ego, "ego") @ self.ego_from_camera
+            mounted_pose(_rigid_transform(ego, "ego"), self.ego_from_camera)
             if override is None
             else _rigid_transform(override, "camera")
         )

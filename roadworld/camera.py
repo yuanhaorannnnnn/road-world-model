@@ -10,6 +10,18 @@ from .protocol import CameraFrame
 from .scene import file_sha256
 
 
+def mounted_pose(world_from_body, body_from_camera):
+    """Rigid sensor mount. Preserve Vehicle2 pitch/roll and the rotating lever arm."""
+    return world_from_body @ body_from_camera
+
+
+def inspection_mount():
+    """Rigid rear boom aimed down at the ego, shared by exports and silhouette audits."""
+    angle = math.atan2(2.5, 10.0)
+    c, s = math.cos(angle), math.sin(angle)
+    return np.array([[0, -s, c, -8], [-1, 0, 0, 0], [0, -c, -s, 2.5], [0, 0, 0, 1.0]])
+
+
 def pinhole_calibration(rig, camera, width, *, height=None, body_offset_z=0.0):
     if height is None:
         height = round(camera["height"] * (width / camera["width"]))
