@@ -1,15 +1,23 @@
-/* Workspace 3: Evaluate — Swiss Data Matrix for Model Hub, Closed-Loop Batch Runs & Counterfactual Forensics */
+/* Workspace 3: Evaluate — Swiss Data Matrix for Model Hub, N×M×K Closed-Loop Batch Runs & Causal Forensics */
 import {
+  cancelEvaluateJob,
+  getEvaluateJob,
   listComparisons,
+  listEvaluateJobs,
   probeModel,
   runInputProbeExperiment,
   runScanExperiment,
   runTransferSweep,
+  submitEvaluateJob,
   worldQuery,
 } from "./api.js";
 
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function fmtSec(v) {
+  return v != null && Number.isFinite(Number(v)) ? `${Number(v).toFixed(2)} s` : "—";
 }
 
 export function createEvaluateView(ctx) {
@@ -20,20 +28,32 @@ export function createEvaluateView(ctx) {
     probeResult: null,
     probeError: null,
     selectedWorlds: new Set(),
-    sweepPath: "route",
-    sweepOffsetM: -3.5,
+    selectedModels: new Set(),
+    selectedScenarios: new Set(["straight", "cutin"]),
+    sweepPath: "heading",
+    sweepOffsetM: 0.0,
+    durationS: 6.0,
     sweepRunning: false,
     sweepResult: null,
     sweepError: null,
+    activeMatrixJob: null,
+    matrixPollTimer: null,
+    matrixJobs: [],
     comparisons: [],
     compLoaded: false,
   };
 
   function ensureDefaults() {
     if (!state.selectedWorlds.size && ctx.state.worlds?.length) {
-      for (const w of ctx.state.worlds.filter((x) => !x.visual_parent && x.available).slice(0, 4)) {
+      for (const w of ctx.state.worlds.filter((x) => !x.visual_parent && x.available).slice(0, 3)) {
         state.selectedWorlds.add(w.id);
       }
+    }
+    const hubModels = (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
+    if (!state.selectedModels.size && hubModels.length) {
+      const externals = hubModels.filter((m) => m.kind === "http_external");
+      const picks = externals.length >= 2 ? externals.slice(0, 3) : hubModels.slice(0, 2);
+      for (const m of picks) state.selectedModels.add(m.id);
     }
   }
 
@@ -46,7 +66,18 @@ export function createEvaluateView(ctx) {
       state.comparisons = ctx.state.catalog?.recent || [];
       state.compLoaded = true;
     }
-    if (ctx.state.workspace === "evaluate" && state.tab === "compare") render();
+    if (ctx.state.a1Caps?.evalMatrix) {
+      try {
+        const ej = await listEvaluateJobs();
+        state.matrixJobs = Array.isArray(ej?.jobs) ? ej.jobs : [];
+        if (!state.activeMatrixJob && state.matrixJobs.length) {
+          state.activeMatrixJob = await getEvaluateJob(state.matrixJobs[0].id);
+        }
+      } catch {
+        // optional
+      }
+    }
+    if (ctx.state.workspace === "evaluate" && (state.tab === "compare" || state.tab === "runs")) render();
   }
 
   async function runProbe(kind) {
@@ -83,16 +114,90 @@ export function createEvaluateView(ctx) {
     }
   }
 
+  function pollMatrixJob(jobId) {
+    clearTimeout(state.matrixPollTimer);
+    state.matrixPollTimer = setTimeout(async () => {
+      try {
+        const detail = await getEvaluateJob(jobId);
+        state.activeMatrixJob = detail;
+        if (detail.status === "completed") {
+          state.sweepRunning = false;
+          ctx.toast(`批量矩阵评测完成（${detail.counts?.completed ?? 0} 完成）`);
+        } else if (detail.status === "failed") {
+          state.sweepRunning = false;
+          state.sweepError = detail.error || "matrix job failed";
+          ctx.toast(`批量评测失败：${state.sweepError}`);
+        } else if (detail.status === "cancelled") {
+          state.sweepRunning = false;
+          ctx.toast("批量评测已取消");
+        } else {
+          pollMatrixJob(jobId);
+        }
+        if (ctx.state.workspace === "evaluate") render();
+      } catch (e) {
+        state.sweepRunning = false;
+        state.sweepError = e.message;
+        if (ctx.state.workspace === "evaluate") render();
+      }
+    }, 550);
+  }
+
+  async function cancelMatrix() {
+    if (!state.activeMatrixJob?.id) return;
+    try {
+      await cancelEvaluateJob(state.activeMatrixJob.id);
+      ctx.toast("已发送取消指令");
+      pollMatrixJob(state.activeMatrixJob.id);
+    } catch (e) {
+      ctx.toast(`取消失败：${e.message}`);
+    }
+  }
+
   async function runBatchEval() {
-    const ids = Array.from(state.selectedWorlds);
-    if (!ids.length || state.sweepRunning) return;
+    const worldIds = Array.from(state.selectedWorlds);
+    if (!worldIds.length || state.sweepRunning) return;
     state.sweepRunning = true;
     state.sweepError = null;
     state.sweepResult = null;
     render();
     try {
+      if (ctx.state.a1Caps?.evalMatrix) {
+        const allWorlds = ctx.state.worlds || [];
+        const allModels = ctx.state.a1Caps?.models || [];
+        const worlds = worldIds
+          .map((id) => allWorlds.find((w) => w.id === id))
+          .filter(Boolean)
+          .map((w) => ({ id: w.id, version: w.version }));
+        const models = Array.from(state.selectedModels)
+          .map((id) => allModels.find((m) => m.id === id))
+          .filter(Boolean)
+          .map((m) => ({ id: m.id, sha256: m.sha256 }));
+        if (!models.length) throw new Error("请至少勾选一个被测模型");
+        const scList = Array.from(state.selectedScenarios);
+        if (!scList.length) throw new Error("请至少勾选一个评测场景");
+        const v = ctx.state.sharedVariation || {};
+        const scenarios = scList.map((sc) => ({
+          id: `${sc}-${state.sweepPath}`,
+          scenario: sc,
+          path: state.sweepPath,
+          offset_m: Number(state.sweepOffsetM) || 0,
+          duration_s: Number(state.durationS || v.durationS || 6.0),
+        }));
+        const job = await submitEvaluateJob({
+          schema: "roadworld.eval-matrix.v1",
+          worlds,
+          scenarios,
+          models,
+        });
+        state.activeMatrixJob = job;
+        ctx.toast(`已提交 ${worlds.length}×${scenarios.length}×${models.length} 闭环矩阵任务`);
+        render();
+        if (job.id) pollMatrixJob(job.id);
+        return;
+      }
+
       const v = ctx.state.sharedVariation || {};
-      const res = await runTransferSweep(ids, {
+      const res = await runTransferSweep(worldIds, {
         path: state.sweepPath,
         offset_m: Number(state.sweepOffsetM),
         other_speed_mps: Number(v.actorSpeedMps || 4.0),
@@ -100,10 +205,11 @@ export function createEvaluateView(ctx) {
         duration_s: Number(v.durationS || 10.0),
       });
       state.sweepResult = res;
-      ctx.toast(`跨世界批量评测完成（${ids.length} 个世界）`);
+      state.sweepRunning = false;
+      ctx.toast(`跨世界批量评测完成（${worldIds.length} 个世界）`);
+      render();
     } catch (e) {
       state.sweepError = e.message;
-    } finally {
       state.sweepRunning = false;
       render();
     }
@@ -113,6 +219,7 @@ export function createEvaluateView(ctx) {
     const w = ctx.currentWorld();
     const qs = worldQuery(w);
     const a1Ready = Boolean(ctx.state.a1Caps?.modelHub);
+    const matrixReady = Boolean(ctx.state.a1Caps?.evalMatrix);
 
     if (state.tab === "models") {
       const hubModels = (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
@@ -151,13 +258,39 @@ export function createEvaluateView(ctx) {
     if (state.tab === "runs") {
       ensureDefaults();
       const worlds = (ctx.state.worlds || []).filter((x) => !x.visual_parent && x.available);
+      const models = (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
+      const totalCells =
+        state.selectedWorlds.size *
+        Math.max(1, state.selectedScenarios.size) *
+        Math.max(1, matrixReady ? state.selectedModels.size : 1);
+
       return `
+        ${matrixReady ? `
+          <div class="te-sec">
+            <div class="te-kicker">
+              <span>01 / MODELS · 参评模型</span>
+              <span class="mono">${state.selectedModels.size} / ${models.length}</span>
+            </div>
+            <div class="te-check-list" style="max-height:145px;overflow-y:auto">
+              ${models.map((m) => `
+                <div class="te-check-item">
+                  <label>
+                    <input type="checkbox" data-pick-model="${escapeHtml(m.id)}" ${state.selectedModels.has(m.id) ? "checked" : ""}>
+                    <span>${escapeHtml(m.name || m.id)}</span>
+                  </label>
+                  <span class="mono" style="font-size:10px;color:var(--ink-2)">${escapeHtml(m.kind || "")}</span>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        ` : ""}
+
         <div class="te-sec">
           <div class="te-kicker">
-            <span>TARGET WORLDS · 批量矩阵</span>
+            <span>${matrixReady ? "02 / WORLDS · 目标世界" : "TARGET WORLDS · 批量矩阵"}</span>
             <span class="mono">${state.selectedWorlds.size} / ${worlds.length}</span>
           </div>
-          <div class="te-check-list" style="max-height:240px;overflow-y:auto">
+          <div class="te-check-list" style="max-height:170px;overflow-y:auto">
             ${worlds.map((item) => `
               <div class="te-check-item">
                 <label>
@@ -171,21 +304,38 @@ export function createEvaluateView(ctx) {
         </div>
 
         <div class="te-sec" style="border-bottom:0">
+          ${matrixReady ? `
+            <div class="te-kicker"><span>03 / SCENARIOS · 评测场景</span><span class="mono">${totalCells} CELLS</span></div>
+            <div class="te-check-list">
+              ${[
+                ["straight", "直行前车跟驰 (straight)"],
+                ["cutin", "旁车切入博弈 (cutin)"],
+                ["collision", "静止障碍避撞 (collision)"],
+              ].map(([k, lbl]) => `
+                <div class="te-check-item">
+                  <label>
+                    <input type="checkbox" data-pick-scenario="${k}" ${state.selectedScenarios.has(k) ? "checked" : ""}>
+                    <span>${lbl}</span>
+                  </label>
+                </div>
+              `).join("")}
+            </div>
+          ` : ""}
           <div class="te-btn-grid">
             <div>
               <div class="te-kicker" style="margin-bottom:4px"><span>行驶参考线</span></div>
               <select class="te-select" data-action="sweep-path">
-                <option value="route" ${state.sweepPath === "route" ? "selected" : ""}>沿参考轨迹</option>
                 <option value="heading" ${state.sweepPath === "heading" ? "selected" : ""}>沿起点航向</option>
+                <option value="route" ${state.sweepPath === "route" ? "selected" : ""}>沿参考轨迹</option>
               </select>
             </div>
             <div>
-              <div class="te-kicker" style="margin-bottom:4px"><span>横向偏移 m</span></div>
-              <input class="te-input mono" type="number" step="0.5" data-action="sweep-offset" value="${state.sweepOffsetM}">
+              <div class="te-kicker" style="margin-bottom:4px"><span>单次时长 s</span></div>
+              <input class="te-input mono" type="number" step="1" min="2" max="30" data-action="sweep-duration" value="${state.durationS}">
             </div>
           </div>
           <button class="te-btn te-btn-orange" data-action="run-sweep" ${state.sweepRunning || !state.selectedWorlds.size ? "disabled" : ""}>
-            <span>${state.sweepRunning ? "批量执行中…" : "发起跨世界批量评测"}</span><span class="mono">▶</span>
+            <span>${state.sweepRunning ? "批量执行中…" : matrixReady ? `发起 ${totalCells} 格闭环矩阵` : "发起跨世界批量评测"}</span><span class="mono">▶</span>
           </button>
           <button class="te-btn te-btn-sm" data-modal-title="高级跨世界评测队列" data-modal-url="/benchmark.html${qs}">
             <span>高级评测计划队列</span><span class="mono">↗</span>
@@ -197,13 +347,94 @@ export function createEvaluateView(ctx) {
 
     return `
       <div class="te-sec">
-        <div class="te-kicker"><span>CAUSAL FORENSICS</span><span class="mono">CHAIN</span></div>
-        <p class="te-desc">追踪 <strong>传感器输入 → 模型指令 → 30 ms 执行延迟 → 物理后果</strong> 的首次差异链，输出离线断网可复核的 HTML/ZIP 证据包。</p>
+        <div class="te-kicker"><span>CAUSAL FORENSICS · 1.3</span><span class="mono">CHAIN</span></div>
+        <p class="te-desc">追踪 <strong>传感器输入 → 模型指令 → +30 ms 执行延迟 → 物理后果</strong> 的首次差异链，输出离线断网可复核 HTML/ZIP 证据包。</p>
         <button class="te-btn te-btn-orange" data-modal-title="反事实时间分支 · ${escapeHtml(w?.title || "")}" data-modal-url="/futures.html${qs}">
           <span>打开反事实时间分支</span><span class="mono">↗</span>
         </button>
-        <button class="te-btn" data-action="refresh-comp"><span>刷新历史对照记录</span><span class="mono">↻</span></button>
+        <button class="te-btn" data-action="refresh-comp"><span>刷新矩阵与对照记录</span><span class="mono">↻</span></button>
       </div>
+      ${state.matrixJobs.length ? `
+        <div class="te-sec" style="border-bottom:0">
+          <div class="te-kicker"><span>MATRIX JOBS · 历史矩阵</span><span class="mono">${state.matrixJobs.length}</span></div>
+          <div class="te-check-list">
+            ${state.matrixJobs.slice(0, 6).map((j) => `
+              <button class="te-world-row ${state.activeMatrixJob?.id === j.id ? "active" : ""}" style="padding:8px 10px" data-load-matrix="${escapeHtml(j.id)}">
+                <span class="te-row-idx mono">${escapeHtml(String(j.id).slice(0, 4))}</span>
+                <div style="min-width:0">
+                  <div class="te-row-title mono" style="font-size:11.5px">${escapeHtml(String(j.status || "").toUpperCase())}</div>
+                  <div class="te-row-sub mono">${j.completed ?? 0}/${j.total ?? 0} cells</div>
+                </div>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+    `;
+  }
+
+  function renderDivergenceCards(job) {
+    const divs = job?.divergences || [];
+    if (!divs.length) return "";
+    return `
+      <section class="te-sheet">
+        <div class="te-sheet-head">
+          <span class="mono" style="font-weight:700">FIRST-DIVERGENCE CAUSAL CHAIN · 模型首次差异归因</span>
+          <div style="display:flex;gap:6px;align-items:center">
+            <span class="te-tag te-tag-orange">${divs.length} PAIRS</span>
+            ${job.report_url ? `<a class="te-btn te-btn-sm te-btn-dark" href="${job.report_url}" target="_blank">离线归因 HTML</a>` : ""}
+            ${job.download ? `<a class="te-btn te-btn-sm" href="${job.download}">下载 ZIP</a>` : ""}
+          </div>
+        </div>
+        <div class="te-sheet-body" style="gap:16px">
+          ${divs.map((d) => `
+            <div style="display:flex;flex-direction:column;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line)">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                <strong style="font-size:13.5px">${escapeHtml(d.world_title || d.world_id || "—")} · ${escapeHtml(d.scenario_id || d.scenario || "—")}</strong>
+                <div style="display:flex;gap:6px">
+                  <span class="te-tag te-tag-dark">${escapeHtml(d.model_a || d.baseline || "A")}</span>
+                  <span class="mono" style="font-size:11px;align-self:center">VS</span>
+                  <span class="te-tag te-tag-orange">${escapeHtml(d.model_b || d.candidate || "B")}</span>
+                </div>
+              </div>
+              <div class="te-causal-grid mono">
+                <div class="te-causal-step">
+                  <div class="te-kicker"><span>01 INPUT DIFF</span></div>
+                  <strong style="font-size:16px">${fmtSec(d.first_input_diff_s)}</strong>
+                  <span style="font-size:10.5px;color:var(--ink-2)">观测帧首次出现差异</span>
+                </div>
+                <div class="te-causal-step highlight">
+                  <div class="te-kicker"><span>02 COMMAND DIFF</span></div>
+                  <strong style="font-size:16px">${fmtSec(d.first_command_diff_s)}</strong>
+                  <span style="font-size:10.5px;opacity:0.78">${escapeHtml(d.command_summary || "转向 / 油门 / 刹车分叉")}</span>
+                </div>
+                <div class="te-causal-step">
+                  <div class="te-kicker"><span>03 ACTUATION (+30MS)</span></div>
+                  <strong style="font-size:16px">${fmtSec(d.actuation_s)}</strong>
+                  <span style="font-size:10.5px;color:var(--ink-2)">底盘执行器生效时刻</span>
+                </div>
+                <div class="te-causal-step">
+                  <div class="te-kicker"><span>04 PHYSICS OUTCOME</span></div>
+                  <strong style="font-size:16px">${fmtSec(d.first_motion_diff_s)}</strong>
+                  <span style="font-size:10.5px;color:var(--ink-2)">${escapeHtml(d.outcome_summary || "运动与安全后果分离")}</span>
+                </div>
+              </div>
+              ${d.frame_a_jpeg_base64 && d.frame_b_jpeg_base64 ? `
+                <div class="te-pair-frames">
+                  <div class="te-pair-frame">
+                    <img src="data:image/jpeg;base64,${d.frame_a_jpeg_base64}" alt="Model A frame">
+                    <div class="te-pair-cap mono"><span>A · ${escapeHtml(d.model_a || "")}</span><span>${fmtSec(d.frame_time_s ?? d.first_command_diff_s)}</span></div>
+                  </div>
+                  <div class="te-pair-frame">
+                    <img src="data:image/jpeg;base64,${d.frame_b_jpeg_base64}" alt="Model B frame">
+                    <div class="te-pair-cap mono"><span>B · ${escapeHtml(d.model_b || "")}</span><span>${fmtSec(d.frame_time_s ?? d.first_command_diff_s)}</span></div>
+                  </div>
+                </div>
+              ` : ""}
+            </div>
+          `).join("")}
+        </div>
+      </section>
     `;
   }
 
@@ -229,23 +460,7 @@ export function createEvaluateView(ctx) {
               kind: activeProvider === "manual" ? "HUMAN" : "PLUGIN",
               status: "ACTIVE",
               sensors: "GPU CAM 10Hz · LIDAR 10Hz · BUS",
-              note: "由启动 --components 挂载；外部已训练模型可通过同步 HTTP 或 A1 /api/models 动态注册接入。",
-            },
-            {
-              id: "probe-image",
-              name: "图像亮度反作弊探针 (image-probe)",
-              kind: "PROBE",
-              status: "READY",
-              sensors: "FRONT JPEG (RESTRICTED)",
-              note: "对比原输入与置黑输入，拦截只依赖自车状态 (Ego-Status) 的捷径策略。",
-            },
-            {
-              id: "probe-scan",
-              name: "扫描制动通路示例 (scan-feedback)",
-              kind: "PROBE",
-              status: "READY",
-              sensors: "NARROW-BAND GEOMETRIC LIDAR",
-              note: "对比正常、复跑、屏蔽扫描与无前车四组，验证传感器交付时钟与误触发边界。",
+              note: "由启动 --components 挂载；外部已训练模型可通过 --model-endpoint 挂载。",
             },
           ];
 
@@ -253,12 +468,12 @@ export function createEvaluateView(ctx) {
         <section class="te-sheet">
           <div class="te-sheet-head">
             <span class="mono" style="font-weight:700">01 / MODEL HUB · 被测算法与控制源</span>
-            <span class="te-tag ${a1Ready ? "te-tag-orange" : ""}">${a1Ready ? "A1 /api/models READY" : "BASELINE · A1 IN PROGRESS"}</span>
+            <span class="te-tag ${a1Ready ? "te-tag-orange" : ""}">${a1Ready ? "MODEL HUB READY" : "BASELINE"}</span>
           </div>
           <div style="overflow-x:auto">
             <table class="te-table">
               <thead>
-                <tr><th>ID</th><th>控制源 / 模型</th><th>传感器观测接口</th><th>状态</th><th>说明</th></tr>
+                <tr><th>ID</th><th>控制源 / 模型</th><th>传感器观测接口</th><th>状态</th><th>版本与摘要</th></tr>
               </thead>
               <tbody>
                 ${models.map((m) => `
@@ -266,8 +481,8 @@ export function createEvaluateView(ctx) {
                     <td class="mono">${escapeHtml(m.id || "—")}</td>
                     <td><strong>${escapeHtml(m.name)}</strong></td>
                     <td class="mono" style="font-size:11px;color:var(--ink-2)">${escapeHtml(m.sensors || "—")}</td>
-                    <td><span class="te-tag ${m.status === "ACTIVE" ? "te-tag-dark" : ""}">${escapeHtml(m.status || m.kind || "READY")}</span></td>
-                    <td style="color:var(--ink-2);font-size:12px">${escapeHtml(m.note || "")}</td>
+                    <td><span class="te-tag ${m.status === "HTTP LIVE" ? "te-tag-orange" : m.status === "ACTIVE" ? "te-tag-dark" : ""}">${escapeHtml(m.status || m.kind || "READY")}</span></td>
+                    <td class="mono" style="color:var(--ink-2);font-size:11.5px">${escapeHtml(m.note || "")}</td>
                   </tr>
                 `).join("")}
               </tbody>
@@ -287,39 +502,70 @@ export function createEvaluateView(ctx) {
           <div class="te-sheet-body">
             ${state.probeResult
               ? `<pre class="te-code">${escapeHtml(JSON.stringify(state.probeResult.data?.summary || state.probeResult.data, null, 2).slice(0, 2600))}</pre>`
-              : `<p class="te-desc">在左侧选择探针并点击运行，此处将展示首次控制指令差异、生效延迟与传感器干预对照数据。</p>`}
+              : `<p class="te-desc">在左侧选择待检模型并运行 5 条件传感器干预，此处将展示首次控制指令差异、生效延迟与防捷径判定结论。</p>`}
           </div>
         </section>
       `;
     }
 
     if (state.tab === "runs") {
-      const rows = state.sweepResult?.results || state.sweepResult?.rows || [];
+      const job = state.activeMatrixJob;
+      const cells = job?.cells || [];
+      const legacyRows = state.sweepResult?.results || state.sweepResult?.rows || [];
+      const counts = job?.counts || state.sweepResult?.counts;
+
       return `
         <section class="te-sheet">
           <div class="te-sheet-head">
-            <span class="mono" style="font-weight:700">BATCH EVALUATION MATRIX · 完成 / 中断 / 不支持严格分列</span>
-            ${state.sweepResult?.counts ? `
-              <div style="display:flex;gap:6px">
-                <span class="te-tag te-tag-dark">COMPLETED ${state.sweepResult.counts.completed ?? 0}</span>
-                <span class="te-tag te-tag-orange">INTERRUPTED ${state.sweepResult.counts.interrupted ?? 0}</span>
-                <span class="te-tag">UNSUPPORTED ${state.sweepResult.counts.unsupported ?? 0}</span>
-              </div>
-            ` : `<span class="te-tag">AWAITING RUN</span>`}
+            <span class="mono" style="font-weight:700">
+              ${job ? `MATRIX JOB ${String(job.id).slice(0, 8).toUpperCase()} · ${String(job.status || "").toUpperCase()} (${job.completed ?? 0}/${job.total ?? 0})` : "BATCH EVALUATION MATRIX · 完成 / 中断 / 不支持严格分列"}
+            </span>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              ${counts ? `
+                <span class="te-tag te-tag-dark">COMPLETED ${counts.completed ?? 0}</span>
+                <span class="te-tag te-tag-orange">INTERRUPTED ${counts.interrupted ?? 0}</span>
+                <span class="te-tag">UNSUPPORTED ${counts.unsupported ?? 0}</span>
+              ` : `<span class="te-tag">AWAITING RUN</span>`}
+              ${job && ["queued", "running"].includes(job.status) ? `<button class="te-btn te-btn-sm" data-action="cancel-matrix">取消</button>` : ""}
+              ${job?.report_url ? `<a class="te-btn te-btn-sm te-btn-dark" href="${job.report_url}" target="_blank">离线归因 HTML</a>` : ""}
+              ${job?.download ? `<a class="te-btn te-btn-sm te-btn-orange" href="${job.download}">下载 ZIP</a>` : ""}
+            </div>
           </div>
-          ${rows.length ? `
+          ${cells.length ? `
+            <div style="overflow-x:auto">
+              <table class="te-table">
+                <thead><tr><th>世界</th><th>场景</th><th>模型</th><th>结果分类</th><th>最远里程 / 最小车距</th><th>说明 / 终止原因</th></tr></thead>
+                <tbody>
+                  ${cells.map((c) => {
+                    const stLabel = c.status || "interrupted";
+                    const cls = stLabel === "completed" ? "te-tag-dark" : stLabel === "unsupported" ? "" : "te-tag-orange";
+                    return `
+                      <tr>
+                        <td><strong>${escapeHtml(c.world_title || c.world_id || "—")}</strong></td>
+                        <td class="mono">${escapeHtml(c.scenario_id || c.scenario || "—")}</td>
+                        <td class="mono">${escapeHtml(c.model_id || "—")}</td>
+                        <td><span class="te-tag ${cls}">${escapeHtml(stLabel.toUpperCase())}</span></td>
+                        <td class="mono">${c.progress_m != null ? `${Number(c.progress_m).toFixed(1)} m` : "—"} / ${c.min_gap_m != null ? `${Number(c.min_gap_m).toFixed(2)} m` : "—"}</td>
+                        <td style="color:var(--ink-2)">${escapeHtml(c.reason || c.termination_reason || c.error || "正常完成")}</td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : legacyRows.length ? `
             <div style="overflow-x:auto">
               <table class="te-table">
                 <thead><tr><th>世界</th><th>结果分类</th><th>触发时刻</th><th>说明 / 终止原因</th></tr></thead>
                 <tbody>
-                  ${rows.map((r) => {
-                    const st = r.status || (r.ok ? "completed" : "interrupted");
-                    const cls = st === "completed" ? "te-tag-dark" : st === "unsupported" ? "" : "te-tag-orange";
+                  ${legacyRows.map((r) => {
+                    const stLabel = r.status || (r.ok ? "completed" : "interrupted");
+                    const cls = stLabel === "completed" ? "te-tag-dark" : stLabel === "unsupported" ? "" : "te-tag-orange";
                     return `
                       <tr>
                         <td><strong>${escapeHtml(r.title || r.world || "—")}</strong></td>
-                        <td><span class="te-tag ${cls}">${escapeHtml(st.toUpperCase())}</span></td>
-                        <td class="mono">${r.trigger_time_s != null ? `${Number(r.trigger_time_s).toFixed(2)} s` : "—"}</td>
+                        <td><span class="te-tag ${cls}">${escapeHtml(stLabel.toUpperCase())}</span></td>
+                        <td class="mono">${fmtSec(r.trigger_time_s)}</td>
                         <td style="color:var(--ink-2)">${escapeHtml(r.reason || r.error || "正常完成对照")}</td>
                       </tr>
                     `;
@@ -327,22 +573,22 @@ export function createEvaluateView(ctx) {
                 </tbody>
               </table>
             </div>
-          ` : state.sweepResult ? `
-            <div class="te-sheet-body"><pre class="te-code">${escapeHtml(JSON.stringify(state.sweepResult, null, 2).slice(0, 2600))}</pre></div>
           ` : `
             <div class="te-sheet-body">
-              <p class="te-desc">在左侧勾选多个真实世界或试验场，点击「发起跨世界批量评测」。系统将固定场景变体与世界 SHA-256 版本，按独立物理时钟执行并把完成、中断与不支持样本严格分列展示。</p>
+              <p class="te-desc">在左侧勾选参评模型、高保真世界与评测场景，发起正交批量评测。系统固定世界 SHA-256 与 10 ms 物理时钟，严格分列完成、中断与不支持样本，并自动生成模型间首次差异归因链。</p>
             </div>
           `}
         </section>
+        ${job?.divergences?.length ? renderDivergenceCards(job) : ""}
       `;
     }
 
     const items = state.comparisons || [];
     return `
+      ${state.activeMatrixJob?.divergences?.length ? renderDivergenceCards(state.activeMatrixJob) : ""}
       <section class="te-sheet">
         <div class="te-sheet-head">
-          <span class="mono" style="font-weight:700">COUNTERFACTUAL COMPARISONS · 归因对照记录</span>
+          <span class="mono" style="font-weight:700">COUNTERFACTUAL COMPARISONS · 历史归因对照记录</span>
           <span class="te-tag mono">${items.length} RECORDS</span>
         </div>
         ${items.length ? `
@@ -366,7 +612,7 @@ export function createEvaluateView(ctx) {
           </div>
         ` : `
           <div class="te-sheet-body">
-            <p class="te-desc">当前服务暂无近期对照记录。可先在「01 Models」运行信号反作弊自检，或在左侧打开反事实时间分支生成对照包。</p>
+            <p class="te-desc">在「02 Runs」完成一次双模型批量评测后，此处会自动展示首次差异因果链、同机位分歧帧与离线证据包。</p>
           </div>
         `}
       </section>
@@ -375,7 +621,7 @@ export function createEvaluateView(ctx) {
 
   function setTab(t) {
     if (["models", "runs", "compare"].includes(t)) state.tab = t;
-    if (state.tab === "compare" && !state.compLoaded) refreshComparisons();
+    if ((state.tab === "compare" || state.tab === "runs") && !state.compLoaded) refreshComparisons();
     render();
   }
 
@@ -412,6 +658,13 @@ export function createEvaluateView(ctx) {
     const rsp = el.querySelector("[data-action='run-scan-probe']");
     if (rsp) rsp.addEventListener("click", () => runProbe("scan"));
 
+    el.querySelectorAll("[data-pick-model]").forEach((chk) => {
+      chk.addEventListener("change", () => {
+        if (chk.checked) state.selectedModels.add(chk.dataset.pickModel);
+        else state.selectedModels.delete(chk.dataset.pickModel);
+        render();
+      });
+    });
     el.querySelectorAll("[data-pick-world]").forEach((chk) => {
       chk.addEventListener("change", () => {
         if (chk.checked) state.selectedWorlds.add(chk.dataset.pickWorld);
@@ -419,14 +672,33 @@ export function createEvaluateView(ctx) {
         render();
       });
     });
+    el.querySelectorAll("[data-pick-scenario]").forEach((chk) => {
+      chk.addEventListener("change", () => {
+        if (chk.checked) state.selectedScenarios.add(chk.dataset.pickScenario);
+        else state.selectedScenarios.delete(chk.dataset.pickScenario);
+        render();
+      });
+    });
     const sp = el.querySelector("[data-action='sweep-path']");
     if (sp) sp.addEventListener("change", () => { state.sweepPath = sp.value; });
-    const so = el.querySelector("[data-action='sweep-offset']");
-    if (so) so.addEventListener("input", () => { state.sweepOffsetM = Number(so.value); });
+    const sd = el.querySelector("[data-action='sweep-duration']");
+    if (sd) sd.addEventListener("input", () => { state.durationS = Number(sd.value) || 6.0; });
     const rs = el.querySelector("[data-action='run-sweep']");
     if (rs) rs.addEventListener("click", () => runBatchEval());
+    const cm = el.querySelector("[data-action='cancel-matrix']");
+    if (cm) cm.addEventListener("click", () => cancelMatrix());
     const rc = el.querySelector("[data-action='refresh-comp']");
     if (rc) rc.addEventListener("click", () => refreshComparisons());
+    el.querySelectorAll("[data-load-matrix]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          state.activeMatrixJob = await getEvaluateJob(btn.dataset.loadMatrix);
+          render();
+        } catch (e) {
+          ctx.toast(`读取失败：${e.message}`);
+        }
+      });
+    });
     el.querySelectorAll("[data-modal-url]").forEach((b) => {
       b.addEventListener("click", () => ctx.openModal(b.dataset.modalTitle, b.dataset.modalUrl));
     });

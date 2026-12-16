@@ -8,16 +8,16 @@ Roadworld 围绕两大核心需求演进：第一核心是**自动驾驶算法�
 
 [![三阶段路线图。第一阶段聚焦高保真世界与闭环评测底座，第二阶段并行攻坚场景编辑与四维真实度，第三阶段构建合成数据工厂与训练-评测飞轮。](docs/roadmap.zh-CN.png)](docs/roadmap.zh-CN.svg)
 
-**2026-12-16 更新 · 定位重锚与第一阶段推进**　已完成产品定位与信息架构定调（见[产品定位与功能架构](docs/product-architecture.md)）：真实城市三维精建与实车采集神经重建并重，统一进入标准世界资产；工作台将从 20+ 碎片页收敛为 `Worlds` / `Studio` / `Evaluate` / `Synthesize` 四大空间工作区。当前双模型评测报告暂缓，待接入可比的已训练驾驶模型；第二阶段已有交通与修复原型，第三阶段合成数据工厂已纳入主线架构设计。
+**2026-12-16 更新 · 1.2 一体化工作台与内核落地（`cd1e1c0`）**　已完成四工作区一体化工作台（`Worlds` / `Studio` / `Evaluate` / `Synthesize`）重构、本地 `Model Hub`（`/api/models/*`、5 条件反作弊信号自检、外部 HTTP 白名单）、`Synthesize` 批产内核与独立回读校验（`/api/synthesize/jobs` + `tools/synthesize_batch.py`）以及 `6-DoF` 刚性外参统一与轮廓审计（[接口与配方说明](examples/task-a1.md)）。当前正在推进 1.3 批量评测归因闭环与开源已训练驾驶模型（`openpilot` / `TransFuser++`）接入。
 
 ## 现在可以检查什么
 
 | 范围 | 现有依据 | 尚缺的证据与待建能力 |
 | --- | --- | --- |
-| 公开代码 | [控制器替换](tests/test_components.py)、[时序与分叉](tests/test_runtime.py)、[正常接近与提前制动](tools/verify_esmini_cutin.py)、[配准测试](tests/test_waymo_cutin.py) | 各项检查分别验证核心子链路；完整闭环评测仍需物理库、道路资产与真实已训练驾驶模型。 |
-| 公开原型 | [GPU 任务相机](docs/gpu-camera.md)、[事件编排](docs/traffic-events.md)、[参考轨迹与 IDM 跟驰](docs/traffic-motion.md)、[修复复核](docs/repair-archive.md) | `./studio.sh --lab` 可生成三条样例道路；前端尚未完成四工作区整合，修复示例为合成数据，物理级 LiDAR 与合成数据批产管线尚待落地。 |
-| 本机数据 | [重建与跨道路实验](docs/lab-workflows.md)、[苏黎世湖岸 7.03 km 街区](docs/district.md) | 实采记录、模型权重、市政源文件与预建世界包需在本机准备；街区与实采片段尚未统一为同一工作台体验。 |
-| 核心攻坚目标 | 偏轨通用生成修复、城市拓扑与反应式交通流、物理级多模态传感器、合成数据工厂与盲测飞轮 | 需要单卡 RTX 4090 可复现的负对照实验、真实模型排序稳健性测试以及未见真实道路的独立盲测。 |
+| 公开代码 | [控制器替换](tests/test_components.py)、[时序与分叉](tests/test_runtime.py)、[Model Hub 与合成批产](tests/test_task_a1.py)、[6-DoF 轮廓审计](tools/audit_physics_visual.py)、[正常接近与提前制动](tools/verify_esmini_cutin.py) | 核心子链路、信号探针、合成校验与 6-DoF 负对照已验证；完整闭环模型对比仍待接入开源已训练驾驶模型与多世界批量归因矩阵。 |
+| 公开原型 | [四工作区工作台](web/index.html)、[GPU 任务相机](docs/gpu-camera.md)、[合成批产与 Model Hub](examples/task-a1.md)、[事件编排](docs/traffic-events.md)、[参考轨迹与 IDM 跟驰](docs/traffic-motion.md)、[修复复核](docs/repair-archive.md) | `./studio.sh --lab` 可生成三条样例道路并在 `Evaluate` / `Synthesize` 直接调用本地 Model Hub 与 GPU 批产队列；物理级 LiDAR 反射/Raydrop 与偏轨通用生成修复尚待落地。 |
+| 本机数据 | [重建与跨道路实验](docs/lab-workflows.md)、[苏黎世湖岸 7.03 km 街区](docs/district.md) | 实采记录、模型权重、市政源文件与预建世界包需在本机准备；苏黎世街区与实采片段现已统一进入同一 `Worlds` / `Studio` 工作台。 |
+| 核心攻坚目标 | 真实开源驾驶模型接入与 1.3 归因复盘、偏轨通用生成修复、城市拓扑与反应式交通流、物理级 LiDAR 与轮廓精配准 | 需要单卡 RTX 4090 可复现的负对照实验、真实模型排序稳健性测试以及未见真实道路的独立盲测。 |
 
 ## 01　高保真世界与闭环评测底座
 
@@ -65,6 +65,7 @@ Roadworld 围绕两大核心需求演进：第一核心是**自动驾驶算法�
 
 | 日期 | 进展 | 下一项证据 |
 | --- | --- | --- |
+| 2026-12-16 | 合入并推送 `cd1e1c0`：四工作区 Teenage Engineering 一体化工作台、Model Hub（`/api/models/*` 与 5 条件自检）、Synthesize 批产内核与独立校验（`/api/synthesize/jobs` + CLI）、6-DoF 刚性外参与 RTX 4090 轮廓审计。 | 1.3 批量评测归因矩阵 + 接入开源已训练驾驶模型（`openpilot` 双版 + `TransFuser++` 双模态）并产出真实对比证据。 |
 | 2026-12-16 | 重锚产品定位（高保真真实场景还原建模底座 × 算法闭环评测 × 合成数据一等能力），发布[产品定位与功能架构](docs/product-architecture.md)，重构三阶段路线图与学术架构配图。 | 四工作区一体化工作台原型落地；接入已训练驾驶模型并记录输入/输出闭环证据。 |
 | 2026-12-16 | 同步[工作台](docs/studio.md)、GPU 任务相机、交通编辑、苏黎世 7.03 km 街区工具与修复复核至 `main`（`5991a94`）。 | 整合 20+ 独立页面，启动四维真实度与合成数据管线研发。 |
 
