@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>反事实分支 · Roadworld</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/base.css" />
+    <link rel="stylesheet" href="/futures.css" />
+    <link rel="stylesheet" href="/traffic-events.css" />
+    <script src="/world.js"></script>
+    <script type="module" src="/futures.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="breadcrumbs">
+        <a class="brand" href="/index.html" data-icon="logo">Roadworld</a
+        ><a class="where" id="world" href="/index.html">世界库</a><span class="where">反事实分支</span>
+      </div>
+      <div class="bar-actions">
+        <button id="open" class="btn" data-icon="reset">复跑清单</button
+        ><button id="history" aria-label="实验记录" class="btn" data-icon="layers">实验记录</button>
+        <button id="export" class="btn dark" data-icon="export" disabled>导出实验</button>
+      </div>
+    </header>
+    <div id="alert" role="alert" hidden>
+      <span></span><button data-icon="x" class="icon-btn" aria-label="关闭"></button>
+    </div>
+    <div id="splash" role="status">
+      <span></span>
+      <h1>正在建立基准轨迹</h1>
+      <p>核对道路、控制周期和物理记录</p>
+      <a id="edit" data-icon="sliders" class="btn" hidden>修改场景</a>
+    </div>
+    <main hidden>
+      <div class="work">
+        <section class="scene" aria-label="同刻空间与相机画面">
+          <div id="viewport"></div>
+          <div id="marks">
+            <div id="ego"></div>
+            <div id="npc">前车</div>
+            <div id="ghost"></div>
+          </div>
+          <div id="duet" hidden>
+            <figure>
+              <img alt="参照轨迹的重绘画面" />
+              <figcaption></figcaption>
+              <div class="empty"></div>
+            </figure>
+            <figure>
+              <img alt="选中轨迹的重绘画面" />
+              <figcaption></figcaption>
+              <div class="empty"></div>
+            </figure>
+          </div>
+          <div class="view-bar">
+            <div id="modes" class="segments">
+              <button data-view="space" data-icon="cube" aria-pressed="true">空间叠加</button>
+              <button data-view="chase" data-icon="car" aria-pressed="false">车后</button>
+              <button data-view="elevated" data-icon="eye" aria-pressed="false">高位</button>
+              <button data-view="cockpit" data-icon="camera" aria-pressed="false">前视</button>
+            </div>
+            <div id="space-tools" class="segments">
+              <button id="environment" data-icon="layers2" aria-label="显示合成环境" title="显示合成环境" aria-pressed="false" hidden></button>
+              <button
+                id="all"
+                data-icon="layers2"
+                aria-label="全部分支轨迹"
+                title="全部分支轨迹"
+                aria-pressed="false"
+              ></button>
+              <button id="home" data-icon="target" aria-label="回到车辆" title="回到车辆"></button>
+            </div>
+          </div>
+          <div id="view-note" role="status"></div>
+          <div id="time-float"><span id="stage-flag"></span><b id="clock">0.00</b> s</div>
+        </section>
+        <section id="transport" aria-label="回放与分叉">
+          <div class="transport-row">
+            <div class="controls">
+              <button id="previous" class="icon-btn" data-icon="prev" aria-label="上一个物理采样"></button>
+              <button id="play" class="icon-btn" data-icon="play" aria-label="播放"></button>
+              <button id="next" class="icon-btn" data-icon="next" aria-label="下一个物理采样"></button>
+              <select id="rate" aria-label="速度">
+                <option value=".25">¼ ×</option>
+                <option value=".5">½ ×</option>
+                <option value="1" selected>1 ×</option>
+                <option value="2">2 ×</option>
+              </select>
+            </div>
+            <div class="time-box">
+              <input id="seconds" type="number" min="0" step=".01" value="0" aria-label="仿真时刻，秒" /><span
+                id="length"
+              ></span>
+            </div>
+            <button id="fork" class="btn primary" data-icon="path">从这里分支</button>
+          </div>
+          <div class="ruler" id="ruler">
+            <div id="lanes"></div>
+            <div id="playhead"></div>
+            <input type="range" id="scrub" value="0" min="0" max="1400" step="1" aria-label="同步回放时间" />
+          </div>
+          <div class="tick-axis" id="ticks"></div>
+          <div class="cue-row" id="cues"></div>
+        </section>
+      </div>
+      <aside>
+        <div class="row">
+          <h1 id="title">驾驶分支</h1>
+          <button id="info" class="icon-btn" data-icon="more" aria-label="实验依据" title="实验依据"></button>
+        </div>
+        <p class="caption" id="summary"></p>
+        <a class="pair" id="sweep" data-icon="eye" hidden>扫描此刻的偏轨视角</a>
+        <div id="tree" aria-label="选择分支"></div>
+        <div class="row compare">
+          <label
+            >比较对象
+            <select id="versus" aria-label="比较对象"></select></label
+          ><button id="audit" data-icon="layers">查看依据</button>
+        </div>
+        <section id="readings" aria-label="同刻对照">
+          <h2>同刻对照 <span id="now"></span></h2>
+          <table>
+            <thead id="names"></thead>
+            <tbody id="values"></tbody>
+          </table>
+          <p class="caption" id="basis"></p>
+        </section>
+        <section id="event-comparison" hidden></section>
+        <section id="finding">
+          <h2 id="finding-title"></h2>
+          <p id="observation"></p>
+          <p id="qualifier" class="caption"></p>
+        </section>
+      </aside>
+    </main>
+    <dialog id="fork-sheet">
+      <button class="close icon-btn" data-icon="x" aria-label="关闭"></button>
+      <h2>从 <strong id="fork-ms"></strong> 分支</h2>
+      <p id="from"></p>
+      <form id="create">
+        <div id="actions"></div>
+        <p id="meaning"></p>
+        <label id="amount"
+          ><span id="unit"></span><input name="level" type="number" min="0" max="1" step=".01" value=".72"
+        /></label>
+        <label id="hold">持续时间 · 秒<input type="number" name="seconds" min="0" step=".05" value="0" /></label>
+        <label>分支名称<input name="title" maxlength="52" required /></label>
+        <div id="timing"></div>
+        <button type="submit" class="btn primary" data-icon="path">运行分支</button>
+      </form>
+    </dialog>
+    <dialog id="proof">
+      <button class="close icon-btn" data-icon="x" aria-label="关闭"></button>
+      <h2>实验依据</h2>
+      <p id="method"></p>
+      <dl id="details"></dl>
+      <div id="extra"></div>
+      <p>摘要只用于核对输入和重放的一致性。模拟轨迹不代表实车行为，几何扫描未按真实硬件标定。</p>
+    </dialog>
+    <dialog id="files">
+      <button class="close icon-btn" data-icon="x" aria-label="关闭"></button>
+      <h2>导出实验</h2>
+      <p>清单包含世界版本、操作与预期结果。用同一个世界重新运行，逐条核对物理轨迹和发令记录。</p>
+      <a class="btn primary" id="plan" data-icon="reset">复跑清单 · JSON</a>
+      <p>
+        完整记录额外包含每 10
+        毫秒的车辆姿态、车轮位姿、扫描反馈时序与每个采样的状态摘要。文件含行驶位置，请按数据来源权限保管。
+      </p>
+      <a class="btn dark" id="archive" data-icon="export">完整数值记录 · ZIP</a>
+    </dialog>
+    <dialog id="past">
+      <button class="close icon-btn" data-icon="x" aria-label="关闭"></button>
+      <h2>本世界的分支实验</h2>
+      <p>本地服务仅保留最近的实验，停止服务前可导出复跑清单。</p>
+      <div id="records"></div>
+    </dialog>
+    <div id="busy" role="status" hidden></div>
+    <input id="input" type="file" accept="application/json,.json" hidden />
+  </body>
+</html>

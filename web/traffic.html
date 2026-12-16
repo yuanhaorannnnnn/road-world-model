@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>多车编排 · Roadworld</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/base.css" />
+    <link rel="stylesheet" href="/traffic.css" />
+    <link rel="stylesheet" href="/objects.css" />
+    <link rel="stylesheet" href="/story.css" />
+    <link rel="stylesheet" href="/traffic-events.css" />
+    <script src="/world.js"></script>
+    <script type="module" src="/traffic.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="breadcrumbs">
+        <a class="brand" href="/index.html" title="返回世界库" data-icon="logo">Roadworld</a
+        ><a class="where" id="road" href="/index.html"></a>
+      </div>
+      <nav id="modes" class="switch" aria-label="场景类型">
+        <a aria-current="page" data-icon="layers">多车编排</a><a id="cutin" data-icon="trajectory">旁车切入</a
+        ><a id="brake" data-icon="car">前车制动</a>
+      </nav>
+      <div class="bar-actions">
+        <button id="files" class="icon-btn" data-icon="file" title="场景文件" aria-label="场景文件"></button>
+        <button id="drive" class="btn" data-icon="car" disabled>进入驾驶</button>
+        <button class="btn primary" id="run" data-icon="play" disabled>运行预演</button>
+        <a class="btn primary" id="fork" data-icon="path" hidden>查看分支</a>
+      </div>
+    </header>
+    <main id="main" hidden>
+      <div class="stage">
+        <section class="view" aria-label="三维交通场景">
+          <div id="viewport"></div>
+          <div id="photo" hidden><img alt="相机按当前预演姿态重绘" /><span id="shot"></span></div>
+          <div class="viewbar">
+            <div class="switch" id="views">
+              <button data-plane="scene" data-icon="cube" aria-pressed="true">空间</button
+              ><button data-plane="top" data-icon="grid">俯视</button
+              ><button id="camera" data-icon="camera" hidden>跟拍</button>
+            </div>
+            <div class="tools">
+              <button id="environment" class="icon-btn" data-icon="layers2" aria-pressed="false"
+                title="显示合成环境" aria-label="显示合成环境" hidden></button>
+              <button
+                id="undo"
+                class="icon-btn"
+                data-icon="reset"
+                title="撤销 Ctrl+Z"
+                aria-label="撤销"
+                disabled
+              ></button>
+              <button
+                id="redo"
+                class="icon-btn"
+                data-icon="reset"
+                title="重做 Ctrl+Shift+Z"
+                aria-label="重做"
+                disabled
+              ></button>
+              <button
+                id="fit"
+                class="icon-btn"
+                data-icon="target"
+                title="定位全部车辆"
+                aria-label="定位全部车辆"
+              ></button>
+            </div>
+            <select id="follow-view" aria-label="重绘机位" hidden>
+              <option value="chase">车后跟拍</option>
+              <option value="elevated">高位跟拍</option>
+              <option value="cockpit">车载前向</option>
+            </select>
+          </div>
+          <div class="foot">
+            <p id="state" role="status"></p>
+            <button id="focus" class="pair" data-icon="target">靠近选中车辆</button>
+          </div>
+        </section>
+        <section class="timeline" aria-label="车辆时间轴">
+          <div class="transport">
+            <div class="controls">
+              <button class="icon-btn" id="origin" data-icon="prev" title="返回起点" aria-label="返回起点"></button>
+              <button class="icon-btn" id="play" data-icon="play" title="播放" aria-label="播放"></button>
+              <label
+                ><input type="number" id="time" min="0" step=".01" aria-label="当前秒数" /><span>s</span
+                ><span id="end"></span
+              ></label>
+            </div>
+            <div id="mode-label"></div>
+            <div class="actions">
+              <button id="key" class="pair" title="在当前位置添加关键帧" data-icon="pin" hidden>添加关键帧</button
+              ><button id="add" class="btn" data-icon="plus">添加车辆</button>
+            </div>
+          </div>
+          <div id="lanes">
+            <div class="lane ruler">
+              <span id="count">参与车辆</span>
+              <div class="rail">
+                <div id="ticks"></div>
+                <input id="seek" type="range" min="0" step="1" value="0" aria-label="时间轴" />
+              </div>
+            </div>
+            <div id="rows"></div>
+          </div>
+        </section>
+      </div>
+      <aside>
+        <div class="intro">
+          <div class="line">
+            <h1>场景编排</h1>
+            <button id="default" class="pair" data-icon="reset">恢复示例</button>
+          </div>
+          <div id="scene-fields" class="split">
+            <label>场景名称<input id="name" maxlength="52" autocomplete="off" /></label>
+            <label>时长 <small>s</small><input type="number" min=".1" max="30" step=".01" id="duration" /></label>
+          </div>
+          <div id="compose-actions">
+            <button id="compose" class="pair" data-icon="keyboard">用中文编排</button
+            ><button id="benchmark" class="pair" data-icon="layers2" hidden>批量评测</button>
+          </div>
+          <div id="variants" hidden></div>
+          <button class="pair" id="tracked" data-icon="trajectory" hidden>载入标注轨迹</button>
+          <button class="pair" id="match-objects" data-icon="layers" hidden>匹配实采外观</button>
+          <div id="provenance" hidden>
+            <p class="note" id="trace-note"></p>
+            <button class="pair" id="download-review" data-icon="export">导出筛选记录</button>
+          </div>
+          <div id="summary" hidden>
+            <h2 id="result"></h2>
+            <p id="outcome"></p>
+            <button class="pair" id="resume" data-icon="back">返回编辑</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="line">
+            <h2><i id="swatch"></i><span id="title"></span></h2>
+            <button id="remove" class="pair" data-icon="x">移除</button>
+          </div>
+          <div id="readings" hidden>
+            <dl></dl>
+            <div id="event-review" class="action-review"></div>
+            <div id="events"></div>
+          </div>
+          <div id="fields">
+            <div id="spec">
+              <button class="line" id="appearance" hidden>
+                <span class="pair" data-icon="cube">车辆外观</span><span id="object-name">车漆与模板</span
+                ><svg><use href="/icons.svg#arrow" /></svg>
+              </button>
+              <div class="split">
+                <label>车辆名称<input id="actor-name" maxlength="30" /></label
+                ><label>车漆<input type="color" id="paint" /></label>
+              </div>
+              <div class="pair-grid">
+                <label
+                  >车型<select id="model">
+                    <option value="compact">两厢车</option>
+                    <option value="saloon">轿车</option>
+                    <option value="estate">旅行车</option>
+                    <option value="van">厢式车</option>
+                  </select></label
+                >
+                <label
+                  >行为<select id="behavior">
+                    <option value="cruise">匀速行驶</option>
+                    <option value="yield">按间距跟驰</option>
+                    <option value="idm">IDM 跟驰</option>
+                    <option value="merge">条件切入</option>
+                    <option value="sequence">事件序列</option>
+                    <option value="parked">静止</option>
+                    <option value="keys">关键帧轨迹</option>
+                  </select></label
+                >
+              </div>
+              <button id="event-edit" class="line">
+                <span class="pair" data-icon="path">编排事件</span><small id="event-caption"></small>
+                <svg aria-hidden="true"><use href="/icons.svg#arrow" /></svg>
+              </button>
+              <div id="dynamics">
+                <div id="speed-fields">
+                  <label id="speed-line"
+                    ><span id="speed-label">速度</span> <small>m/s</small
+                    ><input type="number" id="speed" min="0" max="45" step="any"
+                  /></label>
+                  <label id="initial-line"
+                    >起步速度 <small>m/s</small
+                    ><input type="number" min="0" max="45" step="any" placeholder="按间距" id="initial"
+                  /></label>
+                </div>
+                <div class="pair-grid" id="following">
+                  <label>时距 <small>s</small><input id="headway" type="number" step="any" min=".3" max="6" /></label
+                  ><label>静止间距 <small>m</small><input id="gap" type="number" min=".2" max="15" step="any" /></label>
+                </div>
+                <div class="pair-grid" id="merging" hidden>
+                  <label
+                    >纵距小于 <small>m</small><input id="trigger-distance" type="number" step="any" min=".5" max="100"
+                  /></label>
+                  <label
+                    >切入用时 <small>s</small><input id="change-duration" type="number" min=".5" max="15" step="any"
+                  /></label>
+                </div>
+              </div>
+              <div id="route-controls">
+                <div class="line">
+                  <span>行驶路径</span><button id="route-clear" hidden>解除跟路</button>
+                </div>
+                <button class="line" id="route-preview" aria-haspopup="dialog">
+                  <span class="pair" data-icon="trajectory"><span id="route-mode">沿起始方向</span></span>
+                  <span id="route-action">校准与跟路</span>
+                  <svg aria-hidden="true"><use href="/icons.svg#arrow" /></svg>
+                </button>
+                <p class="note" id="route-note"></p>
+              </div>
+              <p class="note" id="rule"></p>
+            </div>
+            <div id="pose">
+              <div class="line">
+                <h3 id="pose-name">起点与朝向</h3>
+                <button class="pair" id="align">与自车平行</button>
+              </div>
+              <div class="triple">
+                <label>X <small>m</small><input type="number" id="x" min="-10000" max="10000" step="any" /></label>
+                <label>Y <small>m</small><input type="number" id="y" min="-10000" max="10000" step="any" /></label>
+                <label>航向 <small>°</small><input type="number" id="yaw" min="-180" max="180" step="any" /></label>
+              </div>
+              <p class="note" id="pose-tip"></p>
+              <div class="line" id="key-actions" hidden>
+                <button class="pair" id="prev-key">上一帧</button><button id="drop-key" class="pair">移除关键帧</button
+                ><button id="next-key" class="pair">下一帧</button>
+              </div>
+            </div>
+            <details id="dimensions">
+              <summary>车身尺寸 <span id="box-label"></span></summary>
+              <div class="triple">
+                <label>长 <small>m</small><input type="number" id="length" min="2" max="10" step="any" /></label>
+                <label>宽 <small>m</small><input type="number" id="width" min="1" max="3.5" step="any" /></label>
+                <label>高 <small>m</small><input type="number" id="height" min="1" max="4.5" step="any" /></label>
+              </div>
+              <p class="note">尺寸决定运动学碰撞盒。车身网格用于相机与扫描，后视镜等细节可能超出轮廓。</p>
+            </details>
+          </div>
+          <p id="source" class="note" hidden></p>
+        </div>
+        <div class="ground">
+          <h3 id="validity"></h3>
+          <p class="note" id="scope"></p>
+        </div>
+      </aside>
+    </main>
+    <dialog id="route-dialog" aria-labelledby="route-title">
+      <form method="dialog"><button class="close icon-btn" data-icon="x" aria-label="关闭路径预览"></button></form>
+      <h2 id="route-title">校准起点方向</h2>
+      <p id="route-about"></p>
+      <div id="route-result" hidden>
+        <figure>
+          <svg viewBox="0 0 528 172" role="img" aria-label="保持起点不动，对比原车头方向、校准后路径和道路参考轨迹">
+            <defs>
+              <pattern id="path-grid" width="22" height="22" patternUnits="userSpaceOnUse">
+                <path d="M22 0H0V22" fill="none" stroke="#dee6f2" stroke-width="1" />
+              </pattern>
+            </defs>
+            <rect width="528" height="172" fill="url(#path-grid)"/>
+            <polyline id="route-offset" fill="none" stroke="#205bef" stroke-width="3.4"/>
+            <polyline id="route-ref" fill="none" stroke="#6b829f" stroke-width="2" stroke-dasharray="6 5"/>
+            <g id="route-origin">
+              <g id="route-before" stroke="#c36624" stroke-width="2" fill="none">
+                <path d="M0 0H40 M33 -5L40 0L33 5"/>
+              </g>
+              <path d="M0 0H34 M27 -5L34 0L27 5" fill="none" stroke="#205bef" stroke-width="2.6"/>
+              <circle r="5" fill="#fff" stroke="#205bef" stroke-width="3"/>
+            </g>
+          </svg>
+          <figcaption>
+            <span>原车头</span><span>校准后跟路</span><span>参考轨迹</span><small id="route-span"></small>
+          </figcaption>
+        </figure>
+        <section class="route-facts">
+          <div><span>航向调整</span><strong id="route-delta"></strong></div>
+          <div><span>参考里程</span><strong id="route-station"></strong></div>
+          <div><span>相对参考轨迹</span><strong id="route-offset-m"></strong></div>
+        </section>
+        <p id="route-point"></p>
+        <p class="note">只校准方向后，车辆沿新航向直行。选择跟路后，车辆会保持起点相对参考轨迹的偏移。图上仅展示几何关系，路面支撑和车辆互动需运行预演核对。</p>
+        <footer>
+          <button class="btn" id="route-cancel">取消</button>
+          <button class="btn" id="route-once">仅校准方向</button>
+          <button class="btn primary" id="route-apply">校准并跟路</button>
+        </footer>
+      </div>
+      <p id="route-error" role="alert" hidden></p>
+    </dialog>
+    <dialog id="event-dialog" aria-labelledby="event-title">
+      <form id="event-form" novalidate>
+        <header>
+          <div>
+            <h2 id="event-title">编排事件</h2>
+            <p id="event-context"></p>
+          </div>
+          <label id="event-start">起步速度 <small>m/s</small><input type="number" min="0" max="45" step="any" required id="event-speed" /></label>
+          <button type="button" id="event-close" class="icon-btn" data-icon="x" aria-label="取消编排"></button>
+        </header>
+        <div class="script-body">
+          <section aria-label="动作顺序" class="script-rail">
+            <div id="event-list"></div>
+            <button type="button" class="pair" id="event-add" data-icon="plus">添加事件</button>
+            <p>每个事件只执行一次。前一动作结束后，再判断下一项。</p>
+          </section>
+          <section id="event-stage" aria-label="编辑所选事件">
+            <div class="line script-bar">
+              <h3 id="event-index"></h3>
+              <div id="event-tools">
+                <button type="button" data-op="up">上移</button>
+                <button type="button" data-op="down">下移</button>
+                <button type="button" data-op="copy">复制</button>
+                <button type="button" data-op="remove">移除</button>
+              </div>
+            </div>
+            <div id="event-conditions"></div>
+            <div class="script-options">
+              <button type="button" id="event-or" data-icon="plus" class="pair">或一组条件</button>
+              <label>连续满足 <input id="event-hold" type="number" step="0.01" min="0" required /> s</label>
+            </div>
+            <p id="event-explain"></p>
+            <section class="script-action" aria-label="执行动作">
+              <h3>执行动作</h3>
+              <div id="event-action"></div>
+              <div id="event-profile"></div>
+            </section>
+          </section>
+        </div>
+        <footer>
+          <div>
+            <label class="script-brake"><input type="checkbox" id="event-brake" /><span id="event-brake-label"></span></label>
+            <p id="event-feedback" role="status" aria-live="polite"></p>
+          </div>
+          <button type="button" id="event-cancel" class="btn">取消</button>
+          <button type="submit" id="event-apply" class="btn primary">应用到场景</button>
+        </footer>
+      </form>
+    </dialog>
+    <div id="splash" role="status">
+      <h2>正在打开交通场景</h2>
+      <p>读取接触路面和车型</p>
+      <a class="btn" href="/index.html" hidden>返回世界库</a>
+    </div>
+    <div id="message" role="alert" hidden>
+      <span></span><button class="icon-btn" data-icon="x" aria-label="关闭提示"></button>
+    </div>
+    <dialog id="story" aria-labelledby="story-title">
+      <button class="close icon-btn" aria-label="关闭编排" data-icon="x"></button>
+      <h2 id="story-title">用中文编排场景</h2>
+      <div class="story-layout">
+        <div class="story-write">
+          <label for="story-text">场景描述</label>
+          <div id="story-examples"></div>
+          <textarea id="story-text" maxlength="1200" rows="7" spellcheck="false" autofocus></textarea>
+          <p class="note">用句号或换行分开操作。位置从自车起点量起，左侧为正。点击示例会替换输入框中的文字。</p>
+          <details id="story-help">
+            <summary>支持哪些写法</summary>
+            <p>
+              本地规则解析，支持添加、移除、换车、平移、跟驰、IDM 跟驰、切入、定时制动和自车对照。不能识别的句子会标出，不会应用其中一部分。
+            </p>
+            <p>沿用当前场景时，可按车名或编号修改。例如“把前车换成银色旅行车。#1 向前移 2 米。”</p>
+            <p>
+              左前方默认左偏 3.5
+              米。切入按初始航向投影的车辆中心纵距触发，不推断车道。转向用度，踏板用百分比，持续时间用 0.05 秒的整数倍。
+            </p>
+            <p>“清空交通”会移除交通车和驾驶对照，保留自车起点与当前时长。单独移除驾驶对照可用“清空对照”。</p>
+          </details>
+          <div class="story-check">
+            <span>仅在本机解析</span><button class="btn" id="story-preview" data-icon="eye">预览变化</button>
+          </div>
+        </div>
+        <div class="story-plan">
+          <div class="line">
+            <h3 id="story-context">当前起点</h3>
+            <span id="story-size"></span>
+          </div>
+          <canvas
+            id="story-map"
+            width="840"
+            height="348"
+            aria-label="起点俯视图，行驶方向向右，浅色为可查询的接触路面"
+          ></canvas>
+          <p id="story-message" role="status"></p>
+          <ol id="story-steps"></ol>
+        </div>
+      </div>
+      <footer>
+        <span>应用后仍可逐项修改或整体撤销</span
+        ><button class="btn primary" id="story-apply" data-icon="next" disabled>应用到场景</button>
+      </footer>
+    </dialog>
+    <dialog id="file-dialog">
+      <form method="dialog"><button class="close icon-btn" data-icon="x" aria-label="关闭"></button></form>
+      <h2>场景文件</h2>
+      <p class="note" id="file-world"></p>
+      <button id="save" class="pair" data-icon="clean">在此浏览器保存草稿</button>
+      <button id="open" class="pair" data-icon="file">打开已保存的草稿</button>
+      <button id="import" class="pair" data-icon="plus">导入场景或轨迹</button>
+      <input id="upload" type="file" accept=".json" hidden />
+      <button id="export" class="pair" data-icon="export">导出场景 JSON</button>
+      <p class="note" id="file-note"></p>
+    </dialog>
+    <dialog id="object-dialog" aria-label="时序外观库">
+      <form method="dialog"><button class="icon-btn close" data-icon="x" aria-label="关闭外观库"></button></form>
+      <h2>车辆外观 <span id="object-for"></span></h2>
+      <div class="objects-body">
+        <div class="objects-view">
+          <div class="stage-object">
+            <div id="object-viewport"></div>
+            <div id="object-angle" hidden></div>
+            <div class="switch" id="object-show">
+              <button data-object-mode="surface" aria-pressed="true">高斯</button>
+              <button data-object-mode="anchors">测点</button>
+            </div>
+            <div class="object-view-buttons">
+              <button class="pair" id="object-origin-view">采集位</button>
+              <button class="pair" id="object-back">看车尾</button>
+              <button class="pair" id="object-front">看车头</button>
+            </div>
+            <div id="object-empty" hidden>
+              <h3>从多时刻观测重建车辆</h3>
+              <p>导入带姿态、车体点云和可见掩码的采集包，或先试用合成样例。</p>
+            </div>
+          </div>
+          <div id="object-study">
+            <div class="line">
+              <b>留出视角</b>
+              <div>
+                <button class="icon-btn" id="earlier" data-icon="prev" aria-label="上个留出视角"></button
+                ><span id="object-stamp"></span
+                ><button class="icon-btn" id="later" data-icon="next" aria-label="下个留出视角"></button>
+              </div>
+            </div>
+            <img id="object-sheet" alt="原图、高斯、源图融合、偏移半米的对照" />
+            <div class="object-stages">
+              <span>原图</span><span>初始化</span><span>拟合</span><span>错位 0.5 m</span>
+            </div>
+          </div>
+        </div>
+        <div class="objects-action">
+          <label>本地外观<select id="object-list"></select></label>
+          <div id="object-summary">
+            <p id="object-origin" class="note"></p>
+            <div class="object-metric">
+              <h3>前景平均误差 <small>RGB · 0–255</small></h3>
+              <div id="object-scores"></div>
+            </div>
+            <p class="note" id="object-limit"></p>
+            <a class="pair" id="object-download" data-icon="export">导出外观与逐像素记录</a>
+          </div>
+          <div id="object-fit">
+            <button class="btn" id="object-open" data-icon="plus">拟合新外观</button>
+            <input hidden id="object-file" type="file" accept=".zip" />
+            <a class="pair" id="object-example" href="/api/objects/example.zip" download>下载采集样例</a>
+            <p class="note">本机 CPU · 采集 ZIP ≤ 32 MiB。临时结果保留至服务关闭，请导出留存。</p>
+          </div>
+        </div>
+      </div>
+      <p id="object-message" role="status" hidden></p>
+      <div class="line object-foot">
+        <p class="note">仅改变相机中已可见的车身。空间编辑、扫描、接触仍使用原来的几何。</p>
+        <div>
+          <button class="btn" id="detach">仅用车漆</button>
+          <button class="btn primary" id="attach">应用外观</button>
+        </div>
+      </div>
+    </dialog>
+  </body>
+</html>

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>批量评测 · Roadworld</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/base.css" />
+    <link rel="stylesheet" href="/benchmark.css" />
+    <script src="/world.js"></script>
+    <script src="/benchmark.js" type="module"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="breadcrumbs">
+        <a class="brand" data-icon="logo" href="/index.html">Roadworld</a><a class="where" id="road"></a
+        ><span class="where">批量评测</span>
+      </div>
+      <nav class="bar-actions">
+        <button class="pair" data-icon="file" id="history">评测记录</button>
+        <a id="edit" class="btn" data-icon="sliders">编辑场景</a>
+        <button class="btn" data-icon="plus" id="again" hidden>新评测</button>
+      </nav>
+    </header>
+    <div role="alert" id="warning" hidden>
+      <span></span><button class="icon-btn" data-icon="x" aria-label="收起消息"></button>
+    </div>
+    <main>
+      <p id="loading" role="status">正在读取场景和当前道路版本…</p>
+      <section id="plan" hidden>
+        <div class="headline">
+          <div>
+            <h1>跨世界评测</h1>
+            <p>用同一份场景，对照不同路面和驾驶决策。</p>
+          </div>
+          <div class="actions">
+            <button class="btn" data-icon="file" id="import">导入计划</button>
+            <input type="file" id="choose" accept=".json" hidden />
+            <button class="btn" id="download-plan" data-icon="export">导出计划</button>
+          </div>
+        </div>
+        <div class="workspace">
+          <div class="roads">
+            <div class="line">
+              <h2>参与道路 <span id="chosen"></span></h2>
+              <button class="pair action" id="all">全选</button>
+            </div>
+            <div id="targets"></div>
+            <div class="notes">
+              <p>道路之间按默认起点对齐位置和朝向。起点之外没有路面支撑时，实验会保留中断记录。</p>
+              <p>评测使用 PhysX、接触网格和交通车模型。外观与相机不参与决策。迁移的标注轨迹仅用作模拟输入。</p>
+            </div>
+          </div>
+          <aside>
+            <div class="line">
+              <h2 id="title" dir="auto"></h2>
+              <span id="summary"></span>
+            </div>
+            <p class="muted" id="source"></p>
+            <canvas id="map" width="840" height="348" aria-label="场景起点相对位置，行驶方向向右"></canvas>
+            <div id="conditions">
+              <h3>驾驶条件</h3>
+              <p>基准驾驶会按自车状态调整速度和航向。</p>
+              <div id="variants"></div>
+              <label><input type="checkbox" id="scan" />加入扫描反馈与屏蔽扫描对照</label>
+              <p id="scan-note" hidden>保持算法和时间一致，只改变控制器能否读取几何扫描。每帧 480 束，仅作模拟。</p>
+              <h3>重复方式</h3>
+              <label><input type="checkbox" id="mirror" />同时测试左右镜像布局</label>
+              <p id="mirror-note" hidden>围绕道路起始行驶线镜像所有车辆与轨迹。路面和驾驶指令保持原样。</p>
+              <label class="line"
+                >每个组合运行<select id="repeats">
+                  <option value="1">1 次</option>
+                  <option value="2" selected>2 次</option>
+                  <option value="3">3 次</option>
+                  <option value="4">4 次</option>
+                  <option value="5">5 次</option>
+                </select></label
+              >
+            </div>
+            <div id="estimate" role="status"></div>
+            <button disabled class="btn primary" data-icon="play" id="launch">开始评测</button>
+            <p>在本机逐次计算。离开页面后可从评测记录返回。关闭服务前请导出证据。</p>
+          </aside>
+        </div>
+      </section>
+      <section id="run" hidden>
+        <div class="headline">
+          <div>
+            <h1 id="run-title" dir="auto"></h1>
+            <p id="context"></p>
+          </div>
+          <div class="actions">
+            <button class="btn" data-icon="pause" id="pause" hidden>暂停</button>
+            <button class="btn primary" data-icon="play" id="resume" hidden>继续评测</button>
+            <a class="btn" id="run-plan" data-icon="file" download>保存计划</a>
+            <a class="btn primary" id="archive" data-icon="export" download hidden>导出证据</a>
+          </div>
+        </div>
+        <div id="progress" role="status">
+          <div class="line"><b id="stage"></b><span id="amount"></span></div>
+          <progress id="meter" max="1" value="0"></progress><span id="activity"></span>
+        </div>
+        <div class="workspace">
+          <div class="matrix">
+            <div class="line">
+              <h2>道路与驾驶条件</h2>
+              <select id="metric" aria-label="单元格指标">
+                <option value="event">场景事件</option>
+                <option value="contact">车身接触</option>
+                <option value="distance">最近中心距</option>
+                <option value="repeat">重复一致性</option>
+                <option value="travel">自车行程</option>
+              </select>
+            </div>
+            <p id="counts"></p>
+            <div class="overflow" tabindex="0" aria-label="道路和驾驶条件，可横向滚动">
+              <table id="grid">
+                <caption class="sr-only">
+                  每种驾驶条件的首轮结果，选择单元格可查看证据
+                </caption>
+              </table>
+            </div>
+            <p id="matrix-note"></p>
+            <p id="repeat-note"></p>
+            <details>
+              <summary>如何理解这些结果</summary>
+              <p>
+                表格按首轮统计。完整跑到场景终点、发生切入和记录车身接触分别统计。没有足够时间观察，不能据此判断事件不会发生。
+              </p>
+              <p>
+                最近中心距按水平面内两车中心点计算，不表示外轮廓净距。接触次数取自车车身接触事件，运动学交通车之间只记录盒重叠。
+              </p>
+              <p>
+                重复核对覆盖相同计划下的逐步轨迹、输入、事件与状态摘要。扫描组和屏蔽组按同一观测时钟执行，遮蔽组仍计算扫描，但控制器收到空值。
+              </p>
+              <p>评测只覆盖所选版本、车辆和控制条件。摄像机成像、定位准确性与真实道路泛化需要单独验证。</p>
+            </details>
+          </div>
+          <aside id="reading" aria-label="所选记录" aria-live="polite">
+            <p id="placeholder">第一条轨迹完成后，可以在这里检查控制、事件和传感器证据。</p>
+            <div id="inspector" hidden>
+              <div class="line">
+                <h2 id="condition" dir="auto"></h2>
+                <select id="pass" aria-label="查看第几轮"></select>
+              </div>
+              <p id="location"></p>
+              <div id="conclusion"></div>
+              <section id="measurement">
+                <div class="line">
+                  <h3>纵向速度</h3>
+                  <b id="read-time"></b>
+                </div>
+                <canvas id="chart" role="img" aria-label="当前轨迹与参考轨迹的时间和纵向速度"></canvas>
+                <input id="seek" type="range" min="0" max="10" value="0" step="1" aria-label="逐 10 毫秒检查同刻状态" />
+                <div class="faint">所选时刻的速度与已施加踏板</div>
+                <div id="values"></div>
+                <button class="btn primary" id="inspect" data-icon="cube">在三维中复跑</button>
+                <div id="clock"></div>
+                <div id="evidence"></div>
+              </section>
+              <div class="line provenance">
+                <code id="digest"></code><a class="pair action" id="raw" data-icon="export" download>原始记录</a>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+    <dialog id="history-dialog" aria-labelledby="recent-title">
+      <button data-icon="x" class="close icon-btn" aria-label="关闭"></button>
+      <h2 id="recent-title">本机评测记录</h2>
+      <p id="recent-note"></p>
+      <div id="jobs"></div>
+    </dialog>
+  </body>
+</html>

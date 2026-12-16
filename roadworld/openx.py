@@ -1,6 +1,6 @@
 """OpenSCENARIO 1.0 and a minimal OpenDRIVE companion map for the editor."""
 
-from math import isclose
+from math import cos, isclose, sin
 from threading import Lock
 from xml.etree import ElementTree as ET
 
@@ -56,12 +56,19 @@ def export_xosc(document, road_id, height_at):
     return ET.tostring(root, encoding="unicode", xml_declaration=True)
 
 
-def export_reference_xodr(road_id, surface, reference_y):
+def export_reference_xodr(road_id, surface, reference_y, *, origin=None, yaw=0.):
     from scenariogeneration import xodr
 
     start, end = float(surface.x[0]), float(surface.x[-1])
+    if origin is None:
+        origin = (start, reference_y)
+    # Project the coverage rectangle onto the spawn heading, including northbound roads.
+    c, s = cos(yaw), sin(yaw)
+    distances = [(x-origin[0])*c + (y-origin[1])*s for x in (start, end) for y in (surface.y[0], surface.y[-1])]
+    offset = float(min(distances))
     view = xodr.PlanView()
-    view.add_fixed_geometry(xodr.Line(end - start), start, reference_y, 0)
+    view.add_fixed_geometry(xodr.Line(float(max(distances)-offset)),
+                            origin[0]+offset*c, origin[1]+offset*s, yaw)
     lanes = xodr.LaneSection(0, xodr.Lane(xodr.LaneType.none))
     lanes.add_right_lane(xodr.Lane(a=3.5))
     lanes.add_left_lane(xodr.Lane(a=3.5))

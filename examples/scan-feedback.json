@@ -1,0 +1,5 @@
+{
+  "control_source": {
+    "provider": "roadworld.scan_example:controller"
+  }
+}
