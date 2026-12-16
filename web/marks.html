@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>原图标线 · Roadworld</title>
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/marks.css">
+<script src="/world.js"></script>
+<script src="/review-io.js"></script>
+<script type="module" src="/marks.mjs"></script>
+</head>
+<body>
+<header class="bar">
+ <div class="breadcrumbs">
+   <a class="brand" href="/index.html" data-icon="logo">Roadworld</a>
+   <a class="where" href="/index.html" id="world-name">世界库</a>
+   <span id="heading">原图标线</span>
+ </div>
+ <nav class="bar-actions" aria-label="标注文件">
+   <button class="btn" id="kit-open" data-icon="camera" disabled>图像包</button>
+   <button class="btn" id="marks-open" data-icon="file" disabled>载入标注</button>
+   <button class="btn dark" id="marks-save" data-icon="export" disabled>保存标注</button>
+ </nav>
+</header>
+<input id="kit-file" type="file" accept=".zip,application/zip" hidden>
+<input id="marks-file" type="file" accept=".json,application/json" hidden>
+<div id="notice" role="status" hidden><span></span><button class="icon-btn" aria-label="关闭提示" data-icon="x"></button></div>
+<div class="intro" id="intro">
+ <div class="intro-pane">
+  <svg class="guide" viewBox="0 0 442 166" fill="none" stroke="currentColor" aria-hidden="true">
+    <path d="M10 143H432L332 46H110Z" fill="#e9eff7" stroke="none"/>
+    <path d="M45 143 125 46M107 143 152 46M335 143 290 46M397 143 317 46" stroke="#adbbcf" stroke-width="2"/>
+    <path d="m176 143 12-97m78 97-12-97" stroke="#386ee9" stroke-dasharray="12 12" stroke-width="3"/>
+    <path d="M132 29h-19a8 8 0 0 0-8 8v17m205-25h19a8 8 0 0 1 8 8v17M132 131h-19a8 8 0 0 1-8-8v-17m205 25h19a8 8 0 0 0 8-8v-17" stroke-width="1.7"/>
+    <g stroke="#fff" fill="#235cee" stroke-width="3"><circle cx="180" cy="109" r="7"/><circle cx="184" cy="79" r="6"/><circle cx="258" cy="79" r="6"/><circle cx="262" cy="109" r="7"/></g>
+  </svg>
+  <h1>在原图上核对标线</h1>
+  <p id="intro-text">正在检查当前世界…</p>
+  <button id="pick" class="btn primary" data-icon="camera" disabled>打开图像包</button>
+  <button id="sample" class="btn" data-icon="eye" hidden>使用合成示例</button>
+  <details id="instructions"><summary>如何准备原图</summary>
+    <p>选择本地已标定的相机序列，先分开拟合帧和留出帧。两组需要看到同一条标线和部分重叠的路段。用项目中的命令生成 ZIP，保留原始资料用于复核。</p>
+    <pre id="command"></pre>
+    <p>将命令中的世界目录、相机文件和帧名替换为本机输入。转换后的前视序列可用 <code>--converted-front</code> 替换 <code>--rig</code>。图像包含原图，只在授权环境打开。</p>
+  </details>
+ </div>
+</div>
+<main id="layout" hidden>
+ <section class="studio" aria-label="原图工作区">
+  <div class="stage-tools">
+    <div class="frame-label"><b id="usage"></b><span id="frame-key"></span><span id="size"></span><span id="source-world"></span></div>
+    <div class="zoom">
+     <button id="out" class="icon-btn" aria-label="缩小" data-icon="minus"></button>
+     <button id="fit" title="相对完整画面的缩放，点按复位" aria-label="重置缩放">100%</button>
+     <button id="in" class="icon-btn" aria-label="放大" data-icon="plus"></button>
+     <button id="lens" class="icon-btn" title="局部放大镜" aria-label="局部放大镜" aria-pressed="true" data-icon="search"></button>
+    </div>
+  </div>
+  <div id="viewport">
+   <canvas id="image" tabindex="0" aria-label="原图。点按标注，拖动点可调整位置。方向键移动选中点，删除键移除。" ></canvas>
+   <span id="shift-tag" hidden></span>
+   <div id="busy" role="status" hidden>正在读取原图</div>
+  </div>
+  <div class="stage-foot"><output id="coordinate" for="image">原图像素</output><span id="tip"></span></div>
+  <div class="film" aria-label="帧序列">
+    <button class="icon-btn" id="previous" data-icon="prev" aria-label="上一帧"></button>
+    <div id="strip"></div>
+    <button class="icon-btn" id="next" data-icon="next" aria-label="下一帧"></button>
+  </div>
+ </section>
+ <div class="controls"><aside id="side">
+   <div class="aside-head"><h2 id="topic">标记原图</h2><button id="help" class="icon-btn" data-icon="keyboard" aria-label="操作说明"></button></div>
+   <div id="editing">
+     <p id="instruction"></p>
+     <div class="field"><label for="edge">当前标线</label><span class="swatch" id="active-color"></span></div>
+     <div class="edge-row"><select id="edge"></select><button class="btn" id="new-edge" title="新增标线" aria-label="新增标线" data-icon="plus"></button></div>
+     <div id="roles"></div>
+     <div class="points-head"><h3 id="n-here">本帧标注</h3>
+       <div class="history"><button id="undo" title="撤销" aria-label="撤销" data-icon="reset" class="icon-btn"></button><button id="redo" title="重做" aria-label="重做" data-icon="reset" class="icon-btn"></button></div>
+     </div>
+     <div id="points"></div>
+     <div id="adjust" hidden>
+       <label>X<input type="number" min="0" step="any" id="u" aria-label="横向像素"></label>
+       <label>Y<input type="number" min="0" step="any" id="v" aria-label="纵向像素"></label>
+       <button title="移除选中点" aria-label="移除选中点" class="icon-btn" data-icon="x" id="remove"></button>
+     </div>
+     <div class="scope">
+      <div class="field"><label for="run">关联已有轨迹</label><button aria-label="刷新轨迹" title="刷新轨迹" id="refresh" class="icon-btn" data-icon="reset"></button></div>
+      <select id="run"><option value="">只核验标线</option></select>
+      <div class="hint"><span id="run-description"></span><a id="editor" target="_blank" rel="noopener" data-icon="link" class="pair">场景编排</a></div>
+     </div>
+     <p class="fine">原图留在本页。核验只发送标定、摘要、像素和选定的轨迹编号。关闭前请保存标注。</p>
+   </div>
+   <div id="result" hidden>
+     <div class="score-title"><b>横向绝对残差 P95</b><span id="score-count"></span></div>
+     <div class="scores" role="group" aria-label="标线位置">
+       <button data-condition="original">原拟合<b></b></button>
+       <button data-condition="left">左移 1 m<b></b></button>
+       <button data-condition="right">右移 1 m<b></b></button>
+     </div>
+     <p id="verdict"></p>
+     <div id="run-check" hidden><h3>车辆中心交点</h3>
+      <div class="select-pair"><select id="branch" aria-label="驾驶策略"><option value="approach">正常接近</option><option value="early_brake">提前制动</option></select>
+      <select id="vehicle" aria-label="车辆"><option value="npc">旁车</option><option value="ego">自车</option></select></div>
+      <div id="hits"></div>
+     </div>
+     <div class="score-title"><h3>原图留出点</h3><select id="line-filter" aria-label="筛选标线"></select></div>
+     <div id="held"></div>
+     <p class="fine" id="scope-note"></p>
+     <div class="guide-gap"></div>
+     <p class="fine">预测线按接触面投影，未判断遮挡。移位只改变拟合线。核验记录含标注和已关联的轨迹，正式复核需重读原图和标定。</p>
+   </div>
+ </aside>
+ <div class="action" id="review-actions" hidden><button id="edit" class="btn" data-icon="back">继续标注</button><button id="download" class="btn primary" data-icon="export">保存核验记录</button></div>
+ <div class="action" id="mark-actions"><button class="btn primary" id="calculate" data-icon="measure">核验标线</button><span id="draft"></span></div>
+ </div>
+</main>
+<dialog id="new"><form method="dialog">
+  <h2>新增标线</h2>
+  <label for="line-name">同一条线在不同帧沿用同一名称。</label>
+  <input id="line-name" maxlength="64" placeholder="例如 右侧路缘" required>
+  <p id="line-error" role="status"></p>
+  <div class="buttons"><button type="button" id="cancel-new" class="btn">取消</button><button class="btn primary" value="ok">添加</button></div>
+</form></dialog>
+<dialog id="tips">
+ <button class="icon-btn close" aria-label="关闭" data-icon="x"></button><h2>原图标注</h2>
+ <p>为同一条物理标线选择同一名称。先在拟合帧标出线中心的近点、远点，再在留出帧标出同一段。每条线需要至少两个纵向位置不同的拟合点。被遮挡或辨认不清时可留空。</p>
+ <p>缩放用滚轮或加减按钮，放大后拖动画面平移。点已有标记选中并拖动，方向键每次微调 0.5 像素，按住 Shift 每次移动 5 像素。用 Delete 删除，Ctrl+Z 撤销，Ctrl+Shift+Z 重做。Page Up 与 Page Down 切帧。</p>
+ <p>帧用途由图像包预先确定。只在拟合线覆盖的纵向范围内计算留出误差。核验后再修改该组标注，属于已看过结果的探索。</p>
+ <p id="provenance"></p>
+</dialog>
+<dialog id="replace"><h2>有尚未保存的标注</h2><p>继续打开会替换当前标注。可以先保存，再打开其他文件。</p>
+ <form method="dialog" class="buttons"><button class="btn" value="cancel">取消</button><button class="btn" value="save">先保存</button><button class="btn dark" value="discard">放弃这次修改</button></form>
+</dialog>
+</body>
+</html>

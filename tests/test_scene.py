@@ -32,6 +32,28 @@ def test_contact_reports_unknown_outside_supported_triangles(tmp_path: Path):
     np.testing.assert_allclose(normals[0], [0, 0, 1])
 
 
+def test_scalar_height_matches_batch_at_vertices_diagonals_and_hole_boundaries(tmp_path):
+    rng = np.random.default_rng(20261214)
+    x, y = np.array([-8.25, -1.3, 1., 2.5]), np.array([4., 4.25, 5., 7.2, 11.])
+    valid = np.array([[True, True, False, True], [True, False, False, False], [False, False, True, True]])
+
+    def samples(axis):
+        return np.concatenate((axis, np.nextafter(axis, -np.inf), np.nextafter(axis, np.inf),
+                               (axis[1:] + axis[:-1]) / 2))
+
+    xx, yy = np.meshgrid(samples(x), samples(y))
+    points = np.vstack((np.column_stack((xx.ravel(), yy.ravel())),
+                        rng.uniform([-8.25, 4.], [2.5, 11.], size=(500, 2))))
+    for dtype in (np.float32, np.float64):
+        z = rng.normal(size=(len(x), len(y))).astype(dtype)
+        np.savez(tmp_path / 'grid.npz', x_m=x, y_m=y, vertex_z_m=z, valid_cells=valid)
+        grid = RoadSurface(tmp_path / 'grid.npz')
+        expected = grid.heights(points)[0]
+        actual = np.array([grid.height_at(*p) for p in points], dtype=np.float64)
+        assert np.array_equal(expected, actual, equal_nan=True)
+        assert grid.height_at(np.nan, y[0]) is grid.height_at(x[-1], np.inf) is None
+
+
 def test_physics_uses_the_manifest_coverage_file(tmp_path, monkeypatch):
     np.savez(tmp_path / 'mesh.npz', vertices=[[0, 0, 1], [20, 0, 1], [0, 1, 1]],
              triangles=[[0, 1, 2]])

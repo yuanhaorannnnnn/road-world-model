@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>道路重建 · Roadworld</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/base.css" />
+    <link rel="stylesheet" href="/reconstruction.css" />
+    <link rel="stylesheet" href="/score-domain.css" />
+    <script src="/world.js"></script>
+    <script type="module" src="/reconstruction.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <nav class="breadcrumbs">
+        <a class="brand" data-icon="logo" href="/index.html">Roadworld</a><a class="where" href="/index.html">世界库</a
+        ><span class="where">道路重建</span>
+      </nav>
+      <div class="bar-actions">
+        <button id="tasks" class="btn" data-icon="layers" disabled>重建记录 <span id="count">0</span></button>
+        <button id="help" class="icon-btn" data-icon="more" title="采集包格式" aria-label="采集包格式"></button>
+        <button id="new" class="btn dark" data-icon="plus" hidden>新建</button>
+      </div>
+    </header>
+    <div id="notice" role="alert" hidden>
+      <span></span><button data-icon="x" class="icon-btn" aria-label="关闭提示"></button>
+    </div>
+    <main>
+      <section class="studio" aria-label="重建预览">
+        <div id="screen">
+          <div id="welcome" hidden>
+            <img alt="" id="backdrop" />
+            <div class="welcome-text">
+              <div class="chip" data-icon="camera">多视角重建</div>
+              <h1>从采集到驾驶</h1>
+              <p>在照片与点云中核对相机位置，<br />生成可驾驶、能反复验证的三维道路。</p>
+              <div class="welcome-actions">
+                <button class="btn" id="upload" data-icon="file">选择采集包</button
+                ><button class="btn glass" id="example" data-icon="play" hidden>使用合成样例</button>
+              </div>
+            </div>
+            <span class="credit" id="credit"></span>
+          </div>
+          <div id="frustum" hidden></div>
+          <div id="picture" hidden>
+            <div id="frame">
+              <img id="after" alt="重建画面" draggable="false" /><img id="before" alt="对照画面" draggable="false" />
+            </div>
+            <div id="divider"><span data-icon="switch"></span></div>
+            <input id="wipe" type="range" min="0" max="100" value="45" aria-label="对照分割位置" />
+          </div>
+          <div class="screen-tools" id="modes" hidden>
+            <div class="segments">
+              <button data-mode="space" data-icon="cube">相机分布</button>
+              <button data-mode="photos" data-icon="camera">采集图像</button>
+              <button data-mode="compare" data-icon="switch">同视角对照</button>
+            </div>
+            <div class="icons">
+              <button id="recenter" class="icon-btn" data-icon="target" aria-label="聚焦相机" title="聚焦相机"></button
+              ><button id="reset" class="icon-btn" data-icon="reset" aria-label="重置视角" title="重置视角"></button
+              ><button class="icon-btn" id="expand" data-icon="expand" aria-label="展开画面" title="展开画面"></button>
+            </div>
+          </div>
+          <div id="legends" hidden><span id="legend-main"></span><span id="legend-note"></span></div>
+          <div id="support-note" hidden>蓝 · 高斯　绿 · 标定图像　红 · 插值　深灰 · 排除</div>
+          <div id="pair" hidden>
+            <label><select id="left" aria-label="左侧对照"></select></label>
+            <label><select id="right" aria-label="右侧对照"></select></label>
+          </div>
+          <span id="loading" role="status" hidden>正在读取</span>
+        </div>
+        <div class="under" id="small-intro" hidden>
+          <div>
+            <h2>本机处理</h2>
+            <p>选择或拖入 ZIP 文件。临时数据随本次服务关闭而清理。</p>
+          </div>
+          <button id="format" class="btn" data-icon="file">采集包格式</button>
+        </div>
+        <div class="under" id="reel" hidden>
+          <div class="reel-bar">
+            <div id="filters">
+              <button data-filter="all">全部</button><button data-filter="fit">训练</button
+              ><button data-filter="check">留出</button>
+            </div>
+            <span id="shot"></span>
+            <div class="paging">
+              <button id="prev" class="icon-btn" data-icon="prev" aria-label="上一视角"></button><b id="number"></b
+              ><button id="next" class="icon-btn" data-icon="next" aria-label="下一视角"></button>
+            </div>
+          </div>
+          <div id="film" aria-label="选择取景位置"></div>
+        </div>
+      </section>
+      <aside>
+        <section id="start" hidden>
+          <div class="overline" data-icon="layers2">世界库</div>
+          <h2>从已有世界继续</h2>
+          <p id="start-note">选择有标定照片的道路，训练独立的高斯版本。</p>
+          <div id="sources"></div>
+          <div id="source-actions" hidden>
+            <button id="new-fit" class="btn primary" data-icon="cube">训练高斯版本</button>
+            <p id="gpu-note"></p>
+          </div>
+          <a class="quiet" href="/create.html" data-icon="path">只有点云或路线参数</a>
+        </section>
+        <section id="capture" hidden>
+          <div class="overline" id="input-kind"></div>
+          <h2>核对采集</h2>
+          <dl class="facts" id="summary"></dl>
+          <form id="build">
+            <label>世界名称<input name="title" maxlength="64" required value="我的道路" autocomplete="off" /></label>
+            <label
+              >世界标识<input name="id" maxlength="64" pattern="[a-z0-9][a-z0-9_\-]{0,63}" required autocomplete="off"
+            /></label>
+            <div class="cols">
+              <label>起点里程 · m<input name="spawn_m" type="number" min="0" step="0.1" required value="10" /></label
+              ><label
+                >纹理宽度<select name="width">
+                  <option>384</option>
+                  <option selected>640</option>
+                  <option>960</option>
+                  <option>1280</option>
+                </select></label
+              >
+            </div>
+            <details>
+              <summary>路面参数</summary>
+              <label
+                >参考线两侧半径 · m<input name="radius_m" type="number" min="2" max="30" step=".5" value="7" required
+              /></label>
+              <label class="check"><input name="follow_route" type="checkbox" checked />驾驶时沿参考线行驶</label>
+            </details>
+            <button id="bake" type="submit" class="btn primary" data-icon="layers2">重建道路与纹理</button>
+            <p>CPU 本地构建。检查输出后再选择是否训练高斯。</p>
+          </form>
+        </section>
+        <section id="working" hidden aria-live="polite">
+          <div id="work-type" class="overline"></div>
+          <h2 id="work-title"></h2>
+          <dl id="work-data" class="facts"></dl>
+          <div class="progress-title"><b id="phase"></b><span id="fraction"></span></div>
+          <progress max="100"></progress>
+          <p id="progress-help"></p>
+          <button class="btn" id="control" data-icon="pause">暂停训练</button>
+        </section>
+        <section id="outcome" hidden>
+          <div id="result-type" class="overline"></div>
+          <h2 id="result-name"></h2>
+          <p id="version"></p>
+          <div id="measurements">
+            <div class="line">
+              <h3>留出视角</h3>
+              <span id="scope"></span>
+            </div>
+            <div id="domain" class="score-domain"></div>
+            <div id="scores"></div>
+            <p id="score-note" aria-live="polite"></p>
+            <p id="contrast"></p>
+            <a class="quiet" data-icon="export" id="download">下载检查记录</a>
+          </div>
+          <div id="publish">
+            <label class="check"><input type="checkbox" id="save" />保留在本机世界库</label>
+            <p id="save-note"></p>
+            <button class="btn primary" data-icon="plus" id="register">加入世界库</button>
+          </div>
+          <div id="registered" hidden>
+            <p id="storage"></p>
+            <div class="actions">
+              <a class="btn primary" data-icon="car" id="drive">进入驾驶</a
+              ><a class="btn" data-icon="cube" id="space">探索空间</a>
+            </div>
+            <a class="quiet" id="editor" data-icon="sliders">场景编排</a>
+            <a class="quiet" id="review" data-icon="layers" hidden>逐张核对留出画面</a>
+          </div>
+          <button class="btn" id="refine" data-icon="layers">训练高斯版本</button>
+          <p id="no-cuda"></p>
+        </section>
+        <button id="remove" hidden>放弃草稿</button>
+      </aside>
+    </main>
+    <input hidden type="file" accept=".zip,application/zip" id="file" />
+    <dialog id="input-format">
+      <button class="close icon-btn" data-icon="x" aria-label="关闭"></button>
+      <h2>准备多相机采集包</h2>
+      <p>每段道路一个 ZIP，最大 256 MiB。点云、相机位姿和参考线共享右手米制世界坐标，Z 轴向上。</p>
+      <h3>1　静态点云</h3>
+      <p>
+        <code>road.npz</code> 里放静态点云 points 和沿地面排列的 route，均为 N×3。可附 uint8 的 rgb 和独立
+        check_points。
+      </p>
+      <h3>2　相机照片与掩码</h3>
+      <p>
+        每张照片带 K、畸变和 world_from_camera。光轴朝前，X 向右，Y 向下。提供同尺寸天空和动态掩码，灰度非零处生效。
+      </p>
+      <h3>3　按时刻留出</h3>
+      <p>在 <code>capture.json</code> 中标记 fit 或 check。同一时刻的所有相机必须同组。无留出时只提供训练视图预览。</p>
+      <a id="sample-link" class="btn primary" href="/api/reconstruction/example.zip" download data-icon="export"
+        >下载样例 ZIP</a
+      >
+      <p>已有标定文件可用项目内 <code>python tools/pack_capture.py --help</code> 查看打包参数。</p>
+    </dialog>
+    <dialog id="train-dialog">
+      <button class="close icon-btn" data-icon="x" aria-label="关闭"></button>
+      <h2>训练高斯版本</h2>
+      <p id="fit-source"></p>
+      <form id="fit">
+        <label>新版本名称<input required name="title" maxlength="64" /></label>
+        <label>独立标识<input required name="id" maxlength="64" pattern="[a-z0-9][a-z0-9_\-]{0,63}" /></label>
+        <label
+          >训练规模<select name="profile">
+            <option value="preview">快速预览</option>
+            <option value="standard" selected>标准</option>
+            <option value="detail">高细节</option>
+          </select></label
+        >
+        <p id="budget"></p>
+        <label class="check" id="review-option" hidden>
+          <input type="checkbox" id="attach-review" />随世界保留留出图与渲染对照
+        </label>
+        <p id="review-note" hidden>会保留遮罩处理后的参考图和相机位姿，可在本机逐张检查。</p>
+        <button type="submit" class="btn primary" data-icon="play">开始本机训练</button>
+      </form>
+    </dialog>
+    <dialog id="history">
+      <button class="close icon-btn" data-icon="x" aria-label="关闭"></button>
+      <h2>本次重建</h2>
+      <p>关闭浏览器后任务继续。停止本地服务会清除未保存的版本。</p>
+      <div id="runs"></div>
+    </dialog>
+  </body>
+</html>

@@ -25,11 +25,11 @@ PROJECTION_FRAMES = (0, 10, 20, 30, 40, 50)
 
 
 def write_json(path, value):
-    path.write_text(json.dumps(value, allow_nan=False, indent=2) + '\n')
+    path.write_text(json.dumps(value, allow_nan=False, indent=2) + '\n', encoding="utf-8")
 
 
 def calibration(source, output):
-    stamps = json.loads((source / 'timestamps.json').read_text())
+    stamps = json.loads((source / 'timestamps.json').read_text(encoding="utf-8"))
     first_stamp = stamps['FRAME']['000000']
     raw_ego = np.array([
         np.loadtxt(path) for path in sorted((source / 'ego_pose').glob('??????.txt'))
@@ -84,7 +84,7 @@ def calibration(source, output):
 
 def moving_boxes(path):
     boxes = defaultdict(list)
-    with path.open() as stream:
+    with path.open(encoding="utf-8") as stream:
         next(stream)
         for row in stream:
             frame, _, kind, _, h, w, length, x, y, z, heading, *_ = row.split()
@@ -216,7 +216,10 @@ def contact_vertices(points):
 
 
 def contact_mesh(points, output):
-    x, y, z, counts = contact_vertices(points)
+    return write_contact_grid(*contact_vertices(points), output, classify_right_edge=True)
+
+
+def write_contact_grid(x, y, z, counts, output, *, classify_right_edge=False):
     xx, yy = np.meshgrid(x, y, indexing='ij')
     vertices = np.stack((xx, yy, z), axis=-1).reshape(-1, 3).astype(np.float32)
     index = sliding_window_view(np.arange(len(vertices), dtype=np.int32).reshape(z.shape), (2, 2))
@@ -231,9 +234,13 @@ def contact_mesh(points, output):
     p0, p1, p2 = np.moveaxis(vertices[triangles], 1, 0)
     norms = np.cross(p1 - p0, p2 - p0)
     assert np.all(norms[:, 2] > 0)
-    y_mid = vertices[triangles, 1].mean(axis=1)
-    curb = ((y_mid < -1.8) & (norms[:, 1] > norms[:, 2] * .36))
-    material = np.where(curb, 1, np.where(y_mid < -2.44, 2, 0)).astype(np.uint8)
+    if not len(triangles):
+        raise ValueError("no supported contact triangles")
+    material = np.zeros(len(triangles), dtype=np.uint8)
+    if classify_right_edge:
+        y_mid = vertices[triangles, 1].mean(axis=1)
+        curb = ((y_mid < -1.8) & (norms[:, 1] > norms[:, 2] * .36))
+        material = np.where(curb, 1, np.where(y_mid < -2.44, 2, 0)).astype(np.uint8)
     np.savez_compressed(output / 'contact_mesh.npz', vertices=vertices, triangles=triangles, material_ids=material)
     np.savez_compressed(output / 'coverage.npz', x_m=x, y_m=y, vertex_z_m=z,
                         vertex_support_count=counts, valid_cells=valid)
@@ -241,22 +248,28 @@ def contact_mesh(points, output):
     return {
         'bounds_xy_m': [[float(x[0]), float(y[0])], [float(x[-1]), float(y[-1])]],
         'vertices': len(vertices), 'triangles': len(triangles),
-        'right_edge_steep_facets': int(curb.sum()),
+        **({'right_edge_steep_facets': int((material == 1).sum())} if classify_right_edge else {}),
         'observed_area_fraction': float(cell_area[valid].sum() / cell_area.sum()),
         'supported_area_m2': float(cell_area[valid].sum()),
         'unsupported_cells': int(valid.size - valid.sum()),
     }
 
 
-def visible_surface(points, output):
-    spacing = .20
-    voxel = np.floor((points - BOUNDS[0]) / spacing).astype(np.int32)
-    dims = (np.floor((BOUNDS[1] - BOUNDS[0]) / spacing) + 1).astype(int)
+def visible_surface(points, output, *, bounds=BOUNDS, colors=None, canonical_normals=False,spacing=.20):
+    scale=spacing/.20
+    voxel = np.floor((points - bounds[0]) / spacing).astype(np.int32)
+    dims = (np.floor((bounds[1] - bounds[0]) / spacing) + 1).astype(int)
     voxel_ids = np.ravel_multi_index(voxel.T, tuple(dims))
     _, inverse, counts = np.unique(voxel_ids, return_inverse=True, return_counts=True)
     observed = counts >= 2
     centers = np.column_stack([np.bincount(inverse, weights=axis)[observed] for axis in points.T])
     centers /= counts[observed, None]
+    if len(centers) < 9:
+        raise ValueError("not enough repeated surface observations")
+    extra = {}
+    if colors is not None:
+        rgb = np.column_stack([np.bincount(inverse, weights=axis)[observed] for axis in colors.T])
+        extra['rgb'] = np.rint(rgb / counts[observed, None]).astype(np.uint8)
     tree = cKDTree(centers)
     normals = np.empty_like(centers)
     radii = np.empty(len(centers))
@@ -273,19 +286,24 @@ def visible_surface(points, output):
         normal *= np.where(normal[np.arange(len(normal)), major] < 0, -1., 1.)[:, None]
         normals[start:end] = normal
         rough = eigenvalues[:, 0] / np.maximum(eigenvalues.sum(axis=-1), 1e-8)
-        radii[start:end] = np.clip(distance[:, 4] * np.where(rough < .07, .65, .45), .09, .24)
+        radii[start:end] = np.clip(distance[:, 4] * np.where(rough < .07, .65, .45), .09*scale, .24*scale)
     xy_resolution = .5
-    xy_bins = np.floor((centers[:, :2] - BOUNDS[0, :2]) / xy_resolution).astype(np.int32)
-    xy_shape = tuple((np.ceil((BOUNDS[1, :2] - BOUNDS[0, :2]) / xy_resolution) + 1).astype(int))
+    xy_bins = np.floor((centers[:, :2] - bounds[0, :2]) / xy_resolution).astype(np.int32)
+    xy_shape = tuple((np.ceil((bounds[1, :2] - bounds[0, :2]) / xy_resolution) + 1).astype(int))
     supported_xy = np.zeros(xy_shape, dtype=bool)
     supported_xy[tuple(xy_bins.T)] = True
+    if canonical_normals:
+        # Unit vectors at a fixed precision. BLAS implementations can disagree
+        # on the least significant bits of PCA components near zero. Clear
+        # negative zero too, so a build of the same fixture has the same ID.
+        normals = np.round(normals, decimals=7) + 0.0
     np.savez_compressed(output / 'visible_surface.npz', points=centers.astype(np.float32),
                         normals=normals.astype(np.float32), radius_m=radii.astype(np.float32),
                         input_support_count=counts[observed].astype(np.int32),
-                        lidar_valid_bounds=BOUNDS,
-                        observed_xy=supported_xy, observed_xy_origin_m=BOUNDS[0, :2],
-                        observed_xy_resolution_m=xy_resolution)
-    return {'surfels': len(centers), 'voxel_spacing_m': spacing, 'crop_bounds_xyz_m': BOUNDS.tolist(),
+                        lidar_valid_bounds=bounds,
+                        observed_xy=supported_xy, observed_xy_origin_m=bounds[0, :2],
+                        observed_xy_resolution_m=xy_resolution, **extra)
+    return {'surfels': len(centers), 'voxel_spacing_m': spacing, 'crop_bounds_xyz_m': bounds.tolist(),
             'observed_xy_cell_m': xy_resolution, 'observed_xy_cells': int(supported_xy.sum())}
 
 
@@ -359,7 +377,7 @@ def build(source, training, output):
     files = ['calibration.json', 'contact_mesh.npz', 'coverage.npz', 'same_drive_returns.npz',
              'same_drive_sections.npz', 'visible_surface.npz']
     segment_list = source.parents[3] / 'script/waymo/waymo_splits/segment_list_train.txt'
-    raw_id = segment_list.read_text().splitlines()[2] if segment_list.is_file() else None
+    raw_id = segment_list.read_text(encoding="utf-8").splitlines()[2] if segment_list.is_file() else None
     manifest = {
         'id': 'waymo002-v1', 'schema_version': 1, 'unit': 'm', 'handedness': 'right',
         'world_axes': ['initial ego heading', 'left', 'gravity up'],
