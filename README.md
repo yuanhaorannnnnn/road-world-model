@@ -4,7 +4,7 @@
 
 **From visual fidelity of captured roads to contact-capable, closed-loop physical fidelity**
 
-[English](README.md) · [简体中文](README_zh.md) · [Architecture](#system-architecture) · [Quickstart](#quickstart) · [Pluggable Backends](#pluggable-components--protocol-v1) · [Scenarios](#scenario-editing--validation-scopes)
+[English](README.md) · [简体中文](README_zh.md) · [Roadmap](ROADMAP.md) · [Architecture](#system-architecture) · [Quickstart](#quickstart) · [Pluggable Backends](#pluggable-components--protocol-v1) · [Scenarios](#scenario-editing--validation-scopes)
 
 </div>
 
