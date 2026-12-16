@@ -1,11 +1,15 @@
+from importlib.util import find_spec
+
 import numpy as np
 import pytest
-import torch
 
 from roadworld.camera import GaussianCamera
 
+torch = pytest.importorskip("torch", reason="GPU-only Gaussian camera test needs Torch")
+
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="SC renders with CUDA")
+@pytest.mark.skipif(find_spec("street_gaussian") is None, reason="optional StreetCrafter runtime")
 def test_legacy_colors_and_native_logits_reach_the_same_sky(tmp_path):
     colors = torch.tensor([0.1, 0.4, 0.9])
     cube = colors.expand(6, 8, 8, 3).contiguous()

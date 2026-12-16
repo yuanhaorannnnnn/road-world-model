@@ -1,11 +1,13 @@
 """Insert physical vehicles in a calibrated RGB and optical-depth image."""
 
 from dataclasses import dataclass
-from math import ceil, cos, floor, sin
+from math import ceil, cos, floor, sin, sqrt
 
 import numpy as np
 
-from .composite_mesh import GLASS, PAINT, body_geometry, wheel_geometry
+from numba import njit
+
+from .composite_mesh import PALETTE, body_geometry, wheel_geometry
 
 
 @dataclass
@@ -29,29 +31,100 @@ class VehicleInstance:
     axle_midpoint_x: float = 0.0
     wheel_center_z: float | None = None
     wheel_poses: np.ndarray | None = None
+    model: str = "saloon"
+
+
+def driving_vehicles(ego_pose, actor_pose, front_size, *, include_ego, wheel_poses=None):
+    """Shared vehicle geometry for driving, recorded replays and matched views."""
+    from .runtime import EGO_VEHICLE_ID, EGO_VISUAL_HALF_EXTENTS
+    from .scenarios import FRONT_VEHICLE_ID
+
+    instances = []
+    if actor_pose is not None:
+        instances.append(VehicleInstance(actor_pose, front_size, FRONT_VEHICLE_ID, color=(70, 107, 127)))
+    if include_ego:
+        body_pose = ego_pose.copy()
+        body_pose[:3, 3] += body_pose[:3, 2] * 0.24
+        instances.append(
+            VehicleInstance(
+                body_pose,
+                EGO_VISUAL_HALF_EXTENTS,
+                EGO_VEHICLE_ID,
+                color=(180, 194, 212),
+                wheelbase=2.86,
+                track_width=1.59,
+                wheel_radius=0.343,
+                wheel_half_width=0.158,
+                axle_midpoint_x=-0.16,
+                wheel_center_z=-0.48,
+                wheel_poses=wheel_poses,
+            )
+        )
+    return instances
 
 
 def _wheel_support(instance):
     height = instance.half_extents[2]
-    radius = instance.wheel_radius if instance.wheel_radius is not None else height * .50
+    radius = instance.wheel_radius if instance.wheel_radius is not None else height * 0.50
+    if instance.model != "saloon" and instance.wheel_radius is None:
+        radius = min(radius, 0.405, 0.17 * instance.half_extents[0])
     z = instance.wheel_center_z if instance.wheel_center_z is not None else radius - height
     return radius, z
 
 
-def vehicle_triangles(instance: VehicleInstance) -> tuple[np.ndarray, np.ndarray]:
-    """Return metric world triangles and their RGB face materials for one body."""
+@njit(cache=True, nogil=True)
+def _rotate(points, m):
+    """Fixed three-term products for the contiguous vehicle vertex buffers."""
+    result = np.empty_like(points)
+    for i in range(len(points)):
+        x, y, z = points[i, 0], points[i, 1], points[i, 2]
+        for j in range(3):
+            result[i, j] = x * m[0, j] + y * m[1, j] + z * m[2, j]
+    return result
+
+
+def _transform(values, matrix):
+    """Order three terms explicitly, independent of the installed BLAS backend.
+
+    Fusing multiply-add differently can change a rasterized channel by one,
+    change the compressed image and feed a different command back to physics.
+    """
+    if matrix.ndim == 1:
+        return np.sum(values * matrix)
+    if (
+        values.size >= 256
+        and values.shape[-1] == 3
+        and matrix.shape == (3, 3)
+        and values.flags.c_contiguous
+        and values.dtype == matrix.dtype == np.float32
+    ):
+        return _rotate(values.reshape(-1, 3), matrix).reshape(values.shape)
+    return np.einsum("...i,ij->...j", values, matrix, optimize=False)
+
+
+def wheel_layout(instance):
+    """Shared axle and tyre dimensions for camera geometry and LiDAR."""
+
     extents = tuple(instance.half_extents)
     length, width, _ = extents
     wheelbase = instance.wheelbase if instance.wheelbase is not None else length * 1.28
     radius, z = _wheel_support(instance)
-    half_width = instance.wheel_half_width if instance.wheel_half_width is not None else min(.14, width * .18)
+    half_width = (
+        instance.wheel_half_width if instance.wheel_half_width is not None else min(0.14, width * 0.18)
+    )
     track = instance.track_width if instance.track_width is not None else 2 * (width - half_width)
     axles = (instance.axle_midpoint_x + wheelbase / 2, instance.axle_midpoint_x - wheelbase / 2)
-    body, body_materials = body_geometry(extents, axles, radius, z)
+    return axles, radius, half_width, z, track
+
+
+def _surfaces(instance, apply=_transform):
+    extents = tuple(instance.half_extents)
+    axles, radius, half_width, z, track = wheel_layout(instance)
+    body, body_normals, body_materials = body_geometry(extents, axles, radius, z, instance.model)
     wheel, wheel_materials = wheel_geometry(radius, half_width)
 
     pose = np.asarray(instance.pose, dtype=np.float32)
-    body = body @ pose[:3, :3].T + pose[:3, 3]
+    body = (apply(body.reshape(-1, 3), pose[:3, :3].T) + pose[:3, 3]).reshape(body.shape)
     surfaces = [body]
     if instance.wheel_poses is None:
         roll = instance.wheel_rotation
@@ -62,42 +135,129 @@ def vehicle_triangles(instance: VehicleInstance) -> tuple[np.ndarray, np.ndarray
             c, s = cos(steering), sin(steering)
             steer = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]], dtype=np.float32)
             for side in (1, -1):
-                local = wheel @ (steer @ spin).T + np.float32([axle_x, side * track / 2, z])
-                surfaces.append(local @ pose[:3, :3].T + pose[:3, 3])
+                local = apply(wheel, apply(steer, spin).T) + np.float32([axle_x, side * track / 2, z])
+                surfaces.append(apply(local, pose[:3, :3].T) + pose[:3, 3])
     else:
         for wheel_pose in np.asarray(instance.wheel_poses, dtype=np.float32):
-            surfaces.append(wheel @ wheel_pose[:3, :3].T + wheel_pose[:3, 3])
-    colors = np.concatenate([body_materials] + [wheel_materials] * (len(surfaces) - 1))
-    colors[np.all(colors == PAINT, axis=1)] = instance.color
-    return np.concatenate(surfaces), colors
+            surfaces.append(apply(wheel, wheel_pose[:3, :3].T) + wheel_pose[:3, 3])
+
+    body_normals = apply(body_normals.reshape(-1, 3), pose[:3, :3].T).reshape(body_normals.shape)
+    if len(surfaces) == 1:
+        return body, body_normals, body_materials
+    wheels = np.concatenate(surfaces[1:])
+    normals = np.cross(wheels[:, 1] - wheels[:, 0], wheels[:, 2] - wheels[:, 0])
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-8)
+    normals = np.concatenate((body_normals, np.repeat(normals[:, None, :], 3, axis=1)))
+    tire = np.where(wheel_materials[:, 0] > 83, 6, 7).astype(np.int8)
+    kinds = np.concatenate([body_materials] + [tire] * (len(surfaces) - 1))
+    return np.concatenate(surfaces), normals, kinds
+
+
+def vehicle_triangles(instance: VehicleInstance) -> tuple[np.ndarray, np.ndarray]:
+    """Metric geometry shared by the RGB and LiDAR passes."""
+    world, _, kinds = _surfaces(instance)
+    colors = PALETTE[kinds]
+    colors[kinds == 0] = instance.color
+    return world, colors
 
 
 _NEAR = 0.08
-_LIGHT = np.float32([-.33, -.24, .915])
 
 
-def _shade(triangles, colors, camera_origin, sky):
-    if not len(triangles):
-        return np.empty_like(triangles)
-    normal = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
-    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-6)
-    view = camera_origin - triangles
-    view /= np.maximum(np.linalg.norm(view, axis=2, keepdims=True), 1e-6)
-    incidence = np.maximum((normal[:, None, :] * view).sum(axis=2), 0.0)
-    diffuse = np.maximum(normal @ _LIGHT, 0.0)[:, None]
-    elevation = triangles[:, :, 2] - triangles[:, :, 2].min()
-    elevation /= max(float(elevation.max()), .1)
-    intensity = .59 + .27 * diffuse + .115 * elevation
-    fresnel = (1 - incidence)**2
-    tint = (0.025 + 0.135 * fresnel)[:, :, None] * sky
-    reflection = 2 * incidence[:, :, None] * normal[:, None, :] - view
-    sky_amount = np.clip(.18 + .54 * reflection[:, :, 2] + .18 * elevation, .06, .90)
-    painted = colors[:, None, :] * intensity[:, :, None] + tint
-    glass = np.all(colors == GLASS, axis=1)
-    painted[glass] = (colors[glass, None, :] * .51
-                      + sky_amount[glass, :, None] * sky * .62
-                      + (10 * fresnel[glass])[:, :, None])
-    return np.clip(painted, 0, 255).astype(np.float32)
+@njit(cache=True, inline="always")
+def _shade(face, normals, kind, eye, reference, paint, result):
+    # Only the original pixels serve as a reflection proxy. Overlapping
+    # surfaces cannot alter the light reflected by a later triangle.
+    h, w = reference.shape[:2]
+    for j in range(3):
+        vx, vy, vz = eye[0] - face[j, 0], eye[1] - face[j, 1], eye[2] - face[j, 2]
+        length = max(sqrt(vx * vx + vy * vy + vz * vz), 1e-8)
+        vx, vy, vz = vx / length, vy / length, vz / length
+        nx, ny, nz = normals[j]
+        dot = nx * vx + ny * vy + nz * vz
+        rx, ry, rz = 2 * dot * nx - vx, 2 * dot * ny - vy, 2 * dot * nz - vz
+        if dot < 0:
+            nx, ny, nz = -nx, -ny, -nz
+        u = int(min(0.995, max(0.005, 0.5 + ry * 0.63 + 0.13 * sin(rx * 6))) * w)
+        v = int(min(0.99, max(0.01, 0.385 - rz * 0.48)) * h)
+        diffuse = max(0.0, 0.14 * nx - 0.38 * ny + 0.91 * nz)
+        shine = max(0.0, 0.14 * rx - 0.38 * ry + 0.91 * rz) ** 60
+        fresnel = (1 - abs(dot)) ** 2
+        for ch in range(3):
+            env = reference[v, u, ch]
+            color = float(PALETTE[kind, ch])
+            if kind == 0:
+                color = (
+                    paint[ch] * (0.58 + 0.265 * diffuse + 0.1 * nz)
+                    + env * (0.12 + 0.36 * fresnel + 0.08 * diffuse)
+                    + 125 * shine
+                )
+            elif kind == 1:
+                color = env * (0.23 + 0.28 * fresnel) + (3, 10, 17)[ch] + 85 * shine
+            elif kind == 2:
+                color = (9, 10, 15)[ch] + env * (0.085 + 0.22 * fresnel) + 16 * diffuse
+            elif kind == 6:
+                color = 45 + env * 0.86
+            result[j, ch] = min(255.0, max(0.0, color))
+
+
+@njit(cache=True)
+def _vertices(triangles, normals, kinds, eye, reference, paint):
+    result = np.empty_like(triangles)
+    for i, face in enumerate(triangles):
+        _shade(face, normals[i], kinds[i], eye, reference, paint, result[i])
+    return result
+
+
+@njit(cache=True, nogil=True)
+def _rasterize(triangles, k, actor_id, image, depth, actor_ids, surface=None):
+    h, w = depth.shape
+    colors = np.empty((3, 3), np.float32)
+    for index, face in enumerate(triangles):
+        shaded = False
+        a, b, c = face
+        ax, ay = k[0, 0] * a[0] / a[2] + k[0, 2], k[1, 1] * a[1] / a[2] + k[1, 2]
+        bx, by = k[0, 0] * b[0] / b[2] + k[0, 2], k[1, 1] * b[1] / b[2] + k[1, 2]
+        cx, cy = k[0, 0] * c[0] / c[2] + k[0, 2], k[1, 1] * c[1] / c[2] + k[1, 2]
+        x0 = max(0, floor(min(ax, bx, cx)))
+        x1 = min(w, ceil(max(ax, bx, cx)))
+        y0 = max(0, floor(min(ay, by, cy)))
+        y1 = min(h, ceil(max(ay, by, cy)))
+        det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+        if abs(det) < 1e-8 or x1 <= x0 or y1 <= y0:
+            continue
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                dx, dy = x + 0.5 - cx, y + 0.5 - cy
+                wa = ((by - cy) * dx + (cx - bx) * dy) / det
+                wb = ((cy - ay) * dx + (ax - cx) * dy) / det
+                n = 1 - wa - wb
+                if min(wa, wb, n) < -1e-7:
+                    continue
+                wa /= a[2]
+                wb /= b[2]
+                n /= c[2]
+                if wa + wb + n <= 0:
+                    continue
+                z = 1 / (wa + wb + n)
+                if z < _NEAR - 1e-7 or z >= depth[y, x]:
+                    continue
+                # A distant vehicle may have many more triangles than
+                # pixels. Evaluate its material once on the first visible
+                # fragment, preserving the original order of depth tests.
+                if not shaded:
+                    if surface is None:
+                        colors[:] = face[:, 3:]
+                    else:
+                        world, normals, kinds, eye, reference, paint = surface
+                        _shade(world[index], normals[index], kinds[index], eye, reference, paint, colors)
+                    shaded = True
+                depth[y, x] = z
+                actor_ids[y, x] = actor_id
+                for j in range(3):
+                    image[y, x, j] = min(
+                        255.0, max(0.0, 0.5 + z * (wa * colors[0, j] + wb * colors[1, j] + n * colors[2, j]))
+                    )
 
 
 def _clip_near(triangle_with_colors):
@@ -112,81 +272,78 @@ def _clip_near(triangle_with_colors):
     return [np.stack((corners[0], corners[i], corners[i + 1])) for i in range(1, len(corners) - 1)]
 
 
-def _rasterize(projected, z, color, actor_id, rgb, depth, actor_ids):
-    u, v = projected.T - 0.5
-    h, w = depth.shape
-    left, right = max(0, ceil(min(u))), min(w - 1, floor(max(u)))
-    top, bottom = max(0, ceil(min(v))), min(h - 1, floor(max(v)))
-    if left > right or top > bottom:
-        return
-    denominator = (v[1] - v[2]) * (u[0] - u[2]) + (u[2] - u[1]) * (v[0] - v[2])
-    if abs(denominator) < 1e-6:
-        return
-    x = np.arange(left, right + 1, dtype=np.float32)[None, :] - u[2]
-    y = np.arange(top, bottom + 1, dtype=np.float32)[:, None] - v[2]
-    a = ((v[1] - v[2]) * x + (u[2] - u[1]) * y) / denominator
-    b = ((v[2] - v[0]) * x + (u[0] - u[2]) * y) / denominator
-    c = 1.0 - a - b
-    inside = (a >= -1e-6) & (b >= -1e-6) & (c >= -1e-6)
-    if not inside.any():
-        return
-    weights = np.column_stack((a[inside] / z[0], b[inside] / z[1], c[inside] / z[2]))
-    fragment = 1.0 / weights.sum(axis=1)
-    region = np.s_[top:bottom + 1, left:right + 1]
-    prior_depth = depth[region][inside]
-    passes = (~np.isfinite(prior_depth)) | (prior_depth <= 0) | (fragment < prior_depth)
-    if not passes.any():
-        return
-    inside[inside] = passes
-    depth[region][inside] = fragment[passes]
-    rgb[region][inside] = np.round((weights[passes] @ color) * fragment[passes, None])
-    actor_ids[region][inside] = actor_id
-
-
-def _project(optical, intrinsics):
-    screen = optical @ intrinsics.T
+def _project(optical, intrinsics, apply=_transform):
+    screen = apply(optical, intrinsics.T)
     return screen[..., :2] / screen[..., 2:3]
 
 
-def _ground_shadow(image, depth, camera, intrinsics, vehicle):
+def _ground_shadow(image, depth, camera, intrinsics, vehicle, apply=_transform):
     pose = np.asarray(vehicle.pose, dtype=np.float32)
     radius, wheel_z = _wheel_support(vehicle)
     if vehicle.wheel_poses is not None and len(vehicle.wheel_poses):
         centers = np.asarray(vehicle.wheel_poses, dtype=np.float32)[:, :3, 3]
-        wheel_z = float((centers.mean(axis=0) - pose[:3, 3]) @ pose[:3, 2])
+        wheel_z = float(apply(centers.mean(axis=0) - pose[:3, 3], pose[:3, 2]))
     ground_z = wheel_z - radius
-    span_x, span_y = np.asarray(vehicle.half_extents[:2]) + [.28, .31]
-    offset_x, offset_y = .16, .18
-    corners = np.array([
-        [offset_x + sx * span_x * 1.16, offset_y + sy * span_y * 1.16, ground_z]
-        for sx in (-1, 1) for sy in (-1, 1)
-    ])
-    world = corners @ pose[:3, :3].T + pose[:3, 3]
-    local = (world - camera[:3, 3]) @ camera[:3, :3]
+    span_x, span_y = np.asarray(vehicle.half_extents[:2]) + [0.28, 0.31]
+    offset_x, offset_y = 0.16, 0.18
+    corners = np.array(
+        [
+            [offset_x + sx * span_x * 1.16, offset_y + sy * span_y * 1.16, ground_z]
+            for sx in (-1, 1)
+            for sy in (-1, 1)
+        ]
+    )
+    world = apply(corners, pose[:3, :3].T) + pose[:3, 3]
+    local = apply(world - camera[:3, 3], camera[:3, :3])
     if np.any(local[:, 2] <= _NEAR):
         return
-    xy = _project(local, intrinsics)
+    xy = _project(local, intrinsics, apply)
     height, width = depth.shape
     left, right = max(0, floor(xy[:, 0].min())), min(width, ceil(xy[:, 0].max()))
     top, bottom = max(0, floor(xy[:, 1].min())), min(height, ceil(xy[:, 1].max()))
     if left >= right or top >= bottom:
         return
-    z = depth[top:bottom, left:right]
-    ys, xs = np.nonzero(np.isfinite(z) & (z > _NEAR))
-    if not ys.size:
-        return
-    pixels = np.column_stack((xs + left + 0.5, ys + top + 0.5, np.ones_like(xs))).astype(np.float32)
-    optical = (pixels @ np.linalg.inv(intrinsics).T) * z[ys, xs, None]
-    local_to_box = camera[:3, :3].T @ pose[:3, :3]
-    local = optical @ local_to_box + (camera[:3, 3] - pose[:3, 3]) @ pose[:3, :3]
-    # Only measured scene depths near the tire support plane receive the shadow.
-    close = np.clip(1 - np.abs(local[:, 2] - ground_z) / .24, 0, 1)
-    footprint = ((local[:, 0] - offset_x) / span_x)**4 + ((local[:, 1] - offset_y) / span_y)**4
-    shade = 1.0 - .43 * close * np.clip((1.16 - footprint) / .70, 0, 1)
-    image[top + ys, left + xs] = np.round(image[top + ys, left + xs] * shade[:, None])
+    ray_to_local = apply(apply(np.linalg.inv(intrinsics).T, camera[:3, :3].T), pose[:3, :3])
+    eye = apply(camera[:3, 3] - pose[:3, 3], pose[:3, :3])
+    _shade_ground(
+        image,
+        depth,
+        left,
+        right,
+        top,
+        bottom,
+        ground_z,
+        span_x,
+        span_y,
+        offset_x,
+        offset_y,
+        ray_to_local,
+        eye,
+    )
 
 
-def render_vehicles(rgb, depth, camera_to_world, intrinsics, vehicles):
+@njit(cache=True)
+def _shade_ground(image, depth, left, right, top, bottom, ground_z, span_x, span_y, ox, oy, rays, eye):
+    # Shadows only fall on measured depths near the support plane.
+    for j in range(top, bottom):
+        for i in range(left, right):
+            d = depth[j, i]
+            if not np.isfinite(d) or d <= _NEAR:
+                continue
+            x, y = i + 0.5, j + 0.5
+            z = (x * rays[0, 2] + y * rays[1, 2] + rays[2, 2]) * d + eye[2]
+            close = 1.0 - abs(z - ground_z) / 0.24
+            if close <= 0:
+                continue
+            dx = (x * rays[0, 0] + y * rays[1, 0] + rays[2, 0]) * d + eye[0] - ox
+            dy = (x * rays[0, 1] + y * rays[1, 1] + rays[2, 1]) * d + eye[1] - oy
+            footprint = (dx / span_x) ** 4 + (dy / span_y) ** 4
+            shade = 1.0 - 0.56 * close * min(1.0, max(0.0, (1.16 - footprint) / 0.7))
+            for c in range(3):
+                image[j, i, c] = round(image[j, i, c] * shade)
+
+
+def render_vehicles(rgb, depth, camera_to_world, intrinsics, vehicles, *, legacy_projection=False):
     """Return copies of RGB, optical-axis Z and visible int32 actor IDs.
 
     Camera is OpenCV (+X right, +Y down, +Z forward). RGB is uint8 RGB, K is
@@ -204,27 +361,32 @@ def render_vehicles(rgb, depth, camera_to_world, intrinsics, vehicles):
     position = camera[:3, 3]
     rotation = camera[:3, :3]
     vehicles = tuple(vehicles)
-    sky_band = image[:max(1, image.shape[0] // 6), :]
-    sky = np.maximum(np.mean(sky_band, axis=(0, 1)), (110, 127, 145)).astype(np.float32)
+    apply = np.matmul if legacy_projection else _transform
+    zbuffer[~np.isfinite(zbuffer)] = np.inf
+
     for vehicle in vehicles:
-        _ground_shadow(image, zbuffer, camera, intrinsics, vehicle)
+        _ground_shadow(image, zbuffer, camera, intrinsics, vehicle, apply)
     for vehicle in vehicles:
-        world, materials = vehicle_triangles(vehicle)
-        local = (world - position) @ rotation
-        survives = (local[:, :, 2] >= _NEAR).any(axis=1)
-        normal = np.cross(local[:, 1] - local[:, 0], local[:, 2] - local[:, 0])
-        # Also retain geometric silhouettes whose first vertex is behind the near plane.
-        survives &= (normal * local[:, 0]).sum(axis=1) <= 0
-        local = local[survives]
-        colors = _shade(world[survives], materials[survives], position, sky)
-        wholly_visible = (local[:, :, 2] >= _NEAR).all(axis=1)
-        vertices = np.concatenate((local, colors), axis=2)
-        # Keep uncut faces first so equal-depth fragments preserve their draw order.
-        triangles = vertices[wholly_visible]
-        clipped = [tri for partial in vertices[~wholly_visible] for tri in _clip_near(partial)]
+        world, normals, kinds = _surfaces(vehicle, apply)
+        local = apply(world.reshape(-1, 3) - position, rotation).reshape(world.shape)
+        if local[:, :, 2].max() < _NEAR:
+            continue
+        surface = world, normals, kinds, position, rgb, np.asarray(vehicle.color, np.float32)
+        if local[:, :, 2].min() >= _NEAR:
+            _rasterize(local, intrinsics, vehicle.actor_id, image, zbuffer, actor_ids, surface)
+            continue
+
+        # Intersections with the near plane interpolate the original shaded
+        # vertices. Computing the light on a clipped edge would change it.
+        visible = local[:, :, 2] >= _NEAR
+        complete = visible.all(axis=1)
+        vertices = np.concatenate((local, _vertices(*surface)), axis=2)
+        triangles = vertices[complete]
+        clipped = [
+            tri for partial in vertices[visible.any(axis=1) & ~complete] for tri in _clip_near(partial)
+        ]
         if clipped:
             triangles = np.concatenate((triangles, clipped))
-        pixels = _project(triangles[:, :, :3], intrinsics)
-        for projected, triangle in zip(pixels, triangles, strict=True):
-            _rasterize(projected, triangle[:, 2], triangle[:, 3:], vehicle.actor_id, image, zbuffer, actor_ids)
+        _rasterize(triangles, intrinsics, vehicle.actor_id, image, zbuffer, actor_ids)
+    zbuffer[~np.isfinite(zbuffer)] = np.nan
     return image, zbuffer, actor_ids

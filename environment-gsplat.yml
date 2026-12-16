@@ -1,0 +1,25 @@
+# Linux x86-64 CUDA runtime for task cameras, PLY and raw background checkpoints.
+# The local wheel and matching Python ABI are deliberately pinned.
+name: roadworld-gsplat
+channels:
+  - pytorch
+  - nvidia
+  - https://repo.anaconda.com/pkgs/main
+  - nodefaults
+dependencies:
+  - python=3.10.19
+  - pytorch=2.4.0
+  - pytorch-cuda=11.8
+  - mkl=2023.1.0
+  - numpy=1.26.4
+  - scipy=1.15.3
+  - pillow
+  - pip
+  - pip:
+      - "-r requirements-cpu.txt"
+      - ninja==1.13.2
+      - pybind11==3.1.0
+      - jaxtyping==0.3.7
+      - rich==15.0.0
+      - fsspec==2026.9.0
+      - "gsplat @ https://github.com/nerfstudio-project/gsplat/releases/download/v1.4.0/gsplat-1.4.0%2Bpt24cu118-cp310-cp310-linux_x86_64.whl#sha256=53e6f5add5ec8e6f65f5385b88c91ace29a4306d65a51cd41ad568b3d0373273"

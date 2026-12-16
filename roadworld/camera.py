@@ -119,7 +119,7 @@ class GaussianCamera:
                                camera_pose, sample_time_s, active_ids)
 
 
-def open_streetcrafter(package, manifest, calibration, *, checkpoint=None):
+def open_streetcrafter(package, manifest, calibration, *, checkpoint=None, task=False):
     """Resolve and verify StreetCrafter's own scene format."""
     declared = package / manifest["rgb"]["checkpoint"]
     checkpoint = declared if checkpoint is None else package / checkpoint
@@ -127,9 +127,18 @@ def open_streetcrafter(package, manifest, calibration, *, checkpoint=None):
     expected = manifest["rgb"]["checkpoint_sha256"]
     if checkpoint.resolve() == declared.resolve() and digest != expected:
         raise ValueError("road package checkpoint SHA-256 mismatch")
-    camera = GaussianCamera(checkpoint, calibration)
+    calibration = {
+        "checkpoint_format": manifest["rgb"].get("checkpoint_format", "street_gaussians"),
+        **calibration,
+    }
+    factory = GaussianCamera
+    if task:
+        from .gpu.checkpoint import CheckpointCamera
+        factory = CheckpointCamera
+    camera = factory(checkpoint, calibration)
     return camera, {
         "backend": camera.renderer_name, "checkpoint": str(checkpoint),
         "checkpoint_sha256": digest, "checkpoint_matches_road_manifest": digest == expected,
         "checkpoint_format": camera.checkpoint_format, "rasterize_mode": camera.rasterize_mode,
+        "world_from_gaussian": np.linalg.inv(calibration["model_from_world"]).tolist(),
     }
