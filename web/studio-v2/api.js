@@ -105,20 +105,51 @@ export async function deleteDriveSession(sessionId) {
   }
 }
 
-/* Task A1 forward-compatible capability flags (read from /api/worlds catalog to avoid noisy 404 console probes) */
-export async function probeA1Capabilities(catalog) {
+/* Task A1 Model Hub & Synthesize Queue APIs */
+export async function listModels() {
+  return apiJson("/api/models");
+}
+
+export async function probeModel(payload) {
+  return apiJson("/api/models/probe", { method: "POST", body: payload });
+}
+
+export async function listSynthesizeJobs() {
+  return apiJson("/api/synthesize/jobs");
+}
+
+export async function submitSynthesizeJob(recipe) {
+  return apiJson("/api/synthesize/jobs", { method: "POST", body: recipe });
+}
+
+export async function getSynthesizeJob(jobId) {
+  return apiJson(`/api/synthesize/jobs/${encodeURIComponent(jobId)}`);
+}
+
+export async function cancelSynthesizeJob(jobId) {
+  return apiJson(`/api/synthesize/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", body: {} });
+}
+
+export async function probeA1Capabilities() {
   const caps = {
-    modelHub: Boolean(catalog?.model_hub),
-    synthesizeJobs: Boolean(catalog?.synthesize_jobs),
+    modelHub: false,
+    synthesizeJobs: false,
     models: [],
+    jobs: [],
   };
-  if (caps.modelHub) {
-    try {
-      const data = await apiJson("/api/models");
-      caps.models = Array.isArray(data?.models) ? data.models : [];
-    } catch {
-      caps.modelHub = false;
-    }
+  try {
+    const m = await listModels();
+    caps.modelHub = true;
+    caps.models = Array.isArray(m?.models) ? m.models : [];
+  } catch {
+    caps.modelHub = false;
+  }
+  try {
+    const j = await listSynthesizeJobs();
+    caps.synthesizeJobs = true;
+    caps.jobs = Array.isArray(j?.jobs) ? j.jobs : [];
+  } catch {
+    caps.synthesizeJobs = false;
   }
   return caps;
 }

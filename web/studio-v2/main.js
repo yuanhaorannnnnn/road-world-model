@@ -175,7 +175,7 @@ async function boot() {
     const catalog = await loadWorlds();
     state.catalog = catalog;
     state.worlds = catalog.worlds || [];
-    state.a1Caps = await probeA1Capabilities(catalog);
+    state.a1Caps = await probeA1Capabilities();
     const saved = localStorage.getItem("roadworld.v2.world");
     const initial =
       state.worlds.find((w) => w.id === saved && w.available) ||

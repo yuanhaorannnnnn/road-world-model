@@ -1,6 +1,7 @@
 /* Workspace 3: Evaluate — Swiss Data Matrix for Model Hub, Closed-Loop Batch Runs & Counterfactual Forensics */
 import {
   listComparisons,
+  probeModel,
   runInputProbeExperiment,
   runScanExperiment,
   runTransferSweep,
@@ -56,11 +57,24 @@ export function createEvaluateView(ctx) {
     state.probeResult = null;
     render();
     try {
-      const res = kind === "scan"
-        ? await runScanExperiment(w)
-        : await runInputProbeExperiment(w, state.probeType);
+      let res;
+      if (kind === "hub" && ctx.state.a1Caps?.modelHub) {
+        const models = ctx.state.a1Caps.models || [];
+        const target = models.find((m) => m.id === state.probeType) || models.find((m) => m.id !== "human") || models[0];
+        if (!target) throw new Error("未找到可检模型");
+        res = await probeModel({
+          model_id: target.id,
+          sha256: target.sha256,
+          world_id: w.id,
+          world_version: w.version,
+        });
+      } else {
+        res = kind === "scan"
+          ? await runScanExperiment(w)
+          : await runInputProbeExperiment(w, state.probeType);
+      }
       state.probeResult = { kind, world: w.title, data: res };
-      ctx.toast("信号通路反作弊自检完成");
+      ctx.toast(res?.verdict ? `Model Hub 信号判定：${res.verdict}` : "信号通路反作弊自检完成");
     } catch (e) {
       state.probeError = e.message;
     } finally {
@@ -101,19 +115,25 @@ export function createEvaluateView(ctx) {
     const a1Ready = Boolean(ctx.state.a1Caps?.modelHub);
 
     if (state.tab === "models") {
+      const hubModels = (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
+      if (a1Ready && hubModels.length && !hubModels.some((m) => m.id === state.probeType)) {
+        state.probeType = hubModels[0].id;
+      }
       return `
         <div class="te-sec">
           <div class="te-kicker">
             <span>ANTI-SHORTCUT PROBE</span>
-            <span class="te-tag ${a1Ready ? "te-tag-dark" : ""}">${a1Ready ? "A1 ONLINE" : "BASELINE"}</span>
+            <span class="te-tag ${a1Ready ? "te-tag-orange" : ""}">${a1Ready ? "MODEL HUB LIVE" : "BASELINE"}</span>
           </div>
-          <p class="te-desc">在当前世界（<strong>${escapeHtml(w?.title || "—")}</strong>）执行受控传感器干预，验证置黑图像或屏蔽扫描是否真实改变控制器指令。</p>
-          <select class="te-select" data-action="probe-type" aria-label="选择信号探针">
-            <option value="image" ${state.probeType === "image" ? "selected" : ""}>亮度探针（相机图像通路）</option>
-            <option value="scan" ${state.probeType === "scan" ? "selected" : ""}>扫描示例（LiDAR 通路）</option>
+          <p class="te-desc">在当前世界（<strong>${escapeHtml(w?.title || "—")}</strong>）执行 5 条件传感器干预，核验模型是否真正依赖相机/LiDAR 而非 Ego-Status 捷径。</p>
+          <select class="te-select" data-action="probe-type" aria-label="选择待检模型">
+            ${a1Ready && hubModels.length
+              ? hubModels.map((m) => `<option value="${escapeHtml(m.id)}" ${state.probeType === m.id ? "selected" : ""}>${escapeHtml(m.name)} (${escapeHtml(m.kind)})</option>`).join("")
+              : `<option value="image" ${state.probeType === "image" ? "selected" : ""}>亮度探针（相机图像通路）</option>
+                 <option value="scan" ${state.probeType === "scan" ? "selected" : ""}>扫描示例（LiDAR 通路）</option>`}
           </select>
           <button class="te-btn te-btn-orange" data-action="run-inputs-probe" ${state.runningProbe || !w?.available ? "disabled" : ""}>
-            <span>${state.runningProbe ? "执行 5 组对照中…" : "运行 5 组输入干预自检"}</span><span class="mono">▶</span>
+            <span>${state.runningProbe ? "执行 5 条件干预中…" : a1Ready ? "运行 Model Hub 5 条件自检" : "运行 5 组输入干预自检"}</span><span class="mono">▶</span>
           </button>
           <button class="te-btn" data-action="run-scan-probe" ${state.runningProbe || !w?.available ? "disabled" : ""}>
             <span>运行 4 组扫描制动对照</span><span class="mono">→</span>
@@ -194,7 +214,14 @@ export function createEvaluateView(ctx) {
 
     if (state.tab === "models") {
       const models = a1Ready && ctx.state.a1Caps.models.length
-        ? ctx.state.a1Caps.models
+        ? ctx.state.a1Caps.models.map((m) => ({
+            id: m.id,
+            name: m.name || m.id,
+            kind: m.kind || "plugin",
+            status: m.kind === "http_external" ? "HTTP LIVE" : m.id === "human" ? "HUMAN" : "REGISTERED",
+            sensors: Array.isArray(m.sensors) && m.sensors.length ? m.sensors.join(" · ").toUpperCase() : "BUS ONLY",
+            note: `v:${m.version || "1"} · sha256:${String(m.sha256 || "").slice(0, 12)}${m.endpoint ? ` · ${m.endpoint}` : ""}`,
+          }))
         : [
             {
               id: "active-runtime",
@@ -251,9 +278,11 @@ export function createEvaluateView(ctx) {
         <section class="te-sheet">
           <div class="te-sheet-head">
             <span class="mono" style="font-weight:700">02 / SIGNAL PROBE OUTPUT · 通路干预实证</span>
-            ${state.probeResult?.data?.id
-              ? `<a class="te-btn te-btn-sm" href="/api/comparisons/${encodeURIComponent(state.probeResult.data.id)}/review.html" target="_blank">下载离线复核 HTML</a>`
-              : `<span class="te-tag">STANDBY</span>`}
+            ${state.probeResult?.data?.verdict
+              ? `<span class="te-tag ${state.probeResult.data.verdict === "sensor_response" ? "te-tag-dark" : "te-tag-orange"}">${escapeHtml(state.probeResult.data.verdict.toUpperCase())}</span>`
+              : state.probeResult?.data?.id
+                ? `<a class="te-btn te-btn-sm" href="/api/comparisons/${encodeURIComponent(state.probeResult.data.id)}/review.html" target="_blank">下载离线复核 HTML</a>`
+                : `<span class="te-tag">STANDBY</span>`}
           </div>
           <div class="te-sheet-body">
             ${state.probeResult
@@ -379,7 +408,7 @@ export function createEvaluateView(ctx) {
     const pt = el.querySelector("[data-action='probe-type']");
     if (pt) pt.addEventListener("change", () => { state.probeType = pt.value; });
     const rip = el.querySelector("[data-action='run-inputs-probe']");
-    if (rip) rip.addEventListener("click", () => runProbe("inputs"));
+    if (rip) rip.addEventListener("click", () => runProbe(ctx.state.a1Caps?.modelHub ? "hub" : "inputs"));
     const rsp = el.querySelector("[data-action='run-scan-probe']");
     if (rsp) rsp.addEventListener("click", () => runProbe("scan"));
 

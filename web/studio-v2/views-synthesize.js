@@ -2,7 +2,12 @@
  * Tactile toggle switches for 8 zero-cost GT channels, live GPU aperture preview,
  * per-pixel provenance guardrail, and seamless Task A1 batch queue integration.
  */
-import { worldQuery } from "./api.js";
+import {
+  cancelSynthesizeJob,
+  getSynthesizeJob,
+  submitSynthesizeJob,
+  worldQuery,
+} from "./api.js";
 
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -10,13 +15,13 @@ function escapeHtml(s) {
 
 export function createSynthesizeView(ctx) {
   const state = {
-    lateralOffsets: "-2.0, 0.0, 2.0",
-    yawPerturbDeg: "-4, 0, 4",
-    resolution: "1920x1280",
+    lateralOffsets: "0.0, 1.0",
+    yawPerturbDeg: "0, 2",
+    resolution: "1280x720",
     fps: 10,
-    framesPerVariant: 40,
+    framesPerVariant: 10,
     split: "train",
-    minSupportRatio: 0.85,
+    minSupportRatio: 0.25,
     outputs: {
       rgb: true,
       depth: true,
@@ -34,6 +39,8 @@ export function createSynthesizeView(ctx) {
     previewBaseWorldKey: null,
     previewLoading: false,
     previewError: null,
+    activeJob: null,
+    jobPollTimer: null,
   };
 
   function parseNums(str, fallback) {
@@ -49,28 +56,31 @@ export function createSynthesizeView(ctx) {
     const v = ctx.state.sharedVariation || {};
     const offsets = parseNums(state.lateralOffsets, [0]);
     const yaws = parseNums(state.yawPerturbDeg, [0]);
-    const [width, height] = state.resolution.split("x").map(Number);
+    const [width] = state.resolution.split("x").map(Number);
+    const framesPerVariant = Math.max(1, Number(state.framesPerVariant) || 10);
+    const totalSamples = offsets.length * yaws.length * framesPerVariant;
+    const cameras = state.outputs.rgb ? ["front", "observer"] : ["front"];
     return {
       schema: "roadworld.synth-recipe.v1",
-      world: {
-        id: w?.id || null,
-        version: w?.version || null,
-        renderer: w?.renderer || null,
+      world_id: w?.id || null,
+      world_version: w?.version || null,
+      split: state.split,
+      scenario: "straight",
+      path: "heading",
+      dimensions: {
+        offset_m: offsets,
+        yaw_deg: yaws,
+        traffic_speed_mps: [Number(v.actorSpeedMps || 2.0)],
+        exposure_ev: [0],
+        width: [width || 640],
+        fps: [Number(state.fps) || 10],
       },
-      split_isolation: state.split,
-      variations: {
-        lateral_offset_m: offsets,
-        yaw_perturb_deg: yaws,
-        cutin_lead_s: parseNums(v.cutinLeadTime, [0]),
-        actor_speed_mps: Number(v.actorSpeedMps || 4.0),
-      },
-      camera: { width, height, fps: Number(state.fps), frames_per_variant: Number(state.framesPerVariant) },
-      outputs: Object.entries(state.outputs).filter(([, on]) => on).map(([k]) => k),
-      fidelity_guardrail: {
-        emit_pixel_provenance_mask: Boolean(state.outputs.qualityMask),
-        min_direct_support_ratio: Number(state.minSupportRatio),
-        drop_high_hallucination_frames: true,
-      },
+      cameras,
+      frames_per_variant: framesPerVariant,
+      max_samples: Math.max(totalSamples, 40),
+      lidar_steps: 60,
+      min_support: Number(state.minSupportRatio),
+      low_support: state.outputs.qualityMask ? "mark" : "filter",
     };
   }
 
@@ -148,10 +158,32 @@ export function createSynthesizeView(ctx) {
     const blob = new Blob([JSON.stringify(recipe, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `roadworld-synth-${recipe.world.id || "world"}.json`;
+    a.download = `roadworld-synth-${recipe.world_id || "world"}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     ctx.toast("已导出 roadworld.synth-recipe.v1 配方");
+  }
+
+  function pollJob(jobId) {
+    clearTimeout(state.jobPollTimer);
+    state.jobPollTimer = setTimeout(async () => {
+      try {
+        const info = await getSynthesizeJob(jobId);
+        state.activeJob = info;
+        if (info.status === "completed") {
+          ctx.toast(`批产完成并过独立校验（${info.completed}/${info.total} 帧）`);
+        } else if (info.status === "failed") {
+          ctx.toast(`批产失败：${info.error || "failed"}`);
+        } else if (info.status === "cancelled") {
+          ctx.toast("批产任务已取消");
+        } else {
+          pollJob(jobId);
+        }
+        if (ctx.state.workspace === "synthesize") render();
+      } catch (e) {
+        ctx.toast(`轮询失败：${e.message}`);
+      }
+    }, 500);
   }
 
   async function submitBatchJob() {
@@ -162,16 +194,24 @@ export function createSynthesizeView(ctx) {
       return;
     }
     try {
-      const res = await fetch("/api/synthesize/jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(recipe),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-      ctx.toast(`已提交批产任务：${data.job_id || "queued"}`);
+      const data = await submitSynthesizeJob(recipe);
+      state.activeJob = data;
+      ctx.toast(`已提交 GPU 批产任务：${String(data.id || "").slice(0, 8)}`);
+      render();
+      if (data.id) pollJob(data.id);
     } catch (e) {
       ctx.toast(`提交失败：${e.message}`);
+    }
+  }
+
+  async function cancelActiveJob() {
+    if (!state.activeJob?.id) return;
+    try {
+      await cancelSynthesizeJob(state.activeJob.id);
+      ctx.toast("已发送取消指令");
+      pollJob(state.activeJob.id);
+    } catch (e) {
+      ctx.toast(`取消失败：${e.message}`);
     }
   }
 
@@ -181,10 +221,10 @@ export function createSynthesizeView(ctx) {
     const w = ctx.currentWorld();
     const recipe = buildRecipe();
     const variantCount =
-      recipe.variations.lateral_offset_m.length *
-      recipe.variations.yaw_perturb_deg.length *
-      recipe.variations.cutin_lead_s.length;
-    const totalFrames = variantCount * recipe.camera.frames_per_variant;
+      recipe.dimensions.offset_m.length *
+      recipe.dimensions.yaw_deg.length;
+    const totalFrames = variantCount * recipe.frames_per_variant;
+    const enabledCount = Object.values(state.outputs).filter(Boolean).length;
     const a1Ready = Boolean(ctx.state.a1Caps?.synthesizeJobs);
     const previewSrc = state.previewUrl || (w?.available ? `/api/road/cover.jpg${worldQuery(w)}` : "");
     const cliCmd = `python -m tools.synthesize_batch --recipe roadworld-synth-${w?.id || "world"}.json --out .artifacts/synth-${w?.id || "run"}`;
@@ -212,13 +252,13 @@ export function createSynthesizeView(ctx) {
             <h1 class="te-h1">${escapeHtml(w?.title || "—")}</h1>
             <div class="te-kicker">
               <span>横向偏轨扫参 (m)</span>
-              <span class="mono">${recipe.variations.lateral_offset_m.length} STEPS</span>
+              <span class="mono">${recipe.dimensions.offset_m.length} STEPS</span>
             </div>
             <input class="te-input mono" data-synth="lateralOffsets" value="${escapeHtml(state.lateralOffsets)}">
 
             <div class="te-kicker">
               <span>航向扰动 (°)</span>
-              <span class="mono">${recipe.variations.yaw_perturb_deg.length} STEPS</span>
+              <span class="mono">${recipe.dimensions.yaw_deg.length} STEPS</span>
             </div>
             <input class="te-input mono" data-synth="yawPerturbDeg" value="${escapeHtml(state.yawPerturbDeg)}">
 
@@ -246,7 +286,7 @@ export function createSynthesizeView(ctx) {
               </div>
               <div>
                 <div class="te-kicker" style="margin-bottom:4px"><span>最低实采支撑</span><span class="mono">${Math.round(state.minSupportRatio * 100)}%</span></div>
-                <input class="te-range" type="range" min="0.5" max="1" step="0.05" data-synth="minSupportRatio" value="${state.minSupportRatio}">
+                <input class="te-range" type="range" min="0.1" max="1" step="0.05" data-synth="minSupportRatio" value="${state.minSupportRatio}">
               </div>
             </div>
           </div>
@@ -254,7 +294,7 @@ export function createSynthesizeView(ctx) {
           <div class="te-sec">
             <div class="te-kicker">
               <span>ZERO-COST GT · 零成本真值通道</span>
-              <span class="mono">${recipe.outputs.length} / ${gtChannels.length} ON</span>
+              <span class="mono">${enabledCount} / ${gtChannels.length} ON</span>
             </div>
             <div>
               ${gtChannels.map(([k, lbl]) => `
@@ -270,9 +310,10 @@ export function createSynthesizeView(ctx) {
             <button class="te-btn te-btn-orange" data-action="submit-batch">
               <span>${a1Ready ? "提交后台 GPU 批产队列" : "导出配方 JSON · V1"}</span><span class="mono">→</span>
             </button>
-            <button class="te-btn te-btn-sm" data-action="copy-cli">
-              <span>复制无头批产 CLI 命令</span><span class="mono">COPY</span>
-            </button>
+            <div class="te-btn-grid">
+              <button class="te-btn te-btn-sm" data-action="export-recipe"><span>导出 JSON</span><span class="mono">↓</span></button>
+              <button class="te-btn te-btn-sm" data-action="copy-cli"><span>复制 CLI</span><span class="mono">COPY</span></button>
+            </div>
           </div>
         </aside>
 
@@ -298,7 +339,7 @@ export function createSynthesizeView(ctx) {
             ${previewSrc
               ? `<img src="${previewSrc}" alt="GPU 合成数据抽检预览">`
               : `<span class="mono" style="color:#888">NO WORLD SIGNAL</span>`}
-            <div class="te-aperture-badge mono">WYSIWYG KERNEL · ${state.resolution} · ${recipe.outputs.length} CHANNELS</div>
+            <div class="te-aperture-badge mono">WYSIWYG KERNEL · ${state.resolution} · ${enabledCount} CHANNELS</div>
             <div class="te-aperture-rec mono">PROVENANCE GUARDRAIL ≥ ${Math.round(state.minSupportRatio * 100)}%</div>
           </div>
 
@@ -310,15 +351,30 @@ export function createSynthesizeView(ctx) {
             </div>
 
             <div class="te-deck-cell">
-              <div class="te-kicker"><span>REALISM GUARDRAIL · 真实度护栏</span><span class="mono">${state.outputs.qualityMask ? "ACTIVE" : "OFF"}</span></div>
-              <p class="te-desc" style="font-size:11.5px;line-height:1.5">
-                每帧附带像素级来源掩码（实采观测 / 跨视角 / 生成 / 未知），低于 <strong>${Math.round(state.minSupportRatio * 100)}%</strong> 支撑比的帧自动拦截，拒绝脏帧入训。
-              </p>
-              ${state.previewError
-                ? `<span class="mono" style="font-size:10.5px;color:#c81e1e">${escapeHtml(state.previewError)}</span>`
-                : state.previewMeta
-                  ? `<span class="mono" style="font-size:10.5px;color:var(--ink-2)">${escapeHtml(state.previewMeta)}</span>`
-                  : `<span class="mono" style="font-size:10.5px;color:var(--ink-2)">SAME KERNEL AS EVALUATE</span>`}
+              <div class="te-kicker">
+                <span>${state.activeJob ? `JOB ${String(state.activeJob.id).slice(0, 8).toUpperCase()}` : "REALISM GUARDRAIL · 真实度护栏"}</span>
+                <span class="mono">${state.activeJob ? String(state.activeJob.status).toUpperCase() : state.outputs.qualityMask ? "ACTIVE" : "OFF"}</span>
+              </div>
+              ${state.activeJob ? `
+                <div class="mono" style="font-size:12px">
+                  进度 ${state.activeJob.completed ?? 0} / ${state.activeJob.total ?? totalFrames}
+                  ${state.activeJob.samples_per_s ? ` · ${Number(state.activeJob.samples_per_s).toFixed(1)} samples/s` : ""}
+                </div>
+                <div style="display:flex;gap:6px;align-items:center">
+                  ${state.activeJob.download ? `<a class="te-btn te-btn-sm te-btn-orange" href="${state.activeJob.download}">下载校验 ZIP</a>` : ""}
+                  ${["queued", "running", "verifying"].includes(state.activeJob.status) ? `<button class="te-btn te-btn-sm" data-action="cancel-job">取消任务</button>` : ""}
+                  ${state.activeJob.error ? `<span class="mono" style="font-size:10.5px;color:#c81e1e">${escapeHtml(state.activeJob.error)}</span>` : ""}
+                </div>
+              ` : `
+                <p class="te-desc" style="font-size:11.5px;line-height:1.5">
+                  每帧附带像素级来源掩码（实采观测 / 跨视角 / 生成 / 未知），低于 <strong>${Math.round(state.minSupportRatio * 100)}%</strong> 支撑比的帧自动标记/拦截。
+                </p>
+                ${state.previewError
+                  ? `<span class="mono" style="font-size:10.5px;color:#c81e1e">${escapeHtml(state.previewError)}</span>`
+                  : state.previewMeta
+                    ? `<span class="mono" style="font-size:10.5px;color:var(--ink-2)">${escapeHtml(state.previewMeta)}</span>`
+                    : `<span class="mono" style="font-size:10.5px;color:var(--ink-2)">SAME KERNEL AS EVALUATE</span>`}
+              `}
             </div>
 
             <div class="te-deck-cell">
@@ -339,8 +395,8 @@ export function createSynthesizeView(ctx) {
           render();
         } else {
           const r = buildRecipe();
-          const vc = r.variations.lateral_offset_m.length * r.variations.yaw_perturb_deg.length * r.variations.cutin_lead_s.length;
-          const tf = vc * r.camera.frames_per_variant;
+          const vc = r.dimensions.offset_m.length * r.dimensions.yaw_deg.length;
+          const tf = vc * r.frames_per_variant;
           const vEl = el.querySelector("#synth-batch-variants");
           const fEl = el.querySelector("#synth-batch-frames");
           if (vEl) vEl.textContent = `${vc} VARIANTS`;
@@ -357,8 +413,12 @@ export function createSynthesizeView(ctx) {
     });
     const rp = el.querySelector("[data-action='render-preview']");
     if (rp) rp.addEventListener("click", () => renderLivePreview());
+    const er = el.querySelector("[data-action='export-recipe']");
+    if (er) er.addEventListener("click", () => downloadRecipe());
     const sb = el.querySelector("[data-action='submit-batch']");
     if (sb) sb.addEventListener("click", () => submitBatchJob());
+    const cj = el.querySelector("[data-action='cancel-job']");
+    if (cj) cj.addEventListener("click", () => cancelActiveJob());
     const cc = el.querySelector("[data-action='copy-cli']");
     if (cc) {
       cc.addEventListener("click", async () => {
