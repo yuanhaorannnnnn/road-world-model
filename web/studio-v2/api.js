@@ -92,7 +92,7 @@ export async function createDriveSession(world, opts = {}) {
     method: "POST",
     body: {
       scenario: opts.scenario || "straight",
-      camera: opts.camera || "cockpit",
+      view: opts.camera || "cockpit",
       synchronous_mode: true,
     },
   });

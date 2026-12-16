@@ -8,16 +8,16 @@ Roadworld 围绕两大核心需求演进：第一核心是**自动驾驶算法�
 
 [![三阶段路线图。第一阶段聚焦高保真世界与闭环评测底座，第二阶段并行攻坚场景编辑与四维真实度，第三阶段构建合成数据工厂与训练-评测飞轮。](docs/roadmap.zh-CN.png)](docs/roadmap.zh-CN.svg)
 
-**2026-12-16 更新 · 1.2 一体化工作台与内核落地（`cd1e1c0`）**　已完成四工作区一体化工作台（`Worlds` / `Studio` / `Evaluate` / `Synthesize`）重构、本地 `Model Hub`（`/api/models/*`、5 条件反作弊信号自检、外部 HTTP 白名单）、`Synthesize` 批产内核与独立回读校验（`/api/synthesize/jobs` + `tools/synthesize_batch.py`）以及 `6-DoF` 刚性外参统一与轮廓审计（[接口与配方说明](examples/task-a1.md)）。当前正在推进 1.3 批量评测归因闭环与开源已训练驾驶模型（`openpilot` / `TransFuser++`）接入。
+**2026-12-16 更新 · 阶段 1.3（4 套真实开源模型闭环归因）与 2.3（B3 复合碰撞体 + 物理 LiDAR 层）落地**　已完成 `N×M×K` 批量评测归因矩阵与 4 套开源已训练驾驶模型（`openpilot v0.10.0 / v0.11.0 / v1.0-big` + `TransFuser++ TFv5`，全 RTX 4090 GPU）接入（[A2 复现](examples/task-a2.md)）；并合入 **B3 传感与物理深化**：PhysX 复合多盒碰撞体将近距交通车轮廓 P95 由 `29.0 px` 降至 `6.71 px`（IoU `0.684 → 0.907`）、自车 P95 由 `16.0 px` 降至 `10.0 px`（IoU `0.711 → 0.833`），新增跨世界通用物理 LiDAR 层（入射角余弦衰减、材质反射与确定性 Raydrop，`hardware_calibrated: false`）并在真实 Waymo `lidar-031` 路段跑通 `TFv5 CUDA` 几何 vs 物理闭环对照（[B3 复现](examples/task-b3.md)）。下一步进入 **B2（世界无关车道拓扑、交通信号与反应式交通流）**。
 
 ## 现在可以检查什么
 
 | 范围 | 现有依据 | 尚缺的证据与待建能力 |
 | --- | --- | --- |
-| 公开代码 | [控制器替换](tests/test_components.py)、[时序与分叉](tests/test_runtime.py)、[Model Hub 与合成批产](tests/test_task_a1.py)、[6-DoF 轮廓审计](tools/audit_physics_visual.py)、[正常接近与提前制动](tools/verify_esmini_cutin.py) | 核心子链路、信号探针、合成校验与 6-DoF 负对照已验证；完整闭环模型对比仍待接入开源已训练驾驶模型与多世界批量归因矩阵。 |
-| 公开原型 | [四工作区工作台](web/index.html)、[GPU 任务相机](docs/gpu-camera.md)、[合成批产与 Model Hub](examples/task-a1.md)、[事件编排](docs/traffic-events.md)、[参考轨迹与 IDM 跟驰](docs/traffic-motion.md)、[修复复核](docs/repair-archive.md) | `./studio.sh --lab` 可生成三条样例道路并在 `Evaluate` / `Synthesize` 直接调用本地 Model Hub 与 GPU 批产队列；物理级 LiDAR 反射/Raydrop 与偏轨通用生成修复尚待落地。 |
-| 本机数据 | [重建与跨道路实验](docs/lab-workflows.md)、[苏黎世湖岸 7.03 km 街区](docs/district.md) | 实采记录、模型权重、市政源文件与预建世界包需在本机准备；苏黎世街区与实采片段现已统一进入同一 `Worlds` / `Studio` 工作台。 |
-| 核心攻坚目标 | 真实开源驾驶模型接入与 1.3 归因复盘、偏轨通用生成修复、城市拓扑与反应式交通流、物理级 LiDAR 与轮廓精配准 | 需要单卡 RTX 4090 可复现的负对照实验、真实模型排序稳健性测试以及未见真实道路的独立盲测。 |
+| 公开代码 | [控制器替换](tests/test_components.py)、[时序与分叉](tests/test_runtime.py)、[Model Hub 与合成批产](tests/test_task_a1.py)、[批量归因矩阵](tests/test_task_a2.py)、[复合碰撞体与物理 LiDAR](tests/test_task_b3.py)、[6-DoF 轮廓审计](tools/audit_physics_visual.py) | 1.2/1.3/2.3 核心链路、4 套开源模型适配器、复合碰撞体与确定性物理 LiDAR 均已通过自动化与 RTX 4090 实测；物理 LiDAR 仍属未硬件标定近似层，未见道路盲测与反应式长程交通待建。 |
+| 公开原型 | [四工作区工作台](web/index.html)、[GPU 任务相机](docs/gpu-camera.md)、[Model Hub 与合成批产](examples/task-a1.md)、[批量归因](examples/task-a2.md)、[复合碰撞与物理 LiDAR](examples/task-b3.md)、[事件编排](docs/traffic-events.md)、[修复复核](docs/repair-archive.md) | `./studio.sh --lab` 支持直接切换 `geometric / physical` LiDAR、运行本地 Model Hub 5 条件自检、提交 `N×M×K` 归因矩阵与 GPU 合成批产队列；城市车道拓扑/信号/VRU 与偏轨生成修复待落地。 |
+| 本机数据 | [重建与跨道路实验](docs/lab-workflows.md)、[苏黎世湖岸 7.03 km 街区](docs/district.md) | 实采记录、4 套开源模型权重、市政源文件与预建世界包留在本机；苏黎世街区、Waymo 002/031/173 与合成世界均通过同一引擎与物理 LiDAR 层运行。 |
+| 核心攻坚目标 | B2 世界无关车道拓扑/反应式交通流/VRU 与长程评测、B1 偏轨 1–6 m 与去车通用生成修复、3.3 合成数据训练增益盲测 | 需要单卡 RTX 4090 实时长程交通护栏、偏轨留出视角真实度审计以及未见真实道路的独立盲测。 |
 
 ## 01　高保真世界与闭环评测底座
 
@@ -65,6 +65,8 @@ Roadworld 围绕两大核心需求演进：第一核心是**自动驾驶算法�
 
 | 日期 | 进展 | 下一项证据 |
 | --- | --- | --- |
+| 2026-12-16 | 合入 B3（阶段 2.3）：PhysX 复合多盒碰撞体将 RTX 4090 近距交通车轮廓 P95 从 `29.0 px` 降至 `6.71 px`（IoU `0.684 → 0.907`）、自车 `16.0 → 10.0 px` 并消除车头/车尾空角误撞；新增跨世界物理 LiDAR 材质反射与确定性 Raydrop（`POST /api/lidar/mode` + Studio v2 控件），Waymo `lidar-031` 实测 `TFv5 CUDA` 几何 vs 物理闭环敏感分叉。 | B2 世界无关车道拓扑、交通信号、长程初始速度/导航目标注入与反应式交通流 + VRU。 |
+| 2026-12-16 | 合入并推送 `7f0b2d8`（阶段 1.3）：`N×M×K` 批量评测归因矩阵、离线 HTML/ZIP 证据包，并接入 4 套真实开源模型（`openpilot v0.10.0 / v0.11.0 / v1.0-big` + `TransFuser++ TFv5`，RTX 4090 全 GPU 推理）。 | B3 复合碰撞体与物理 LiDAR 层深化。 |
 | 2026-12-16 | 合入并推送 `cd1e1c0`：四工作区 Teenage Engineering 一体化工作台、Model Hub（`/api/models/*` 与 5 条件自检）、Synthesize 批产内核与独立校验（`/api/synthesize/jobs` + CLI）、6-DoF 刚性外参与 RTX 4090 轮廓审计。 | 1.3 批量评测归因矩阵 + 接入开源已训练驾驶模型（`openpilot` 双版 + `TransFuser++` 双模态）并产出真实对比证据。 |
 | 2026-12-16 | 重锚产品定位（高保真真实场景还原建模底座 × 算法闭环评测 × 合成数据一等能力），发布[产品定位与功能架构](docs/product-architecture.md)，重构三阶段路线图与学术架构配图。 | 四工作区一体化工作台原型落地；接入已训练驾驶模型并记录输入/输出闭环证据。 |
 | 2026-12-16 | 同步[工作台](docs/studio.md)、GPU 任务相机、交通编辑、苏黎世 7.03 km 街区工具与修复复核至 `main`（`5991a94`）。 | 整合 20+ 独立页面，启动四维真实度与合成数据管线研发。 |

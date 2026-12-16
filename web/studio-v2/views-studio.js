@@ -95,17 +95,21 @@ export function createStudioView(ctx) {
   }
 
   function applyStep(res) {
+    const hadFrame = Boolean(state.frameUrl);
     state.tick = res.tick ?? state.tick;
     state.runId = res.run_id ?? state.runId;
     state.telemetry = res;
-    if (res.frame_url) {
-      state.frameUrl = `${res.frame_url}${res.frame_url.includes("?") ? "&" : "?"}t=${Date.now()}`;
-    } else if (res.camera?.url) {
-      state.frameUrl = `${res.camera.url}${res.camera.url.includes("?") ? "&" : "?"}t=${Date.now()}`;
+    const camUrl = res.observations?.camera?.url || res.frame_url || res.camera?.url;
+    if (camUrl) {
+      state.frameUrl = `${camUrl}${camUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
     } else if (state.sessionId) {
-      state.frameUrl = `/api/sessions/${encodeURIComponent(state.sessionId)}/frame.jpg?tick=${state.tick}&_=${Date.now()}`;
+      state.frameUrl = `/api/sessions/${encodeURIComponent(state.sessionId)}/camera?tick=${state.tick}&_=${Date.now()}`;
     }
-    updateDriveHud();
+    if (!hadFrame && state.frameUrl) {
+      render();
+    } else {
+      updateDriveHud();
+    }
   }
 
   async function stepOnce() {
@@ -145,16 +149,17 @@ export function createStudioView(ctx) {
     if (!el || state.mode !== "drive") return;
     const img = el.querySelector("#studio-drive-img");
     if (img && state.frameUrl) img.src = state.frameUrl;
-    const bus = state.telemetry?.vehicle?.bus || state.telemetry?.state?.vehicle?.bus || {};
+    const bus = state.telemetry?.state?.vehicle?.bus || state.telemetry?.vehicle?.bus || {};
     const tVal = el.querySelector("#hud-time");
     const vVal = el.querySelector("#hud-speed");
     const gVal = el.querySelector("#hud-gear");
     const cVal = el.querySelector("#hud-contact");
-    if (tVal) tVal.textContent = `${((state.telemetry?.time_s ?? state.tick * 0.1)).toFixed(2)} s`;
+    const elapsedS = state.telemetry?.elapsed_ms != null ? state.telemetry.elapsed_ms / 1000 : (state.telemetry?.time_s ?? state.tick * 0.1);
+    if (tVal) tVal.textContent = `${elapsedS.toFixed(2)} s`;
     if (vVal) vVal.textContent = `${((bus.speed_mps ?? 0) * 3.6).toFixed(1)} km/h`;
     if (gVal) gVal.textContent = state.gear === "reverse" ? "R" : "D";
     if (cVal) {
-      const contacts = state.telemetry?.vehicle?.chassis_contacts || [];
+      const contacts = state.telemetry?.state?.vehicle?.chassis_contacts || state.telemetry?.vehicle?.chassis_contacts || [];
       cVal.textContent = contacts.length ? `COLLISION (${contacts.length})` : "CONTACT OK";
       cVal.className = `te-tag ${contacts.length ? "te-tag-orange" : "te-tag-dark"}`;
     }
@@ -226,7 +231,7 @@ export function createStudioView(ctx) {
               <option value="collision" ${state.scenario === "collision" ? "selected" : ""}>静止障碍</option>
               <option value="solo" ${state.scenario === "solo" ? "selected" : ""}>单车自由</option>
             </select>
-            <select class="te-select mono" data-action="drive-lidar-mode" aria-label="LiDAR 返回模型" style="width:146px;height:29px;font-size:11px" ${state.lidarBusy ? "disabled" : ""}>
+            <select class="te-select mono" data-action="drive-lidar-mode" aria-label="LiDAR 返回模型" style="width:172px;height:29px;font-size:11px" ${state.lidarBusy ? "disabled" : ""}>
               <option value="geometric" ${(state.lidarMode || ctx.state.status?.lidar?.mode || "geometric") === "geometric" ? "selected" : ""}>LiDAR: 几何</option>
               <option value="physical" ${(state.lidarMode || ctx.state.status?.lidar?.mode || "geometric") === "physical" ? "selected" : ""}>LiDAR: 物理+Raydrop</option>
             </select>
