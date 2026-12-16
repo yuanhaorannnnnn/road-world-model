@@ -1,0 +1,703 @@
+/* Roadworld Studio v2 — Teenage Engineering / Swiss Precision Layout */
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ==================== TOP INSTRUMENT BAR (0px Architectural Grid) ==================== */
+.te-bar {
+  height: var(--topbar-h);
+  flex: none;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-dark);
+  display: grid;
+  grid-template-columns: 224px 1fr auto;
+  align-items: stretch;
+  z-index: 40;
+}
+
+.te-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 18px;
+  border-right: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.te-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--orange);
+  flex: none;
+}
+
+.te-led.err { background: #c81e1e; }
+.te-led.idle { background: var(--ink-3); }
+
+.te-nav {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.te-tab {
+  padding: 0 20px;
+  border-right: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transition: background 110ms, color 110ms;
+}
+
+.te-tab:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.te-tab.active {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.te-tab .te-num {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  opacity: 0.65;
+}
+
+.te-tab.active .te-num {
+  color: var(--orange);
+  opacity: 1;
+}
+
+.te-tab .te-cn {
+  font-weight: 500;
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+.te-bar-right {
+  display: flex;
+  align-items: stretch;
+}
+
+.te-bar-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  border-left: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.te-world-pick {
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+  color: var(--ink);
+  font-size: 12.5px;
+  outline: none;
+  max-width: 190px;
+  cursor: pointer;
+}
+
+/* ==================== MAIN STAGE ==================== */
+.app-main {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.workspace-view {
+  position: absolute;
+  inset: 0;
+  display: none;
+  overflow: hidden;
+}
+
+.workspace-view.active {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ==================== SHARED HARDWARE CONTROLS ==================== */
+.te-split {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 336px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.te-rail {
+  background: var(--surface);
+  border-right: 1px solid var(--line-dark);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.te-sec {
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.te-kicker {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ink-2);
+}
+
+.te-h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.te-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  line-height: 1.62;
+}
+
+.te-btn {
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line-dark);
+  background: var(--surface-pure);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  white-space: nowrap;
+  transition: background 110ms, color 110ms, border-color 110ms;
+}
+
+.te-btn:hover:not(:disabled) {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.te-btn-orange {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #ffffff;
+}
+
+.te-btn-orange:hover:not(:disabled) {
+  background: var(--orange-hover);
+  border-color: var(--orange-hover);
+  color: #ffffff;
+}
+
+.te-btn-dark {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+}
+
+.te-btn-dark:hover:not(:disabled) {
+  background: #23262b;
+  color: #ffffff;
+}
+
+.te-btn-sm {
+  height: 29px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
+.te-btn-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.te-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  border: 1px solid var(--line-dark);
+  background: var(--surface-pure);
+}
+
+.te-seg-btn {
+  height: 30px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  border-right: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.te-seg-btn:last-child { border-right: 0; }
+.te-seg-btn:hover { color: var(--ink); background: var(--surface-hover); }
+.te-seg-btn.active { background: var(--ink); color: #ffffff; }
+
+.te-input, .te-select {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-dark);
+  background: var(--surface-pure);
+  color: var(--ink);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.te-input:focus, .te-select:focus {
+  border-color: var(--orange);
+}
+
+.te-range {
+  width: 100%;
+  accent-color: var(--orange);
+  margin: 2px 0;
+  cursor: ew-resize;
+}
+
+.te-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 12.5px;
+}
+
+.te-toggle {
+  width: 32px;
+  height: 16px;
+  border: 1px solid var(--line-dark);
+  background: #ffffff;
+  position: relative;
+  flex: none;
+}
+
+.te-toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  background: var(--ink);
+  transition: transform 130ms, background 130ms;
+}
+
+.te-toggle.on {
+  background: var(--orange);
+  border-color: var(--orange);
+}
+
+.te-toggle.on::after {
+  transform: translateX(16px);
+  background: #ffffff;
+}
+
+.te-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--line-dark);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  background: var(--surface-pure);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.te-tag-orange {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #ffffff;
+}
+
+.te-tag-dark {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+}
+
+/* ==================== WORKSPACE 1: WORLDS (INDEX + BLACK APERTURE + PROFILE OSCILLOSCOPE) ==================== */
+.te-world-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.te-world-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+  transition: background 100ms;
+}
+
+.te-world-row:hover {
+  background: var(--surface-hover);
+}
+
+.te-world-row.active {
+  background: var(--ink);
+  color: #ffffff;
+  border-bottom-color: var(--ink);
+}
+
+.te-world-row.active .te-row-idx { color: var(--orange); }
+.te-world-row.active .te-row-sub { color: rgba(255, 255, 255, 0.64); }
+
+.te-row-idx {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.te-row-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.te-row-sub {
+  font-size: 11px;
+  color: var(--ink-2);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Right Optical Aperture Chassis */
+.te-aperture-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 16px;
+  gap: 12px;
+  background: var(--chassis);
+}
+
+.te-ruler-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.te-aperture {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--aperture);
+  border: 1px solid var(--line-dark);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.te-aperture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.te-aperture-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  background: rgba(0, 0, 0, 0.82);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  padding: 4px 9px;
+  font-size: 11px;
+}
+
+.te-aperture-rec {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  background: var(--orange);
+  color: #ffffff;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.te-deck {
+  height: 136px;
+  flex: none;
+  background: var(--surface);
+  border: 1px solid var(--line-dark);
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) 260px;
+}
+
+.te-deck-cell {
+  padding: 12px 15px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.te-deck-cell:last-child { border-right: 0; }
+
+.te-deck-big {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+
+.te-profile-canvas {
+  width: 100%;
+  height: 76px;
+  display: block;
+  background: var(--surface-pure);
+  border: 1px solid var(--line);
+}
+
+/* ==================== WORKSPACE 2: STUDIO (SUB-TOOLBAR + FULL APERTURE) ==================== */
+.te-subbar {
+  height: 44px;
+  flex: none;
+  background: var(--chassis);
+  border-bottom: 1px solid var(--line-dark);
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.te-studio-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+  background: #000000;
+}
+
+.te-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #000000;
+}
+
+.te-studio-drawer {
+  width: 312px;
+  flex: none;
+  background: var(--surface);
+  border-left: 1px solid var(--line-dark);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+/* ==================== WORKSPACE 3: EVALUATE (SWISS DATA MATRIX) ==================== */
+.te-work-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 28px;
+  background: var(--chassis);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.te-sheet {
+  background: var(--surface);
+  border: 1px solid var(--line-dark);
+}
+
+.te-sheet-head {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.te-sheet-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.te-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.te-table th,
+.te-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.te-table th {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-2);
+  background: var(--chassis);
+  border-bottom: 1px solid var(--line-dark);
+}
+
+.te-code {
+  margin: 0;
+  padding: 11px 12px;
+  background: #111215;
+  color: #e2e8f0;
+  border: 1px solid var(--line-dark);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow: auto;
+  max-height: 200px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.te-check-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-dark);
+  background: var(--surface-pure);
+}
+
+.te-check-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12.5px;
+}
+
+.te-check-item:last-child { border-bottom: 0; }
+.te-check-item label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.te-check-item input[type="checkbox"] { accent-color: var(--orange); }
+
+/* ==================== MODAL & TOAST ==================== */
+.te-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(14, 15, 17, 0.72);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.te-modal-backdrop.open { display: flex; }
+
+.te-modal {
+  width: min(1260px, 96vw);
+  height: min(860px, 92vh);
+  background: var(--surface);
+  border: 2px solid var(--line-dark);
+  display: flex;
+  flex-direction: column;
+}
+
+.te-modal-head {
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line-dark);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.te-modal-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.te-toast {
+  position: fixed;
+  bottom: 18px;
+  right: 20px;
+  z-index: 120;
+  padding: 9px 14px;
+  background: var(--ink);
+  color: #ffffff;
+  border-left: 4px solid var(--orange);
+  font-size: 12.5px;
+  font-weight: 600;
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+  transition: opacity 150ms, transform 150ms;
+}
+
+.te-toast.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (max-width: 1100px) {
+  .te-split { grid-template-columns: 1fr; }
+  .te-deck { grid-template-columns: 1fr; height: auto; }
+  .te-bar { grid-template-columns: auto 1fr auto; }
+  .te-bar-cell.hide-sm { display: none; }
+}

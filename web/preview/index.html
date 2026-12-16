@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="/preview/overlap.css">
   <link rel="stylesheet" href="/preview/returns.css">
   <link rel="stylesheet" href="/preview/walk.css">
+  <link rel="stylesheet" href="/studio-v2/embed-dark.css">
+  <script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("rw-embed");</script>
   <script src="/world.js"></script>
   <script src="/depth-report.js" defer></script>
   <script src="/preview/lanes.js" defer></script>
@@ -32,7 +34,7 @@
       <a class="btn" id="open-sweep" data-icon="eye" hidden>偏轨扫描</a>
       <button class="btn" id="open-view" data-icon="camera" disabled>取景</button>
       <a class="btn" id="drive" data-icon="car" data-world href="/drive.html">驾驶</a>
-      <a class="btn primary" id="arrange" data-icon="sliders" data-world href="/scenario-editor/">场景编排</a>
+      <a class="btn primary" id="arrange" data-icon="sliders" data-world href="/#studio/compose">场景编排</a>
     </div>
   </header>
   <main>
