@@ -49,6 +49,21 @@ function closeModal() {
   if (body) body.innerHTML = "";
 }
 
+async function refreshModels() {
+  try {
+    const m = await (await import("./api.js")).listModels();
+    state.a1Caps = {
+      ...state.a1Caps,
+      modelHub: true,
+      models: Array.isArray(m?.models) ? m.models : [],
+    };
+  } catch {
+    // keep previous state
+  }
+  views[state.workspace]?.render();
+  return state.a1Caps.models || [];
+}
+
 const ctx = {
   state,
   currentWorld,
@@ -56,6 +71,7 @@ const ctx = {
   navigate,
   openModal,
   closeModal,
+  refreshModels,
   toast,
 };
 
@@ -122,6 +138,9 @@ async function refreshStatus() {
 
 function selectWorld(id) {
   if (!id || !state.worlds.some((w) => w.id === id)) return;
+  if (state.workspace === "studio" && state.currentWorldId !== id) {
+    views.studio.destroySession?.();
+  }
   state.currentWorldId = id;
   localStorage.setItem("roadworld.v2.world", id);
   renderTopbar();

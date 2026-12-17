@@ -88,13 +88,18 @@ export async function runTransferSweep(worldIds, params) {
 }
 
 export async function createDriveSession(world, opts = {}) {
+  const body = {
+    scenario: opts.scenario || "straight",
+    view: opts.camera || "cockpit",
+    synchronous_mode: true,
+  };
+  if (opts.model_id && opts.model_sha256) {
+    body.model_id = opts.model_id;
+    body.model_sha256 = opts.model_sha256;
+  }
   return apiJson(`/api/sessions${worldQuery(world)}`, {
     method: "POST",
-    body: {
-      scenario: opts.scenario || "straight",
-      view: opts.camera || "cockpit",
-      synchronous_mode: true,
-    },
+    body,
   });
 }
 

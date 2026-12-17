@@ -2,6 +2,20 @@
 # Trusted local library. Only the explicitly selected primary world is eagerly activated.
 set -euo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")"
+# Delegate before configuring Studio's Python environment or building assets.
+with_models=false
+studio_args=()
+for arg in "$@"; do
+    if [[ "$arg" == --with-models ]]; then
+        with_models=true
+    else
+        studio_args+=("$arg")
+    fi
+done
+if [[ "$with_models" == true ]]; then
+    exec python3 tools/studio_models.py --studio ./studio.sh -- "${studio_args[@]}"
+fi
+
 worlds=${ROADWORLD_LIBRARY:-assets/generated/worlds}
 evidence=${ROADWORLD_EVIDENCE:-assets/generated/evidence}
 appearance=${ROADWORLD_APPEARANCE:-assets/generated/appearance}

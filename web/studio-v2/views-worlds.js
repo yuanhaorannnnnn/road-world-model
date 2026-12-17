@@ -1,10 +1,10 @@
-/* Workspace 1: Worlds — Swiss Hardware Index, Jet-Black Optical Aperture & Live Profile Oscilloscope */
+/* Workspace 1: Worlds — Unified Launcher Hub (Select Map, Click Preview to Explore, Direct Actions) */
 import { loadRoadProfile, worldQuery } from "./api.js";
 
 function routeMeta(w) {
-  if (w.district) return { code: "PATH A", label: "路线 A · 城市三维精建", short: "CITY" };
-  if (w.synthetic) return { code: "LAB", label: "程序化试验场", short: "SYNTH" };
-  return { code: "PATH B", label: "路线 B · 实采神经重建", short: "CAPTURE" };
+  if (w.district) return { code: "CITY", label: "城市三维精建", short: "城市" };
+  if (w.synthetic) return { code: "LAB", label: "程序化试验场", short: "试验场" };
+  return { code: "CAPTURE", label: "实采神经重建", short: "实采" };
 }
 
 function shortHash(v) {
@@ -26,6 +26,8 @@ export function createWorldsView(ctx) {
   const state = {
     filter: "all",
     search: "",
+    inspectMenuOpen: false,
+    profileOpen: false,
     profilePath: "route",
     profileOffset: 3.5,
     profileData: null,
@@ -33,6 +35,13 @@ export function createWorldsView(ctx) {
     profileWorldKey: null,
     lastWorldId: null,
   };
+
+  document.addEventListener("click", (ev) => {
+    if (!state.inspectMenuOpen) return;
+    if (ev.target.closest?.(".te-menu-wrap")) return;
+    state.inspectMenuOpen = false;
+    if (ctx.state.workspace === "worlds") render();
+  });
 
   function primaryWorlds() {
     const rank = (w) => (w.district ? 0 : !w.synthetic ? 1 : 2);
@@ -61,33 +70,31 @@ export function createWorldsView(ctx) {
 
   function updateProfileDeck() {
     const el = document.getElementById("view-worlds");
-    if (!el) return;
+    if (!el || !state.profileOpen) return;
     const prof = state.profileData;
     const routeLenM = prof?.samples?.length ? prof.samples[prof.samples.length - 1][0] : null;
     const routeLenLabel = routeLenM != null ? (routeLenM >= 1000 ? `${(routeLenM / 1000).toFixed(2)} km` : `${routeLenM.toFixed(0)} m`) : "—";
     const gapsSummary = state.profileError
-      ? "UNAVAILABLE"
+      ? "不可用"
       : prof?.first_missing
         ? Object.entries(prof.first_missing).every(([, v]) => v === null)
-          ? "0 GAPS · CLEAN"
+          ? "0 处缺口"
           : Object.entries(prof.first_missing).map(([k, v]) => `${k}:${v === null ? "OK" : "#" + v}`).join(" ")
-        : "SAMPLING…";
+        : "采样中…";
 
-    const modeEl = el.querySelector("#worlds-profile-mode");
     const lenEl = el.querySelector("#worlds-profile-len");
     const gapsEl = el.querySelector("#worlds-profile-gaps");
     const toggleBtn = el.querySelector("[data-action='toggle-profile-path']");
-    if (modeEl) modeEl.textContent = state.profilePath.toUpperCase();
     if (lenEl) lenEl.textContent = routeLenLabel;
     if (gapsEl) gapsEl.textContent = gapsSummary;
-    if (toggleBtn) toggleBtn.textContent = state.profilePath === "route" ? "切航向" : "切参考线";
+    if (toggleBtn) toggleBtn.textContent = state.profilePath === "route" ? "切为沿车头直线" : "切为沿参考路线";
     if (state.profileData) {
       drawProfileCanvas(el.querySelector("#worlds-profile-canvas"), state.profileData);
     }
   }
 
   async function ensureProfile(world, forceMode = null) {
-    if (!world || !world.available) return;
+    if (!world || !world.available || !state.profileOpen) return;
     if (forceMode) {
       state.profilePath = forceMode;
     } else if (state.lastWorldId !== world.id) {
@@ -114,14 +121,17 @@ export function createWorldsView(ctx) {
         state.profileError = e.message;
       }
     }
-    if (ctx.state.workspace === "worlds") updateProfileDeck();
+    if (ctx.state.workspace === "worlds") {
+      if (state.profileError) render();
+      else updateProfileDeck();
+    }
   }
 
   function drawProfileCanvas(canvas, profile) {
     if (!canvas || !profile?.samples?.length) return;
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
-    const w = Math.max(260, Math.round((rect.width || 420) * dpr));
+    const w = Math.max(260, Math.round((rect.width || 620) * dpr));
     const h = Math.max(68, Math.round((rect.height || 76) * dpr));
     canvas.width = w;
     canvas.height = h;
@@ -140,11 +150,10 @@ export function createWorldsView(ctx) {
     const zMax = zs.length ? Math.max(...zs) : 1;
     const zSpan = Math.max(0.4, zMax - zMin);
 
-    const pad = { l: 34 * dpr, r: 10 * dpr, t: 10 * dpr, b: 14 * dpr };
+    const pad = { l: 38 * dpr, r: 10 * dpr, t: 10 * dpr, b: 14 * dpr };
     const pw = w - pad.l - pad.r;
     const ph = h - pad.t - pad.b;
 
-    // Precision technical hairline grid
     g.strokeStyle = "#dcdfe3";
     g.lineWidth = dpr;
     for (let i = 0; i <= 2; i++) {
@@ -187,8 +196,8 @@ export function createWorldsView(ctx) {
     g.font = `${9 * dpr}px "DejaVu Sans Mono", monospace`;
     g.fillText(`${zMax.toFixed(1)}m`, 3 * dpr, pad.t + 6 * dpr);
     g.fillText(`${zMin.toFixed(1)}m`, 3 * dpr, h - pad.b + 1 * dpr);
-    g.fillText(`0m`, pad.l, h - 3 * dpr);
-    g.fillText(`${sMax.toFixed(0)}m`, w - pad.r - 30 * dpr, h - 3 * dpr);
+    g.fillText("0m", pad.l, h - 3 * dpr);
+    g.fillText(`${sMax.toFixed(0)}m`, w - pad.r - 34 * dpr, h - 3 * dpr);
   }
 
   function render() {
@@ -202,57 +211,32 @@ export function createWorldsView(ctx) {
     const qs = worldQuery(w);
     const coverSrc = w?.available ? `/api/road/cover.jpg${qs}` : "";
 
-    if (w?.available) ensureProfile(w);
+    if (w?.available && state.profileOpen) ensureProfile(w);
+
+    const desc = w?.district
+      ? "真实城市三维精建世界，含地形、建筑立面与道路标线。点封面直接进入 3D 探索，或下方一键进入编排、评测与数据生成。"
+      : w?.synthetic
+        ? "程序化试验场，适合快速调试多车编排、模型通路、跨场景迁移与合成数据配方。"
+        : "实车采集神经重建道路世界（标定多视角 / 3DGS / 物理接触面），支持闭环评测与偏轨数据生成。";
 
     const prof = state.profileData;
     const routeLenM = prof?.samples?.length ? prof.samples[prof.samples.length - 1][0] : null;
     const routeLenLabel = routeLenM != null ? (routeLenM >= 1000 ? `${(routeLenM / 1000).toFixed(2)} km` : `${routeLenM.toFixed(0)} m`) : "—";
     const gapsSummary = state.profileError
-      ? "UNAVAILABLE"
+      ? "不可用"
       : prof?.first_missing
         ? Object.entries(prof.first_missing).every(([, v]) => v === null)
-          ? "0 GAPS · CLEAN"
+          ? "0 处缺口"
           : Object.entries(prof.first_missing).map(([k, v]) => `${k}:${v === null ? "OK" : "#" + v}`).join(" ")
-        : "SAMPLING…";
+        : "采样中…";
 
     el.innerHTML = `
       <div class="te-split">
-        <!-- LEFT INSTRUMENT RAIL -->
-        <aside class="te-rail" aria-label="世界目录与操作台">
-          <div class="te-sec">
-            <div class="te-kicker">
-              <span>${meta.label}</span>
-              <span class="mono">SHA ${shortHash(w?.version)}</span>
-            </div>
-            <h1 class="te-h1">${w ? escapeHtml(w.title) : "正在读取世界库…"}</h1>
-            <p class="te-desc">
-              ${w?.district
-                ? "大尺度真实城市三维精建世界，含航测地形、建筑立面与道路标线，直通 Studio、闭环评测与合成数据工厂。"
-                : w?.synthetic
-                  ? "程序化高保真试验场，适合快速验证多车编排、反作弊探针、跨世界迁移与合成配方。"
-                  : "实车采集神经重建道路世界（标定多视角 / 3DGS / 分离物理接触面），支持闭环驾驶与偏轨合成批产。"}
-            </p>
-            ${looks.length > 1 ? `
-              <select class="te-select" data-action="pick-look" aria-label="切换世界外观">
-                ${looks.map((lk) => `<option value="${escapeHtml(lk.id)}" ${lk.id === w.id ? "selected" : ""}>外观 · ${escapeHtml(lk.title)}</option>`).join("")}
-              </select>
-            ` : ""}
-            <button class="te-btn te-btn-orange" data-nav="studio:explore" ${!w?.available ? "disabled" : ""}>
-              <span>启动空间舞台 · STUDIO</span><span class="mono">→</span>
-            </button>
-            <div class="te-btn-grid">
-              <button class="te-btn te-btn-sm" data-nav="evaluate" ${!w?.available ? "disabled" : ""}>
-                <span>闭环评测</span><span class="mono">03</span>
-              </button>
-              <button class="te-btn te-btn-sm" data-nav="synthesize" ${!w?.available ? "disabled" : ""}>
-                <span>合成工厂</span><span class="mono">04</span>
-              </button>
-            </div>
-          </div>
-
+        <!-- LEFT WORLD SELECTOR -->
+        <aside class="te-rail" aria-label="世界列表">
           <div class="te-sec" style="padding-bottom:12px">
             <div class="te-kicker">
-              <span>WORLD INDEX · 世界资产</span>
+              <span>WORLDS · 世界库</span>
               <span class="mono">${list.length} / ${allCount}</span>
             </div>
             <div class="te-seg" role="tablist" aria-label="按来源筛选">
@@ -263,16 +247,16 @@ export function createWorldsView(ctx) {
                 ["synthetic", "试验场"],
               ].map(([k, lbl]) => `<button class="te-seg-btn ${state.filter === k ? "active" : ""}" data-filter="${k}">${lbl}</button>`).join("")}
             </div>
-            <input class="te-input" type="search" placeholder="筛选名称、ID 或渲染器…" value="${escapeHtml(state.search)}" data-action="search-world">
+            <input class="te-input" type="search" placeholder="搜索地图名称、ID…" value="${escapeHtml(state.search)}" data-action="search-world">
           </div>
 
-          <div class="te-world-list" role="listbox" aria-label="世界列表">
+          <div class="te-world-list" role="listbox" aria-label="世界列表（双击进入探索）">
             ${list.map((item, idx) => {
               const rb = routeMeta(item);
               const isSelected = w && (w.id === item.id || w.visual_parent === item.id);
               const num = String(idx + 1).padStart(2, "0");
               return `
-                <button class="te-world-row ${isSelected ? "active" : ""}" data-select-world="${escapeHtml(item.id)}" role="option" aria-selected="${isSelected}">
+                <button class="te-world-row ${isSelected ? "active" : ""}" data-select-world="${escapeHtml(item.id)}" role="option" aria-selected="${isSelected}" title="单击预览，双击进入 3D 探索">
                   <span class="te-row-idx mono">${num}</span>
                   <div style="min-width:0">
                     <div class="te-row-title">${escapeHtml(item.title)}</div>
@@ -282,75 +266,131 @@ export function createWorldsView(ctx) {
                 </button>
               `;
             }).join("")}
-            ${!list.length ? `<div class="te-sec" style="color:var(--ink-2);font-size:12px">无匹配世界资产</div>` : ""}
+            ${!list.length ? `<div class="te-sec" style="color:var(--ink-2);font-size:12px">无匹配世界</div>` : ""}
           </div>
 
-          <div class="te-sec" style="margin-top:auto;border-top:1px solid var(--line);border-bottom:0">
-            <div class="te-kicker"><span>BUILD & INGEST · 构建入口</span></div>
+          <div class="te-rail-foot">
+            <div class="te-kicker"><span>新增地图</span><span class="mono">IMPORT</span></div>
             <div class="te-btn-grid">
               ${ctx.state.catalog?.reconstruction
-                ? `<button class="te-btn te-btn-sm" data-modal-title="路线 B · 实车采集重建" data-modal-url="/reconstruction.html"><span>实采重建</span><span class="mono">+</span></button>`
-                : `<button class="te-btn te-btn-sm" data-modal-title="修复复核" data-modal-url="/repair.html"><span>修复复核</span><span class="mono">↗</span></button>`}
-              <button class="te-btn te-btn-sm" data-modal-title="新建 / 导入道路世界" data-modal-url="/create.html"><span>导入点云</span><span class="mono">+</span></button>
+                ? `<button class="te-btn te-btn-sm" data-modal-title="实车采集重建" data-modal-url="/reconstruction.html"><span>实采重建</span><span class="mono">+</span></button>`
+                : `<button class="te-btn te-btn-sm" data-modal-title="修复效果对比" data-modal-url="/repair.html"><span>修复对比</span><span class="mono">↗</span></button>`}
+              <button class="te-btn te-btn-sm" data-modal-title="导入点云世界" data-modal-url="/create.html"><span>导入点云</span><span class="mono">+</span></button>
             </div>
           </div>
         </aside>
 
-        <!-- RIGHT OPTICAL APERTURE + PROFILE DECK -->
-        <section class="te-aperture-col" aria-label="光学取景窗与几何剖面">
+        <!-- RIGHT HUB STAGE: CLICKABLE COVER + UNIFIED LAUNCH DOCK -->
+        <section class="te-aperture-col" aria-label="当前世界预览与直达入口">
           <div class="te-ruler-bar mono">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <span class="te-tag te-tag-dark">${meta.code}</span>
+              <span class="te-tag te-tag-dark">${meta.label}</span>
               <span>ID:${escapeHtml(w?.id || "—")}</span>
               <span>RENDERER:${escapeHtml(w?.renderer || "—")}</span>
-              ${w?.registered ? `<span class="te-tag">REGISTERED</span>` : ""}
-              ${w?.checked_views ? `<span class="te-tag">VIEWS:${w.checked_views}</span>` : ""}
+              <span>SHA:${shortHash(w?.version)}</span>
             </div>
-            <div style="display:flex;align-items:center;gap:6px">
-              <button class="te-btn te-btn-sm" data-modal-title="原图标线校核 · ${escapeHtml(w?.title || "")}" data-modal-url="/marks.html${qs}">标线</button>
-              <button class="te-btn te-btn-sm" data-modal-title="静态/车体修复复核 · ${escapeHtml(w?.title || "")}" data-modal-url="/repair.html">修复</button>
-              ${w?.checked_views ? `<button class="te-btn te-btn-sm" data-modal-title="留出视角对照 · ${escapeHtml(w?.title || "")}" data-modal-url="/quality.html${qs}">留出</button>` : ""}
-              <button class="te-btn te-btn-sm" data-modal-title="偏轨退化扫描 · ${escapeHtml(w?.title || "")}" data-modal-url="/sweep.html${qs}">偏轨</button>
+            <div style="display:flex;align-items:center;gap:8px">
+              ${looks.length > 1 ? `
+                <select class="te-select" data-action="pick-look" aria-label="切换世界外观" style="width:auto;min-width:140px;height:29px;font-size:11.5px">
+                  ${looks.map((lk) => `<option value="${escapeHtml(lk.id)}" ${lk.id === w.id ? "selected" : ""}>外观：${escapeHtml(lk.title)}</option>`).join("")}
+                </select>
+              ` : ""}
+              <div class="te-menu-wrap">
+                <button class="te-btn te-btn-sm" data-action="toggle-inspect" aria-expanded="${state.inspectMenuOpen}" aria-haspopup="menu">
+                  <span>资产质检</span><span class="mono">${state.inspectMenuOpen ? "▴" : "▾"}</span>
+                </button>
+                ${state.inspectMenuOpen ? `
+                  <div class="te-menu-pop" role="menu">
+                    <button class="te-menu-item" role="menuitem" data-action="toggle-profile">
+                      <span>高程与路面缺口</span><small>${state.profileOpen ? "隐藏" : "展开"}</small>
+                    </button>
+                    <button class="te-menu-item" role="menuitem" data-modal-title="偏轨破洞扫描 · ${escapeHtml(w?.title || "")}" data-modal-url="/sweep.html${qs}">
+                      <span>偏轨破洞扫描</span><small>横移画质</small>
+                    </button>
+                    <button class="te-menu-item" role="menuitem" data-modal-title="原图标线对齐 · ${escapeHtml(w?.title || "")}" data-modal-url="/marks.html${qs}">
+                      <span>原图标线对齐</span><small>需图像 ZIP</small>
+                    </button>
+                    <button class="te-menu-item" role="menuitem" data-modal-title="修复效果对比 · ${escapeHtml(w?.title || "")}" data-modal-url="/repair.html">
+                      <span>修复效果对比</span><small>需复核 ZIP</small>
+                    </button>
+                    ${w?.checked_views ? `
+                      <button class="te-menu-item" role="menuitem" data-modal-title="留出视角对照 · ${escapeHtml(w?.title || "")}" data-modal-url="/quality.html${qs}">
+                        <span>留出视角对照</span><small>${w.checked_views} 视角</small>
+                      </button>
+                    ` : ""}
+                  </div>
+                ` : ""}
+              </div>
             </div>
           </div>
 
-          <div class="te-aperture">
+          <div class="te-aperture ${w?.available ? "te-aperture-link" : ""}" ${w?.available ? 'data-nav="studio:explore" role="button" tabindex="0" aria-label="点击进入 3D 探索"' : ""}>
             ${coverSrc
-              ? `<img src="${coverSrc}" alt="${escapeHtml(w?.title || "道路世界光学帧")}">`
-              : `<span class="mono" style="color:#888">NO SIGNAL</span>`}
-            <div class="te-aperture-badge mono">OPTICAL APERTURE · ${escapeHtml(w?.renderer || "GPU")} · ${escapeHtml(w?.depth_checked ? "DEPTH VERIFIED" : "CONTACT MESH")}</div>
-            <div class="te-aperture-rec mono">GPU LIVE · 4K KERNEL</div>
+              ? `<img src="${coverSrc}" alt="${escapeHtml(w?.title || "世界封面")}">`
+              : `<span class="mono" style="color:#888">NO PREVIEW</span>`}
+            <div class="te-aperture-badge mono">COVER · ${escapeHtml(w?.renderer || "GPU")}</div>
+            ${w?.available ? `<div class="te-aperture-cta"><span>点击进入 3D 探索</span><span class="mono">→</span></div>` : ""}
           </div>
 
-          <div class="te-deck">
-            <div class="te-deck-cell">
-              <div class="te-kicker"><span>CONTACT PROFILE</span><span id="worlds-profile-mode" class="mono">${state.profilePath.toUpperCase()}</span></div>
-              <div id="worlds-profile-len" class="te-deck-big mono">${routeLenLabel}</div>
-              <div id="worlds-profile-gaps" class="mono" style="font-size:11px;color:var(--ink-2)">${escapeHtml(gapsSummary)}</div>
-            </div>
-
-            <div class="te-deck-cell" style="padding:10px 14px">
-              <div class="te-kicker" style="margin-bottom:4px">
-                <span>沿程高程剖面 · <span style="color:var(--orange)">━ 中心</span> / ━ ±${state.profileOffset}m</span>
-                <div style="display:flex;gap:6px">
-                  <button class="te-btn te-btn-sm" style="height:22px;padding:0 7px;font-size:10.5px" data-action="toggle-profile-path">${state.profilePath === "route" ? "切航向" : "切参考线"}</button>
+          ${state.profileOpen ? `
+            <div class="te-profile-drawer" aria-label="沿程高程与路面缺口检查">
+              <div class="te-kicker">
+                <span>沿程高程剖面 · <span style="color:var(--orange)">━ 中心线</span> / ━ 左右 ±${state.profileOffset}m</span>
+                <div style="display:flex;align-items:center;gap:10px">
+                  <span class="mono">长度 <strong id="worlds-profile-len">${routeLenLabel}</strong> · <span id="worlds-profile-gaps">${escapeHtml(gapsSummary)}</span></span>
+                  <button class="te-btn te-btn-sm" style="height:24px;padding:0 8px;font-size:11px" data-action="toggle-profile-path">${state.profilePath === "route" ? "切为沿车头直线" : "切为沿参考路线"}</button>
+                  <button class="te-btn te-btn-sm" style="height:24px;padding:0 8px;font-size:11px" data-action="toggle-profile">收起</button>
                 </div>
               </div>
               ${state.profileError
-                ? `<div class="mono" style="font-size:11px;color:#c81e1e;padding:18px 0">${escapeHtml(state.profileError)}</div>`
+                ? `<div class="mono" style="font-size:11px;color:#c81e1e;padding:12px 0">${escapeHtml(state.profileError)}</div>`
                 : `<canvas id="worlds-profile-canvas" class="te-profile-canvas"></canvas>`}
             </div>
+          ` : ""}
 
-            <div class="te-deck-cell">
-              <div class="te-kicker"><span>DIRECT LAUNCH</span><span class="mono">STAGE</span></div>
-              <div style="display:flex;flex-direction:column;gap:6px">
-                <button class="te-btn te-btn-sm te-btn-dark" data-nav="studio:compose" ${!w?.available ? "disabled" : ""}>
-                  <span>场景编排 · COMPOSE</span><span class="mono">→</span>
-                </button>
-                <button class="te-btn te-btn-sm" data-nav="studio:drive" ${!w?.available ? "disabled" : ""}>
-                  <span>闭环驾驶 · DRIVE 10HZ</span><span class="mono">→</span>
-                </button>
+          <div class="te-launch-dock" aria-label="直达工作区">
+            <div class="te-launch-head">
+              <div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+                <h1 class="te-h1">${w ? escapeHtml(w.title) : "正在读取世界库…"}</h1>
+                <p class="te-desc">${desc}</p>
               </div>
+            </div>
+            <div class="te-launch-actions">
+              <button class="te-btn te-btn-orange te-launch-btn" data-nav="studio:explore" ${!w?.available ? "disabled" : ""}>
+                <span class="te-launch-btn-text">
+                  <span>进入探索</span>
+                  <span class="te-launch-btn-sub">3D 查看 / 回放 / 接管</span>
+                </span>
+                <span class="mono">→</span>
+              </button>
+              <button class="te-btn te-launch-btn" data-nav="studio:compose" ${!w?.available ? "disabled" : ""}>
+                <span class="te-launch-btn-text">
+                  <span>编辑场景</span>
+                  <span class="te-launch-btn-sub">放车与事件编排</span>
+                </span>
+                <span class="mono">→</span>
+              </button>
+              <button class="te-btn te-launch-btn" data-nav="studio:drive" ${!w?.available ? "disabled" : ""}>
+                <span class="te-launch-btn-text">
+                  <span>闭环驾驶</span>
+                  <span class="te-launch-btn-sub">10 Hz 试驾 / 挂模型</span>
+                </span>
+                <span class="mono">→</span>
+              </button>
+              <button class="te-btn te-launch-btn" data-nav="evaluate:run" ${!w?.available ? "disabled" : ""}>
+                <span class="te-launch-btn-text">
+                  <span>闭环评测</span>
+                  <span class="te-launch-btn-sub">跑模型与复盘</span>
+                </span>
+                <span class="mono">03</span>
+              </button>
+              <button class="te-btn te-launch-btn" data-nav="synthesize" ${!w?.available ? "disabled" : ""}>
+                <span class="te-launch-btn-text">
+                  <span>合成数据</span>
+                  <span class="te-launch-btn-sub">配置传感器与标注</span>
+                </span>
+                <span class="mono">04</span>
+              </button>
             </div>
           </div>
         </section>
@@ -360,6 +400,10 @@ export function createWorldsView(ctx) {
     el.querySelectorAll("[data-select-world]").forEach((row) => {
       row.addEventListener("click", () => {
         ctx.selectWorld(row.dataset.selectWorld);
+      });
+      row.addEventListener("dblclick", () => {
+        ctx.selectWorld(row.dataset.selectWorld);
+        ctx.navigate("studio", "explore");
       });
     });
     el.querySelectorAll("[data-filter]").forEach((btn) => {
@@ -382,6 +426,23 @@ export function createWorldsView(ctx) {
     }
     const lookSel = el.querySelector("[data-action='pick-look']");
     if (lookSel) lookSel.addEventListener("change", () => ctx.selectWorld(lookSel.value));
+
+    const inspBtn = el.querySelector("[data-action='toggle-inspect']");
+    if (inspBtn) {
+      inspBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        state.inspectMenuOpen = !state.inspectMenuOpen;
+        render();
+      });
+    }
+    el.querySelectorAll("[data-action='toggle-profile']").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.profileOpen = !state.profileOpen;
+        state.inspectMenuOpen = false;
+        render();
+        if (state.profileOpen && w?.available) ensureProfile(w);
+      });
+    });
     const togglePath = el.querySelector("[data-action='toggle-profile-path']");
     if (togglePath) {
       togglePath.addEventListener("click", () => {
@@ -390,16 +451,27 @@ export function createWorldsView(ctx) {
       });
     }
     el.querySelectorAll("[data-nav]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      const go = () => {
         const [ws, sub] = btn.dataset.nav.split(":");
         ctx.navigate(ws, sub);
-      });
+      };
+      btn.addEventListener("click", go);
+      if (btn.getAttribute("role") === "button") {
+        btn.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            go();
+          }
+        });
+      }
     });
     el.querySelectorAll("[data-modal-url]").forEach((btn) => {
-      btn.addEventListener("click", () => ctx.openModal(btn.dataset.modalTitle, btn.dataset.modalUrl));
+      btn.addEventListener("click", () => {
+        state.inspectMenuOpen = false;
+        ctx.openModal(btn.dataset.modalTitle, btn.dataset.modalUrl);
+      });
     });
-
-    if (state.profileData) {
+    if (state.profileOpen && state.profileData) {
       drawProfileCanvas(el.querySelector("#worlds-profile-canvas"), state.profileData);
     }
   }

@@ -1,4 +1,4 @@
-/* Workspace 2: Studio — Swiss Instrument Sub-Toolbar + Full-Bleed Spatial Stage (Explore · Compose · Drive) */
+/* Workspace 2: Studio — Sub-Toolbar + Full-Bleed Spatial Stage (Explore · Compose · Drive) */
 import {
   advanceDriveSession,
   createDriveSession,
@@ -20,6 +20,7 @@ export function createStudioView(ctx) {
     tick: 0,
     camera: "cockpit",
     scenario: "straight",
+    modelId: "human",
     lidarMode: null,
     lidarBusy: false,
     running: false,
@@ -32,13 +33,22 @@ export function createStudioView(ctx) {
     loopTimer: null,
     advancing: false,
     variation: {
-      lateralOffsets: "-2.0, 0.0, 2.0",
-      cutinLeadTime: "0.0, -0.5",
+      lateralOffsets: "0.0",
+      cutinLeadTime: "0.0",
       actorSpeedMps: 4.0,
       triggerGapM: 16.0,
       durationS: 10.0,
     },
   };
+
+  function allModels() {
+    return ctx.state.a1Caps?.models || [];
+  }
+
+  function selectedModel() {
+    if (!state.modelId || state.modelId === "human") return null;
+    return allModels().find((m) => m.id === state.modelId) || null;
+  }
 
   function stopDriveLoop() {
     state.running = false;
@@ -51,6 +61,9 @@ export function createStudioView(ctx) {
 
   async function destroySession() {
     stopDriveLoop();
+    state.frameUrl = null;
+    state.telemetry = null;
+    state.driveErr = null;
     if (state.sessionId) {
       const id = state.sessionId;
       state.sessionId = null;
@@ -65,10 +78,16 @@ export function createStudioView(ctx) {
     state.driveErr = null;
     render();
     try {
-      const s = await createDriveSession(w, {
+      const model = selectedModel();
+      const opts = {
         scenario: state.scenario,
         camera: state.camera,
-      });
+      };
+      if (model) {
+        opts.model_id = model.id;
+        opts.model_sha256 = model.sha256;
+      }
+      const s = await createDriveSession(w, opts);
       state.sessionId = s.session_id;
       state.runId = s.run_id;
       state.tick = s.tick || 0;
@@ -78,7 +97,7 @@ export function createStudioView(ctx) {
         expected_tick: state.tick,
       });
       applyStep(step0);
-      ctx.toast("已启动 10 Hz 同步闭环驾驶会话");
+      ctx.toast(`已启动 10 Hz 闭环驾驶（${model ? model.name : "人工 WASD"}）`);
     } catch (e) {
       state.driveErr = e.message;
       render();
@@ -116,21 +135,28 @@ export function createStudioView(ctx) {
     if (!state.sessionId || state.advancing) return;
     state.advancing = true;
     try {
-      const res = await advanceDriveSession(state.sessionId, {
+      const payload = {
         run_id: state.runId,
         expected_tick: state.tick,
-        control: currentControl(),
-      });
+      };
+      // Backend returns HTTP 409 if manual control is sent to a model-bound session.
+      if (!selectedModel()) {
+        payload.control = currentControl();
+      }
+      const res = await advanceDriveSession(state.sessionId, payload);
       applyStep(res);
-      if (res.terminated) {
+      if (res.terminated || res.terminal) {
         stopDriveLoop();
-        ctx.toast(`仿真终止：${res.termination_reason || "ended"}`);
-        updateDriveHud();
+        const reason = res.termination_reason || res.terminal || res.error || "ended";
+        state.driveErr = res.error ? `${reason}: ${res.error}` : null;
+        ctx.toast(`仿真终止：${reason}`);
+        render();
       }
     } catch (e) {
       state.driveErr = e.message;
       stopDriveLoop();
-      updateDriveHud();
+      ctx.toast(`推进失败：${e.message}`);
+      render();
     } finally {
       state.advancing = false;
     }
@@ -170,7 +196,7 @@ export function createStudioView(ctx) {
   window.addEventListener("keydown", (ev) => {
     if (ctx.state.workspace !== "studio" || state.mode !== "drive") return;
     if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
-    if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(ev.code)) {
+    if (!selectedModel() && ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(ev.code)) {
       state.keys.add(ev.code);
     } else if (ev.code === "Space" && state.sessionId) {
       ev.preventDefault();
@@ -178,7 +204,7 @@ export function createStudioView(ctx) {
       state.running = !state.paused;
       if (!state.paused) scheduleLoop();
       updateDriveHud();
-    } else if (ev.code === "KeyG") {
+    } else if (!selectedModel() && ev.code === "KeyG") {
       state.gear = state.gear === "forward" ? "reverse" : "forward";
       updateDriveHud();
     }
@@ -204,34 +230,61 @@ export function createStudioView(ctx) {
     const exploreUrl = w?.district ? `/district.html${embedQs}` : `/preview/index.html${embedQs}`;
     const composeUrl = `/traffic.html${embedQs}`;
 
+    const models = allModels();
+    const realModels = models.filter((m) => m.kind === "http_external");
+    const debugModels = models.filter((m) => m.kind !== "http_external" && m.id !== "human");
+    if (state.modelId !== "human" && !models.some((m) => m.id === state.modelId)) {
+      state.modelId = "human";
+    }
+    const activeModel = selectedModel();
+    const scenarioLabels = {
+      straight: "直行前车",
+      collision: "静止障碍",
+      solo: "单车自由",
+    };
+
     el.innerHTML = `
       <div class="te-subbar">
         <div style="display:flex;align-items:center;gap:12px">
           <div class="te-seg" role="tablist" aria-label="Studio 模式">
-            <button class="te-seg-btn ${state.mode === "explore" ? "active" : ""}" data-studio-mode="explore">01 Explore 漫游</button>
-            <button class="te-seg-btn ${state.mode === "compose" ? "active" : ""}" data-studio-mode="compose">02 Compose 编排</button>
-            <button class="te-seg-btn ${state.mode === "drive" ? "active" : ""}" data-studio-mode="drive">03 Drive 闭环驾驶</button>
+            <button class="te-seg-btn ${state.mode === "explore" ? "active" : ""}" data-studio-mode="explore">01 探索漫游</button>
+            <button class="te-seg-btn ${state.mode === "compose" ? "active" : ""}" data-studio-mode="compose">02 场景编排</button>
+            <button class="te-seg-btn ${state.mode === "drive" ? "active" : ""}" data-studio-mode="drive">03 闭环驾驶</button>
           </div>
           <span class="te-tag mono">${escapeHtml(w?.id || "—")}</span>
         </div>
 
-        <div style="display:flex;align-items:center;gap:8px">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           ${state.mode === "compose" ? `
             <button class="te-btn te-btn-sm ${state.drawerOpen ? "te-btn-dark" : ""}" data-action="toggle-drawer">
               <span>${state.drawerOpen ? "收起变体抽屉" : "展开变体抽屉"}</span>
             </button>
           ` : ""}
           ${state.mode === "drive" ? `
-            <select class="te-select" data-action="drive-camera" style="width:136px;height:29px;font-size:11.5px">
+            <select class="te-select" data-action="drive-model" aria-label="选择控制源" style="width:196px;height:29px;font-size:11.5px">
+              <option value="human" ${state.modelId === "human" ? "selected" : ""}>控制源：人工 WASD</option>
+              ${realModels.length ? `
+                <optgroup label="已挂载驾驶模型">
+                  ${realModels.map((m) => `<option value="${escapeHtml(m.id)}" ${state.modelId === m.id ? "selected" : ""}>模型：${escapeHtml(m.name || m.id)}</option>`).join("")}
+                </optgroup>
+              ` : ""}
+              ${debugModels.length ? `
+                <optgroup label="内置调试探针（非训练模型）">
+                  ${debugModels.map((m) => `<option value="${escapeHtml(m.id)}" ${state.modelId === m.id ? "selected" : ""}>探针：${escapeHtml(m.name || m.id)}</option>`).join("")}
+                </optgroup>
+              ` : ""}
+            </select>
+            <button class="te-btn te-btn-sm" data-action="refresh-models" title="刷新已挂载模型列表" style="padding:0 8px">↻</button>
+            <select class="te-select" data-action="drive-camera" style="width:128px;height:29px;font-size:11.5px">
               <option value="cockpit" ${state.camera === "cockpit" ? "selected" : ""}>前视任务相机</option>
               <option value="chase" ${state.camera === "chase" ? "selected" : ""}>车后跟拍</option>
             </select>
-            <select class="te-select" data-action="drive-scenario" style="width:116px;height:29px;font-size:11.5px">
+            <select class="te-select" data-action="drive-scenario" style="width:108px;height:29px;font-size:11.5px">
               <option value="straight" ${state.scenario === "straight" ? "selected" : ""}>直行前车</option>
               <option value="collision" ${state.scenario === "collision" ? "selected" : ""}>静止障碍</option>
               <option value="solo" ${state.scenario === "solo" ? "selected" : ""}>单车自由</option>
             </select>
-            <select class="te-select mono" data-action="drive-lidar-mode" aria-label="LiDAR 返回模型" style="width:172px;height:29px;font-size:11px" ${state.lidarBusy ? "disabled" : ""}>
+            <select class="te-select mono" data-action="drive-lidar-mode" aria-label="LiDAR 返回模型" style="width:162px;height:29px;font-size:11px" ${state.lidarBusy ? "disabled" : ""}>
               <option value="geometric" ${(state.lidarMode || ctx.state.status?.lidar?.mode || "geometric") === "geometric" ? "selected" : ""}>LiDAR: 几何</option>
               <option value="physical" ${(state.lidarMode || ctx.state.status?.lidar?.mode || "geometric") === "physical" ? "selected" : ""}>LiDAR: 物理+Raydrop</option>
             </select>
@@ -249,7 +302,7 @@ export function createStudioView(ctx) {
             <aside class="te-studio-drawer" aria-label="程序化变体配方">
               <div class="te-sec">
                 <div class="te-kicker"><span>VARIATIONS · 共享变体配方</span><span class="mono">SHARED</span></div>
-                <p class="te-desc">同一组参数同时驱动 <strong>Evaluate 批量评测</strong> 与 <strong>Synthesize 合成批产</strong>，确保评测与训练同源。</p>
+                <p class="te-desc">同一组参数同时带入 <strong>闭环评测</strong> 与 <strong>合成数据</strong>。</p>
               </div>
               <div class="te-sec">
                 <div class="te-kicker"><span>横向偏轨扫参 (m)</span><span class="mono">CSV</span></div>
@@ -273,8 +326,8 @@ export function createStudioView(ctx) {
                 <input class="te-input mono" type="number" step="1" data-var="durationS" value="${state.variation.durationS}">
               </div>
               <div class="te-sec" style="border-bottom:0">
-                <button class="te-btn te-btn-orange" data-action="send-eval"><span>带入 Evaluate 评测</span><span class="mono">03 →</span></button>
-                <button class="te-btn te-btn-dark" data-action="send-synth"><span>带入 Synthesize 批产</span><span class="mono">04 →</span></button>
+                <button class="te-btn te-btn-orange" data-action="send-eval"><span>带入闭环评测</span><span class="mono">03 →</span></button>
+                <button class="te-btn te-btn-dark" data-action="send-synth"><span>带入合成数据</span><span class="mono">04 →</span></button>
               </div>
             </aside>
           ` : ""}
@@ -283,26 +336,36 @@ export function createStudioView(ctx) {
             <div class="te-aperture">
               ${state.frameUrl
                 ? `<img id="studio-drive-img" src="${state.frameUrl}" alt="GPU 实时任务相机帧">`
-                : `<div class="te-sheet" style="max-width:440px">
+                : `<div class="te-sheet" style="max-width:460px">
                      <div class="te-sheet-head">
-                       <span>CLOSED-LOOP DRIVE · 10 HZ SYNCHRONOUS</span>
+                       <span>CLOSED-LOOP DRIVE · 10 HZ</span>
                        <span class="te-tag te-tag-orange">PHYSX + GPU</span>
                      </div>
                      <div class="te-sheet-body">
-                       <p class="te-desc">当前世界：<strong>${escapeHtml(w?.title || "—")}</strong>。点击启动创建 PhysX 物理引擎与任务相机同步闭环会话。</p>
-                       ${state.driveErr ? `<div class="te-tag te-tag-orange">${escapeHtml(state.driveErr)}</div>` : ""}
+                       <p class="te-desc">
+                         当前世界：<strong>${escapeHtml(w?.title || "—")}</strong><br>
+                         控制源：<strong>${escapeHtml(activeModel ? activeModel.name : "人工 WASD")}</strong> · 场景：<strong>${scenarioLabels[state.scenario] || state.scenario}</strong>
+                       </p>
+                       ${!realModels.length ? `<div class="te-hint-box">尚未挂载真实驾驶模型。如需在此直接挂模型试驾，请使用 <code>./studio.sh --with-models --port 8930</code> 启动。</div>` : ""}
+                       ${state.driveErr ? `<div class="te-hint-box warn">${escapeHtml(state.driveErr)}</div>` : ""}
                        <div class="te-btn-grid">
                          <button class="te-btn te-btn-orange" data-action="start-drive"><span>启动闭环会话</span><span class="mono">▶</span></button>
                          <button class="te-btn" data-action="open-legacy-drive"><span>完整录制页</span><span class="mono">↗</span></button>
                        </div>
                      </div>
                    </div>`}
-              <div class="te-aperture-badge mono">TASK CAMERA · ${state.camera.toUpperCase()} · ${state.scenario.toUpperCase()}</div>
+              <div class="te-aperture-badge mono">
+                ${escapeHtml(activeModel ? activeModel.name : "MANUAL")} · ${state.camera === "cockpit" ? "前视" : "跟拍"} · ${scenarioLabels[state.scenario] || state.scenario}
+              </div>
+              ${state.frameUrl && state.driveErr ? `<div class="te-aperture-rec mono">${escapeHtml(state.driveErr)}</div>` : ""}
             </div>
 
             <div class="te-deck">
               <div class="te-deck-cell">
-                <div class="te-kicker"><span>TRANSPORT</span><span class="mono">WASD · G · SPACE</span></div>
+                <div class="te-kicker">
+                  <span>TRANSPORT</span>
+                  <span class="mono">${activeModel ? "模型驾驶 · SPACE" : "WASD · G · SPACE"}</span>
+                </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
                   <button class="te-btn te-btn-sm te-btn-orange" data-action="start-drive">${state.sessionId ? "重置" : "启动"}</button>
                   <button class="te-btn te-btn-sm" data-action="toggle-play" ${!state.sessionId ? "disabled" : ""}>${state.paused ? "继续 (Space)" : "暂停 (Space)"}</button>
@@ -320,6 +383,7 @@ export function createStudioView(ctx) {
               <div class="te-deck-cell">
                 <div class="te-kicker"><span>CHASSIS & SENSOR</span><span id="hud-contact" class="te-tag te-tag-dark">READY</span></div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                  ${activeModel ? `<span class="te-tag te-tag-orange mono">${escapeHtml((activeModel.sensors || []).join("+").toUpperCase() || "BUS")}</span>` : ""}
                   <span class="te-tag mono">${escapeHtml((ctx.state.status?.physics?.collider_model || "compound").toUpperCase())}</span>
                   <span class="te-tag ${(state.lidarMode || ctx.state.status?.lidar?.mode) === "physical" ? "te-tag-orange" : ""} mono">LIDAR:${escapeHtml((state.lidarMode || ctx.state.status?.lidar?.mode || "geometric").toUpperCase())}</span>
                   <button class="te-btn te-btn-sm" data-action="open-legacy-drive"><span>录制台</span><span class="mono">↗</span></button>
@@ -348,9 +412,9 @@ export function createStudioView(ctx) {
       });
     });
     const sendEval = el.querySelector("[data-action='send-eval']");
-    if (sendEval) sendEval.addEventListener("click", () => { ctx.navigate("evaluate", "runs"); ctx.toast("已将变体参数带入 Evaluate"); });
+    if (sendEval) sendEval.addEventListener("click", () => { ctx.navigate("evaluate", "run"); ctx.toast("已将变体参数带入闭环评测"); });
     const sendSynth = el.querySelector("[data-action='send-synth']");
-    if (sendSynth) sendSynth.addEventListener("click", () => { ctx.navigate("synthesize"); ctx.toast("已将变体参数带入 Synthesize"); });
+    if (sendSynth) sendSynth.addEventListener("click", () => { ctx.navigate("synthesize"); ctx.toast("已将变体参数带入合成数据"); });
 
     el.querySelectorAll("[data-action='start-drive']").forEach((btn) => btn.addEventListener("click", () => startDriveSession()));
     el.querySelectorAll("[data-action='open-legacy-drive']").forEach((btn) => {
@@ -368,10 +432,26 @@ export function createStudioView(ctx) {
     }
     const stepBtn = el.querySelector("[data-action='step-once']");
     if (stepBtn) stepBtn.addEventListener("click", () => stepOnce());
+
+    const modelSel = el.querySelector("[data-action='drive-model']");
+    if (modelSel) {
+      modelSel.addEventListener("change", () => {
+        state.modelId = modelSel.value;
+        if (state.sessionId) startDriveSession();
+        else render();
+      });
+    }
+    const refBtn = el.querySelector("[data-action='refresh-models']");
+    if (refBtn) {
+      refBtn.addEventListener("click", async () => {
+        await ctx.refreshModels?.();
+        ctx.toast("已刷新模型列表");
+      });
+    }
     const camSel = el.querySelector("[data-action='drive-camera']");
-    if (camSel) camSel.addEventListener("change", () => { state.camera = camSel.value; if (state.sessionId) startDriveSession(); });
+    if (camSel) camSel.addEventListener("change", () => { state.camera = camSel.value; if (state.sessionId) startDriveSession(); else render(); });
     const scSel = el.querySelector("[data-action='drive-scenario']");
-    if (scSel) scSel.addEventListener("change", () => { state.scenario = scSel.value; if (state.sessionId) startDriveSession(); });
+    if (scSel) scSel.addEventListener("change", () => { state.scenario = scSel.value; if (state.sessionId) startDriveSession(); else render(); });
     const lmSel = el.querySelector("[data-action='drive-lidar-mode']");
     if (lmSel) {
       lmSel.addEventListener("change", async () => {

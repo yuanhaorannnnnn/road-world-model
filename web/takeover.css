@@ -53,7 +53,7 @@
 #take-tag{color:#051d30;background:#b4e4ff;z-index:1}
 #take-tag:after{background:#b4e4ff}
 #take-actions{min-height:43px;gap:11px}
-#take-actions button:not(#take-play):not(#take-step):not([data-input]):not(#take-auto):not(#take-manual){
+#take-actions button:not(#take-play):not(#take-step):not([data-input]){
   min-height:35px;padding-inline:13px;border-radius:22px
 }
 #take-play{width:43px;height:43px;padding:0}

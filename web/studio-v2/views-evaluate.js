@@ -1,12 +1,13 @@
-/* Workspace 3: Evaluate — Swiss Data Matrix for Model Hub, N×M×K Closed-Loop Batch Runs & Causal Forensics */
+/* Workspace 3: Evaluate — Clean 2-Tab Evaluation & Model Hub
+ * Tab 1 (default): 运行评测 — pick model(s), world(s), built-in scenario(s), run, inspect results & conditional divergence comparison.
+ * Tab 2: 模型库 — real mounted models vs debug probes, read-only sensor declarations, per-model anti-shortcut probe.
+ */
 import {
   cancelEvaluateJob,
   getEvaluateJob,
   listComparisons,
   listEvaluateJobs,
   probeModel,
-  runInputProbeExperiment,
-  runScanExperiment,
   runTransferSweep,
   submitEvaluateJob,
   worldQuery,
@@ -20,16 +21,35 @@ function fmtSec(v) {
   return v != null && Number.isFinite(Number(v)) ? `${Number(v).toFixed(2)} s` : "—";
 }
 
+function sensorTags(m) {
+  const list = Array.isArray(m?.sensors) ? m.sensors : [];
+  if (!list.length) return `<span class="te-tag">BUS</span>`;
+  return list.map((s) => `<span class="te-tag">${escapeHtml(String(s).toUpperCase())}</span>`).join("");
+}
+
+function verdictBadge(verdict) {
+  if (!verdict) return `<span class="te-tag">未体检</span>`;
+  if (verdict === "sensor_response") return `<span class="te-tag te-tag-dark">已响应传感器</span>`;
+  if (verdict === "shortcut_suspected") return `<span class="te-tag te-tag-orange">疑似未看传感器</span>`;
+  return `<span class="te-tag">结论待定</span>`;
+}
+
+const SCENARIO_META = [
+  { id: "straight", label: "直行跟驰", desc: "前车匀速直行，测试跟车与车道保持" },
+  { id: "cutin", label: "旁车切入", desc: "邻道车辆切入本道，测试制动与避让" },
+  { id: "collision", label: "静止障碍", desc: "前方静止目标，测试紧急刹停" },
+];
+
 export function createEvaluateView(ctx) {
   const state = {
-    tab: "models", // models | runs | compare
-    runningProbe: false,
-    probeType: "image",
+    tab: "run", // run | models
+    runningProbeId: null,
     probeResult: null,
     probeError: null,
     selectedWorlds: new Set(),
     selectedModels: new Set(),
-    selectedScenarios: new Set(["straight", "cutin"]),
+    selectedScenarios: new Set(["straight"]),
+    defaultsApplied: false,
     sweepPath: "heading",
     sweepOffsetM: 0.0,
     durationS: 6.0,
@@ -41,31 +61,49 @@ export function createEvaluateView(ctx) {
     matrixPollTimer: null,
     matrixJobs: [],
     comparisons: [],
-    compLoaded: false,
+    historyLoaded: false,
   };
 
+  function allModels() {
+    return (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
+  }
+
+  function splitModels() {
+    const models = allModels();
+    return {
+      real: models.filter((m) => m.kind === "http_external"),
+      debug: models.filter((m) => m.kind !== "http_external"),
+    };
+  }
+
   function ensureDefaults() {
-    if (!state.selectedWorlds.size && ctx.state.worlds?.length) {
-      for (const w of ctx.state.worlds.filter((x) => !x.visual_parent && x.available).slice(0, 3)) {
-        state.selectedWorlds.add(w.id);
+    const w = ctx.currentWorld();
+    if (!state.selectedWorlds.size && w?.available) {
+      state.selectedWorlds.add(w.visual_parent || w.id);
+    } else if (!state.selectedWorlds.size && ctx.state.worlds?.length) {
+      const first = ctx.state.worlds.find((x) => !x.visual_parent && x.available);
+      if (first) state.selectedWorlds.add(first.id);
+    }
+    const { real } = splitModels();
+    if (!state.defaultsApplied) {
+      if (real.length) {
+        state.selectedModels.add(real[0].id);
+        state.defaultsApplied = true;
       }
     }
-    const hubModels = (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
-    if (!state.selectedModels.size && hubModels.length) {
-      const externals = hubModels.filter((m) => m.kind === "http_external");
-      const picks = externals.length >= 2 ? externals.slice(0, 3) : hubModels.slice(0, 2);
-      for (const m of picks) state.selectedModels.add(m.id);
+    // Prune any model that is no longer mounted.
+    const validIds = new Set(allModels().map((m) => m.id));
+    for (const id of Array.from(state.selectedModels)) {
+      if (!validIds.has(id)) state.selectedModels.delete(id);
     }
   }
 
-  async function refreshComparisons() {
+  async function refreshHistory() {
     try {
       const data = await listComparisons();
       state.comparisons = Array.isArray(data) ? data : (data?.comparisons || data?.recent || []);
-      state.compLoaded = true;
     } catch {
       state.comparisons = ctx.state.catalog?.recent || [];
-      state.compLoaded = true;
     }
     if (ctx.state.a1Caps?.evalMatrix) {
       try {
@@ -78,39 +116,33 @@ export function createEvaluateView(ctx) {
         // optional
       }
     }
-    if (ctx.state.workspace === "evaluate" && (state.tab === "compare" || state.tab === "runs")) render();
+    state.historyLoaded = true;
+    if (ctx.state.workspace === "evaluate") render();
   }
 
-  async function runProbe(kind) {
+  async function runModelProbe(modelId) {
     const w = ctx.currentWorld();
-    if (!w?.available || state.runningProbe) return;
-    state.runningProbe = true;
+    if (!w?.available || state.runningProbeId) return;
+    const target = allModels().find((m) => m.id === modelId);
+    if (!target) return;
+    state.runningProbeId = modelId;
     state.probeError = null;
     state.probeResult = null;
     render();
     try {
-      let res;
-      if (kind === "hub" && ctx.state.a1Caps?.modelHub) {
-        const models = ctx.state.a1Caps.models || [];
-        const target = models.find((m) => m.id === state.probeType) || models.find((m) => m.id !== "human") || models[0];
-        if (!target) throw new Error("未找到可检模型");
-        res = await probeModel({
-          model_id: target.id,
-          sha256: target.sha256,
-          world_id: w.id,
-          world_version: w.version,
-        });
-      } else {
-        res = kind === "scan"
-          ? await runScanExperiment(w)
-          : await runInputProbeExperiment(w, state.probeType);
-      }
-      state.probeResult = { kind, world: w.title, data: res };
-      ctx.toast(res?.verdict ? `Model Hub 信号判定：${res.verdict}` : "信号通路反作弊自检完成");
+      const res = await probeModel({
+        model_id: target.id,
+        sha256: target.sha256,
+        world_id: w.id,
+        world_version: w.version,
+      });
+      state.probeResult = { model: target.name || target.id, world: w.title, data: res };
+      await ctx.refreshModels?.();
+      ctx.toast(`通路体检完成：${target.name || target.id} → ${res?.verdict || "done"}`);
     } catch (e) {
-      state.probeError = e.message;
+      state.probeError = `${target.name || target.id}：${e.message}`;
     } finally {
-      state.runningProbe = false;
+      state.runningProbeId = null;
       render();
     }
   }
@@ -123,14 +155,15 @@ export function createEvaluateView(ctx) {
         state.activeMatrixJob = detail;
         if (detail.status === "completed") {
           state.sweepRunning = false;
-          ctx.toast(`批量矩阵评测完成（${detail.counts?.completed ?? 0} 完成）`);
+          ctx.toast(`评测完成（${detail.counts?.completed ?? 0} 项完成）`);
+          refreshHistory();
         } else if (detail.status === "failed") {
           state.sweepRunning = false;
-          state.sweepError = detail.error || "matrix job failed";
-          ctx.toast(`批量评测失败：${state.sweepError}`);
+          state.sweepError = detail.error || "评测任务失败";
+          ctx.toast(`评测失败：${state.sweepError}`);
         } else if (detail.status === "cancelled") {
           state.sweepRunning = false;
-          ctx.toast("批量评测已取消");
+          ctx.toast("评测已取消");
         } else {
           pollMatrixJob(jobId);
         }
@@ -164,18 +197,18 @@ export function createEvaluateView(ctx) {
     try {
       if (ctx.state.a1Caps?.evalMatrix) {
         const allWorlds = ctx.state.worlds || [];
-        const allModels = ctx.state.a1Caps?.models || [];
+        const models = allModels();
         const worlds = worldIds
           .map((id) => allWorlds.find((w) => w.id === id))
           .filter(Boolean)
           .map((w) => ({ id: w.id, version: w.version }));
-        const models = Array.from(state.selectedModels)
-          .map((id) => allModels.find((m) => m.id === id))
+        const pickedModels = Array.from(state.selectedModels)
+          .map((id) => models.find((m) => m.id === id))
           .filter(Boolean)
           .map((m) => ({ id: m.id, sha256: m.sha256 }));
-        if (!models.length) throw new Error("请至少勾选一个被测模型");
+        if (!pickedModels.length) throw new Error("请先勾选至少一个模型");
         const scList = Array.from(state.selectedScenarios);
-        if (!scList.length) throw new Error("请至少勾选一个评测场景");
+        if (!scList.length) throw new Error("请先勾选至少一个内置场景");
         const v = ctx.state.sharedVariation || {};
         const scenarios = scList.map((sc) => ({
           id: `${sc}-${state.sweepPath}`,
@@ -188,11 +221,11 @@ export function createEvaluateView(ctx) {
           schema: "roadworld.eval-matrix.v1",
           worlds,
           scenarios,
-          models,
+          models: pickedModels,
           lidar_mode: state.lidarMode,
         });
         state.activeMatrixJob = job;
-        ctx.toast(`已提交 ${worlds.length}×${scenarios.length}×${models.length} 闭环矩阵任务`);
+        ctx.toast(`已发起 ${worlds.length * scenarios.length * pickedModels.length} 项闭环评测`);
         render();
         if (job.id) pollMatrixJob(job.id);
         return;
@@ -208,184 +241,13 @@ export function createEvaluateView(ctx) {
       });
       state.sweepResult = res;
       state.sweepRunning = false;
-      ctx.toast(`跨世界批量评测完成（${worldIds.length} 个世界）`);
+      ctx.toast(`评测完成（${worldIds.length} 个世界）`);
       render();
     } catch (e) {
       state.sweepError = e.message;
       state.sweepRunning = false;
       render();
     }
-  }
-
-  function renderLeftControls() {
-    const w = ctx.currentWorld();
-    const qs = worldQuery(w);
-    const a1Ready = Boolean(ctx.state.a1Caps?.modelHub);
-    const matrixReady = Boolean(ctx.state.a1Caps?.evalMatrix);
-
-    if (state.tab === "models") {
-      const hubModels = (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
-      if (a1Ready && hubModels.length && !hubModels.some((m) => m.id === state.probeType)) {
-        state.probeType = hubModels[0].id;
-      }
-      return `
-        <div class="te-sec">
-          <div class="te-kicker">
-            <span>ANTI-SHORTCUT PROBE</span>
-            <span class="te-tag ${a1Ready ? "te-tag-orange" : ""}">${a1Ready ? "MODEL HUB LIVE" : "BASELINE"}</span>
-          </div>
-          <p class="te-desc">在当前世界（<strong>${escapeHtml(w?.title || "—")}</strong>）执行 5 条件传感器干预，核验模型是否真正依赖相机/LiDAR 而非 Ego-Status 捷径。</p>
-          <select class="te-select" data-action="probe-type" aria-label="选择待检模型">
-            ${a1Ready && hubModels.length
-              ? hubModels.map((m) => `<option value="${escapeHtml(m.id)}" ${state.probeType === m.id ? "selected" : ""}>${escapeHtml(m.name)} (${escapeHtml(m.kind)})</option>`).join("")
-              : `<option value="image" ${state.probeType === "image" ? "selected" : ""}>亮度探针（相机图像通路）</option>
-                 <option value="scan" ${state.probeType === "scan" ? "selected" : ""}>扫描示例（LiDAR 通路）</option>`}
-          </select>
-          <button class="te-btn te-btn-orange" data-action="run-inputs-probe" ${state.runningProbe || !w?.available ? "disabled" : ""}>
-            <span>${state.runningProbe ? "执行 5 条件干预中…" : a1Ready ? "运行 Model Hub 5 条件自检" : "运行 5 组输入干预自检"}</span><span class="mono">▶</span>
-          </button>
-          <button class="te-btn" data-action="run-scan-probe" ${state.runningProbe || !w?.available ? "disabled" : ""}>
-            <span>运行 4 组扫描制动对照</span><span class="mono">→</span>
-          </button>
-          ${state.probeError ? `<div class="te-tag te-tag-orange">${escapeHtml(state.probeError)}</div>` : ""}
-        </div>
-
-        <div class="te-sec" style="border-bottom:0">
-          <div class="te-kicker"><span>EVALUATION PROTOCOL</span><span class="mono">STRICT</span></div>
-          <p class="te-desc">评测铁律：不以规则示例控制器冒充已训练驾驶模型；固定世界 SHA-256、物理步 10 ms 与 30 ms 执行延迟。</p>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
-            <span class="te-tag mono">COLLIDER: ${escapeHtml((ctx.state.status?.physics?.collider_model || "compound").toUpperCase())}</span>
-            <span class="te-tag mono">LIDAR: ${escapeHtml((ctx.state.status?.lidar?.mode || "geometric").toUpperCase())}</span>
-          </div>
-        </div>
-      `;
-    }
-
-    if (state.tab === "runs") {
-      ensureDefaults();
-      const worlds = (ctx.state.worlds || []).filter((x) => !x.visual_parent && x.available);
-      const models = (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
-      const totalCells =
-        state.selectedWorlds.size *
-        Math.max(1, state.selectedScenarios.size) *
-        Math.max(1, matrixReady ? state.selectedModels.size : 1);
-
-      return `
-        ${matrixReady ? `
-          <div class="te-sec">
-            <div class="te-kicker">
-              <span>01 / MODELS · 参评模型</span>
-              <span class="mono">${state.selectedModels.size} / ${models.length}</span>
-            </div>
-            <div class="te-check-list" style="max-height:145px;overflow-y:auto">
-              ${models.map((m) => `
-                <div class="te-check-item">
-                  <label>
-                    <input type="checkbox" data-pick-model="${escapeHtml(m.id)}" ${state.selectedModels.has(m.id) ? "checked" : ""}>
-                    <span>${escapeHtml(m.name || m.id)}</span>
-                  </label>
-                  <span class="mono" style="font-size:10px;color:var(--ink-2)">${escapeHtml(m.kind || "")}</span>
-                </div>
-              `).join("")}
-            </div>
-          </div>
-        ` : ""}
-
-        <div class="te-sec">
-          <div class="te-kicker">
-            <span>${matrixReady ? "02 / WORLDS · 目标世界" : "TARGET WORLDS · 批量矩阵"}</span>
-            <span class="mono">${state.selectedWorlds.size} / ${worlds.length}</span>
-          </div>
-          <div class="te-check-list" style="max-height:170px;overflow-y:auto">
-            ${worlds.map((item) => `
-              <div class="te-check-item">
-                <label>
-                  <input type="checkbox" data-pick-world="${escapeHtml(item.id)}" ${state.selectedWorlds.has(item.id) ? "checked" : ""}>
-                  <span>${escapeHtml(item.title)}</span>
-                </label>
-                <span class="mono" style="font-size:10.5px;color:var(--ink-2)">${escapeHtml(item.renderer || "")}</span>
-              </div>
-            `).join("")}
-          </div>
-        </div>
-
-        <div class="te-sec" style="border-bottom:0">
-          ${matrixReady ? `
-            <div class="te-kicker"><span>03 / SCENARIOS · 评测场景</span><span class="mono">${totalCells} CELLS</span></div>
-            <div class="te-check-list">
-              ${[
-                ["straight", "直行前车跟驰 (straight)"],
-                ["cutin", "旁车切入博弈 (cutin)"],
-                ["collision", "静止障碍避撞 (collision)"],
-              ].map(([k, lbl]) => `
-                <div class="te-check-item">
-                  <label>
-                    <input type="checkbox" data-pick-scenario="${k}" ${state.selectedScenarios.has(k) ? "checked" : ""}>
-                    <span>${lbl}</span>
-                  </label>
-                </div>
-              `).join("")}
-            </div>
-          ` : ""}
-          <div class="te-btn-grid">
-            <div>
-              <div class="te-kicker" style="margin-bottom:4px"><span>行驶参考线</span></div>
-              <select class="te-select" data-action="sweep-path">
-                <option value="heading" ${state.sweepPath === "heading" ? "selected" : ""}>沿起点航向</option>
-                <option value="route" ${state.sweepPath === "route" ? "selected" : ""}>沿参考轨迹</option>
-              </select>
-            </div>
-            <div>
-              <div class="te-kicker" style="margin-bottom:4px"><span>单次时长 s</span></div>
-              <input class="te-input mono" type="number" step="1" min="2" max="30" data-action="sweep-duration" value="${state.durationS}">
-            </div>
-          </div>
-          ${matrixReady ? `
-            <div>
-              <div class="te-kicker" style="margin-bottom:4px"><span>LiDAR 返回模型</span><span class="mono">B3</span></div>
-              <select class="te-select mono" data-action="sweep-lidar-mode">
-                <option value="geometric" ${state.lidarMode === "geometric" ? "selected" : ""}>geometric · 几何最近面</option>
-                <option value="physical" ${state.lidarMode === "physical" ? "selected" : ""}>physical · 材质反射+Raydrop</option>
-              </select>
-            </div>
-          ` : ""}
-          <button class="te-btn te-btn-orange" data-action="run-sweep" ${state.sweepRunning || !state.selectedWorlds.size ? "disabled" : ""}>
-            <span>${state.sweepRunning ? "批量执行中…" : matrixReady ? `发起 ${totalCells} 格闭环矩阵` : "发起跨世界批量评测"}</span><span class="mono">▶</span>
-          </button>
-          <button class="te-btn te-btn-sm" data-modal-title="高级跨世界评测队列" data-modal-url="/benchmark.html${qs}">
-            <span>高级评测计划队列</span><span class="mono">↗</span>
-          </button>
-          ${state.sweepError ? `<div class="te-tag te-tag-orange">${escapeHtml(state.sweepError)}</div>` : ""}
-        </div>
-      `;
-    }
-
-    return `
-      <div class="te-sec">
-        <div class="te-kicker"><span>CAUSAL FORENSICS · 1.3</span><span class="mono">CHAIN</span></div>
-        <p class="te-desc">追踪 <strong>传感器输入 → 模型指令 → +30 ms 执行延迟 → 物理后果</strong> 的首次差异链，输出离线断网可复核 HTML/ZIP 证据包。</p>
-        <button class="te-btn te-btn-orange" data-modal-title="反事实时间分支 · ${escapeHtml(w?.title || "")}" data-modal-url="/futures.html${qs}">
-          <span>打开反事实时间分支</span><span class="mono">↗</span>
-        </button>
-        <button class="te-btn" data-action="refresh-comp"><span>刷新矩阵与对照记录</span><span class="mono">↻</span></button>
-      </div>
-      ${state.matrixJobs.length ? `
-        <div class="te-sec" style="border-bottom:0">
-          <div class="te-kicker"><span>MATRIX JOBS · 历史矩阵</span><span class="mono">${state.matrixJobs.length}</span></div>
-          <div class="te-check-list">
-            ${state.matrixJobs.slice(0, 6).map((j) => `
-              <button class="te-world-row ${state.activeMatrixJob?.id === j.id ? "active" : ""}" style="padding:8px 10px" data-load-matrix="${escapeHtml(j.id)}">
-                <span class="te-row-idx mono">${escapeHtml(String(j.id).slice(0, 4))}</span>
-                <div style="min-width:0">
-                  <div class="te-row-title mono" style="font-size:11.5px">${escapeHtml(String(j.status || "").toUpperCase())}</div>
-                  <div class="te-row-sub mono">${j.completed ?? 0}/${j.total ?? 0} cells</div>
-                </div>
-              </button>
-            `).join("")}
-          </div>
-        </div>
-      ` : ""}
-    `;
   }
 
   function renderDivergenceCards(job) {
@@ -396,11 +258,10 @@ export function createEvaluateView(ctx) {
     return `
       <section class="te-sheet">
         <div class="te-sheet-head">
-          <span class="mono" style="font-weight:700">FIRST-DIVERGENCE CAUSAL CHAIN · 模型首次差异归因</span>
+          <span class="mono" style="font-weight:700">模型对比与首次差异归因</span>
           <div style="display:flex;gap:6px;align-items:center">
-            <span class="te-tag te-tag-orange">${divs.length} PAIRS</span>
+            <span class="te-tag te-tag-orange">${divs.length} 组对比</span>
             ${reportUrl ? `<a class="te-btn te-btn-sm te-btn-dark" href="${reportUrl}" target="_blank">离线归因 HTML</a>` : ""}
-            ${job.download ? `<a class="te-btn te-btn-sm" href="${job.download}">下载 ZIP</a>` : ""}
           </div>
         </div>
         <div class="te-sheet-body" style="gap:16px">
@@ -419,8 +280,8 @@ export function createEvaluateView(ctx) {
             <div style="display:flex;flex-direction:column;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line)">
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
                 <strong style="font-size:13.5px">${escapeHtml(d.world || ca.world || "—")} · ${escapeHtml(d.kind === "model" ? (ca.scenario || "—") : "场景反事实对照")}</strong>
-                <div style="display:flex;gap:6px;align-items:center">
-                  ${d.same_inputs_through_command ? `<span class="te-tag">SAME INPUT → DIFF CMD</span>` : ""}
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                  ${d.same_inputs_through_command ? `<span class="te-tag">同输入 → 不同指令</span>` : ""}
                   <span class="te-tag te-tag-dark">A: ${escapeHtml(labelA)}</span>
                   <span class="mono" style="font-size:11px">VS</span>
                   <span class="te-tag te-tag-orange">B: ${escapeHtml(labelB)}</span>
@@ -428,22 +289,22 @@ export function createEvaluateView(ctx) {
               </div>
               <div class="te-causal-grid mono">
                 <div class="te-causal-step">
-                  <div class="te-kicker"><span>01 INPUT DIFF</span></div>
+                  <div class="te-kicker"><span>01 首次输入差异</span></div>
                   <strong style="font-size:16px">${fmtSec(d.first_input_diff_s)}</strong>
                   <span style="font-size:10.5px;color:var(--ink-2)">${d.input_channels?.length ? d.input_channels.join(", ") : "同输入"}</span>
                 </div>
                 <div class="te-causal-step highlight">
-                  <div class="te-kicker"><span>02 COMMAND DIFF</span></div>
+                  <div class="te-kicker"><span>02 首次指令差异</span></div>
                   <strong style="font-size:16px">${fmtSec(d.first_command_diff_s)}</strong>
                   <span style="font-size:10.5px;opacity:0.84">${escapeHtml(cmdStr)}</span>
                 </div>
                 <div class="te-causal-step">
-                  <div class="te-kicker"><span>03 ACTUATION (+${d.actuator_delay_ms ?? 30}MS)</span></div>
+                  <div class="te-kicker"><span>03 执行生效 (+${d.actuator_delay_ms ?? 30}ms)</span></div>
                   <strong style="font-size:16px">${fmtSec(actT)}</strong>
                   <span style="font-size:10.5px;color:var(--ink-2)">${d.actuation_s != null ? "执行器实际生效" : "计划生效时刻"}</span>
                 </div>
                 <div class="te-causal-step">
-                  <div class="te-kicker"><span>04 PHYSICS OUTCOME</span></div>
+                  <div class="te-kicker"><span>04 物理后果</span></div>
                   <strong style="font-size:16px">${fmtSec(d.first_motion_diff_s)}</strong>
                   <span style="font-size:10.5px;color:var(--ink-2)">${escapeHtml(outStr || "运动分离")}</span>
                 </div>
@@ -468,116 +329,193 @@ export function createEvaluateView(ctx) {
     `;
   }
 
-  function renderRightContent() {
-    const st = ctx.state.status || {};
-    const activeProvider = st.control_source?.provider || st.components?.control_source?.provider || "manual";
-    const a1Ready = Boolean(ctx.state.a1Caps?.modelHub);
+  function renderRunLeft() {
+    ensureDefaults();
+    const w = ctx.currentWorld();
+    const qs = worldQuery(w);
+    const matrixReady = Boolean(ctx.state.a1Caps?.evalMatrix);
+    const curId = w?.visual_parent || w?.id;
+    const worlds = (ctx.state.worlds || [])
+      .filter((x) => !x.visual_parent && x.available)
+      .slice()
+      .sort((a, b) => {
+        if (a.id === curId) return -1;
+        if (b.id === curId) return 1;
+        return 0;
+      });
+    const { real, debug } = splitModels();
+    const mCount = matrixReady ? state.selectedModels.size : 1;
+    const wCount = state.selectedWorlds.size;
+    const sCount = matrixReady ? state.selectedScenarios.size : 1;
+    const totalCells = mCount * wCount * sCount;
 
-    if (state.tab === "models") {
-      const models = a1Ready && ctx.state.a1Caps.models.length
-        ? ctx.state.a1Caps.models.map((m) => ({
-            id: m.id,
-            name: m.name || m.id,
-            kind: m.kind || "plugin",
-            status: m.kind === "http_external" ? "HTTP LIVE" : m.id === "human" ? "HUMAN" : "REGISTERED",
-            sensors: Array.isArray(m.sensors) && m.sensors.length ? m.sensors.join(" · ").toUpperCase() : "BUS ONLY",
-            note: `v:${m.version || "1"} · sha256:${String(m.sha256 || "").slice(0, 12)}${m.endpoint ? ` · ${m.endpoint}` : ""}`,
-          }))
-        : [
-            {
-              id: "active-runtime",
-              name: `运行时控制源 (${activeProvider})`,
-              kind: activeProvider === "manual" ? "HUMAN" : "PLUGIN",
-              status: "ACTIVE",
-              sensors: "GPU CAM 10Hz · LIDAR 10Hz · BUS",
-              note: "由启动 --components 挂载；外部已训练模型可通过 --model-endpoint 挂载。",
-            },
-          ];
+    const modelRow = (m) => `
+      <div class="te-check-item" style="align-items:flex-start;gap:8px">
+        <label style="flex:1;min-width:0;align-items:flex-start">
+          <input type="checkbox" style="margin-top:3px" data-pick-model="${escapeHtml(m.id)}" ${state.selectedModels.has(m.id) ? "checked" : ""}>
+          <span style="display:flex;flex-direction:column;gap:3px;min-width:0">
+            <strong style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(m.name || m.id)}</strong>
+            <span style="display:flex;gap:4px;flex-wrap:wrap">${sensorTags(m)}</span>
+          </span>
+        </label>
+        <span class="mono" style="font-size:10px;color:var(--ink-2)">v${escapeHtml(m.version || "1")}</span>
+      </div>
+    `;
 
-      return `
-        <section class="te-sheet">
-          <div class="te-sheet-head">
-            <span class="mono" style="font-weight:700">01 / MODEL HUB · 被测算法与控制源</span>
-            <span class="te-tag ${a1Ready ? "te-tag-orange" : ""}">${a1Ready ? "MODEL HUB READY" : "BASELINE"}</span>
+    return `
+      ${matrixReady ? `
+        <div class="te-sec">
+          <div class="te-kicker">
+            <span>1. 选择模型</span>
+            <button class="te-btn te-btn-sm" data-action="refresh-models" style="height:22px;padding:0 7px;font-size:10.5px">↻ 刷新</button>
           </div>
-          <div style="overflow-x:auto">
-            <table class="te-table">
-              <thead>
-                <tr><th>ID</th><th>控制源 / 模型</th><th>传感器观测接口</th><th>状态</th><th>版本与摘要</th></tr>
-              </thead>
-              <tbody>
-                ${models.map((m) => `
-                  <tr>
-                    <td class="mono">${escapeHtml(m.id || "—")}</td>
-                    <td><strong>${escapeHtml(m.name)}</strong></td>
-                    <td class="mono" style="font-size:11px;color:var(--ink-2)">${escapeHtml(m.sensors || "—")}</td>
-                    <td><span class="te-tag ${m.status === "HTTP LIVE" ? "te-tag-orange" : m.status === "ACTIVE" ? "te-tag-dark" : ""}">${escapeHtml(m.status || m.kind || "READY")}</span></td>
-                    <td class="mono" style="color:var(--ink-2);font-size:11.5px">${escapeHtml(m.note || "")}</td>
-                  </tr>
-                `).join("")}
-              </tbody>
-            </table>
-          </div>
-        </section>
+          ${real.length ? `
+            <div class="te-check-list">${real.map(modelRow).join("")}</div>
+          ` : `
+            <div class="te-hint-box warn">
+              尚未挂载真实驾驶模型。请用 <code>./studio.sh --with-models --port 8930</code> 启动，或在「模型库」点击刷新。
+            </div>
+          `}
+          ${debug.length ? `
+            <details class="te-details" ${!real.length ? "" : ""}>
+              <summary>内置调试探针（非训练模型 · ${debug.length}）</summary>
+              <div class="te-details-body" style="padding:0">
+                <div class="te-check-list" style="border:0">${debug.map(modelRow).join("")}</div>
+              </div>
+            </details>
+          ` : ""}
+          <p class="te-desc" style="font-size:11px">传感器观测由模型自行声明（只读标签），无需手动重复配置。</p>
+        </div>
+      ` : ""}
 
-        <section class="te-sheet">
-          <div class="te-sheet-head">
-            <span class="mono" style="font-weight:700">02 / SIGNAL PROBE OUTPUT · 通路干预实证</span>
-            ${state.probeResult?.data?.verdict
-              ? `<span class="te-tag ${state.probeResult.data.verdict === "sensor_response" ? "te-tag-dark" : "te-tag-orange"}">${escapeHtml(state.probeResult.data.verdict.toUpperCase())}</span>`
-              : state.probeResult?.data?.id
-                ? `<a class="te-btn te-btn-sm" href="/api/comparisons/${encodeURIComponent(state.probeResult.data.id)}/review.html" target="_blank">下载离线复核 HTML</a>`
-                : `<span class="te-tag">STANDBY</span>`}
-          </div>
-          <div class="te-sheet-body">
-            ${state.probeResult
-              ? `<pre class="te-code">${escapeHtml(JSON.stringify(state.probeResult.data?.summary || state.probeResult.data, null, 2).slice(0, 2600))}</pre>`
-              : `<p class="te-desc">在左侧选择待检模型并运行 5 条件传感器干预，此处将展示首次控制指令差异、生效延迟与防捷径判定结论。</p>`}
-          </div>
-        </section>
-      `;
-    }
+      <div class="te-sec">
+        <div class="te-kicker">
+          <span>2. 选择地图</span>
+          <span class="mono">已选 ${wCount} / ${worlds.length}</span>
+        </div>
+        <div class="te-check-list" style="max-height:118px;overflow-y:auto">
+          ${worlds.map((item) => `
+            <div class="te-check-item">
+              <label>
+                <input type="checkbox" data-pick-world="${escapeHtml(item.id)}" ${state.selectedWorlds.has(item.id) ? "checked" : ""}>
+                <span>${escapeHtml(item.title)}</span>
+              </label>
+            </div>
+          `).join("")}
+        </div>
+      </div>
 
-    if (state.tab === "runs") {
-      const job = state.activeMatrixJob;
-      const cells = job?.cells || [];
-      const legacyRows = state.sweepResult?.results || state.sweepResult?.rows || [];
-      const counts = job?.counts || state.sweepResult?.counts;
+      ${matrixReady ? `
+        <div class="te-sec">
+          <div class="te-kicker">
+            <span>3. 内置测试场景</span>
+            <span class="mono">平台自带</span>
+          </div>
+          <div class="te-check-list">
+            ${SCENARIO_META.map((sc) => `
+              <div class="te-check-item" style="align-items:flex-start">
+                <label style="align-items:flex-start">
+                  <input type="checkbox" style="margin-top:3px" data-pick-scenario="${sc.id}" ${state.selectedScenarios.has(sc.id) ? "checked" : ""}>
+                  <span style="display:flex;flex-direction:column;gap:1px">
+                    <strong>${sc.label}</strong>
+                    <span style="font-size:11px;color:var(--ink-2)">${sc.desc}</span>
+                  </span>
+                </label>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
 
-      return `
+      <div class="te-sec" style="border-bottom:0">
+        <details class="te-details">
+          <summary>高级设置（参考线 / 时长 / LiDAR）</summary>
+          <div class="te-details-body">
+            <div class="te-btn-grid">
+              <div>
+                <div class="te-kicker" style="margin-bottom:4px"><span>行驶参考线</span></div>
+                <select class="te-select" data-action="sweep-path">
+                  <option value="heading" ${state.sweepPath === "heading" ? "selected" : ""}>沿起点航向</option>
+                  <option value="route" ${state.sweepPath === "route" ? "selected" : ""}>沿参考轨迹</option>
+                </select>
+              </div>
+              <div>
+                <div class="te-kicker" style="margin-bottom:4px"><span>单次时长 (s)</span></div>
+                <input class="te-input mono" type="number" step="1" min="2" max="30" data-action="sweep-duration" value="${state.durationS}">
+              </div>
+            </div>
+            ${matrixReady ? `
+              <div>
+                <div class="te-kicker" style="margin-bottom:4px"><span>LiDAR 返回模型</span></div>
+                <select class="te-select mono" data-action="sweep-lidar-mode">
+                  <option value="geometric" ${state.lidarMode === "geometric" ? "selected" : ""}>geometric · 几何最近面</option>
+                  <option value="physical" ${state.lidarMode === "physical" ? "selected" : ""}>physical · 材质反射+Raydrop</option>
+                </select>
+              </div>
+            ` : ""}
+            <button class="te-btn te-btn-sm" data-modal-title="高级跨世界评测队列" data-modal-url="/benchmark.html${qs}">
+              <span>打开高级评测队列</span><span class="mono">↗</span>
+            </button>
+          </div>
+        </details>
+      </div>
+
+      <div class="te-rail-foot">
+        <div class="te-kicker mono">
+          <span>${mCount} 模型 × ${wCount} 地图 × ${sCount} 场景</span>
+          <strong>${totalCells} 项</strong>
+        </div>
+        <button class="te-btn te-btn-orange" data-action="run-sweep" ${state.sweepRunning || totalCells === 0 ? "disabled" : ""}>
+          <span>${state.sweepRunning ? "评测执行中…" : "开始评测"}</span><span class="mono">▶</span>
+        </button>
+        ${state.sweepError ? `<div class="te-hint-box warn">${escapeHtml(state.sweepError)}</div>` : ""}
+      </div>
+    `;
+  }
+
+  function renderRunRight() {
+    const job = state.activeMatrixJob;
+    const cells = job?.cells || [];
+    const legacyRows = state.sweepResult?.results || state.sweepResult?.rows || [];
+    const counts = job?.counts || state.sweepResult?.counts;
+    const hasDivergences = Boolean(job?.divergences?.length);
+
+    return `
+      ${cells.length || job ? `
         <section class="te-sheet">
           <div class="te-sheet-head">
             <span class="mono" style="font-weight:700">
-              ${job ? `MATRIX JOB ${String(job.id).slice(0, 8).toUpperCase()} · ${String(job.status || "").toUpperCase()} (${job.completed ?? 0}/${job.total ?? 0})` : "BATCH EVALUATION MATRIX · 完成 / 中断 / 不支持严格分列"}
+              评测结果 · #${escapeHtml(String(job.id).slice(0, 8).toUpperCase())}（${job.completed ?? 0}/${job.total ?? 0}）
             </span>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-              ${job?.lidar_mode ? `<span class="te-tag ${job.lidar_mode === "physical" ? "te-tag-orange" : ""} mono">LIDAR:${escapeHtml(String(job.lidar_mode).toUpperCase())}</span>` : ""}
+              ${job.lidar_mode ? `<span class="te-tag ${job.lidar_mode === "physical" ? "te-tag-orange" : ""} mono">LIDAR:${escapeHtml(String(job.lidar_mode).toUpperCase())}</span>` : ""}
               ${counts ? `
-                <span class="te-tag te-tag-dark">COMPLETED ${counts.completed ?? 0}</span>
-                <span class="te-tag te-tag-orange">INTERRUPTED ${counts.interrupted ?? 0}</span>
-                <span class="te-tag">UNSUPPORTED ${counts.unsupported ?? 0}</span>
-              ` : `<span class="te-tag">AWAITING RUN</span>`}
-              ${job && ["queued", "running", "verifying"].includes(job.status) ? `<button class="te-btn te-btn-sm" data-action="cancel-matrix">取消</button>` : ""}
-              ${(job?.report || job?.report_url) ? `<a class="te-btn te-btn-sm te-btn-dark" href="${job.report || job.report_url}" target="_blank">离线归因 HTML</a>` : ""}
-              ${job?.download ? `<a class="te-btn te-btn-sm te-btn-orange" href="${job.download}">下载 ZIP</a>` : ""}
+                <span class="te-tag te-tag-dark">完成 ${counts.completed ?? 0}</span>
+                ${counts.interrupted ? `<span class="te-tag te-tag-orange">中断 ${counts.interrupted}</span>` : ""}
+                ${counts.unsupported ? `<span class="te-tag">不支持 ${counts.unsupported}</span>` : ""}
+              ` : `<span class="te-tag">${escapeHtml(String(job.status || "").toUpperCase())}</span>`}
+              ${["queued", "running", "verifying"].includes(job.status) ? `<button class="te-btn te-btn-sm" data-action="cancel-matrix">取消</button>` : ""}
+              ${(job.report || job.report_url) ? `<a class="te-btn te-btn-sm te-btn-dark" href="${job.report || job.report_url}" target="_blank">离线报告 HTML</a>` : ""}
+              ${job.download ? `<a class="te-btn te-btn-sm te-btn-orange" href="${job.download}">下载 ZIP</a>` : ""}
             </div>
           </div>
           ${cells.length ? `
             <div style="overflow-x:auto">
               <table class="te-table">
-                <thead><tr><th>世界</th><th>场景</th><th>模型</th><th>结果分类</th><th>行驶里程 / 最小车距</th><th>说明 / 终止原因</th></tr></thead>
+                <thead><tr><th>地图</th><th>场景</th><th>模型</th><th>状态</th><th>里程 / 最小车距</th><th>说明</th></tr></thead>
                 <tbody>
                   ${cells.map((c) => {
                     const stLabel = c.status || "interrupted";
+                    const stText = stLabel === "completed" ? "完成" : stLabel === "unsupported" ? "不支持" : stLabel === "running" ? "运行中" : "中断";
                     const cls = stLabel === "completed" ? "te-tag-dark" : stLabel === "unsupported" ? "" : "te-tag-orange";
                     const travel = c.travel_m ?? c.progress_m;
                     const gap = c.min_center_distance_m ?? c.min_gap_m;
                     return `
                       <tr>
                         <td><strong>${escapeHtml(c.world_title || c.world || c.world_id || "—")}</strong></td>
-                        <td class="mono">${escapeHtml(c.scenario || c.scenario_id || "—")}</td>
+                        <td>${escapeHtml(c.scenario || c.scenario_id || "—")}</td>
                         <td class="mono">${escapeHtml(c.model || c.model_id || "—")}</td>
-                        <td><span class="te-tag ${cls}">${escapeHtml(stLabel.toUpperCase())}</span></td>
+                        <td><span class="te-tag ${cls}">${stText}</span></td>
                         <td class="mono">${travel != null ? `${Number(travel).toFixed(1)} m` : "—"} / ${gap != null ? `${Number(gap).toFixed(2)} m` : "—"}</td>
                         <td style="color:var(--ink-2)">${escapeHtml(c.reason || c.terminal || c.error || "正常完成")}</td>
                       </tr>
@@ -586,111 +524,235 @@ export function createEvaluateView(ctx) {
                 </tbody>
               </table>
             </div>
-          ` : legacyRows.length ? `
-            <div style="overflow-x:auto">
-              <table class="te-table">
-                <thead><tr><th>世界</th><th>结果分类</th><th>触发时刻</th><th>说明 / 终止原因</th></tr></thead>
-                <tbody>
-                  ${legacyRows.map((r) => {
-                    const stLabel = r.status || (r.ok ? "completed" : "interrupted");
-                    const cls = stLabel === "completed" ? "te-tag-dark" : stLabel === "unsupported" ? "" : "te-tag-orange";
-                    return `
-                      <tr>
-                        <td><strong>${escapeHtml(r.title || r.world || "—")}</strong></td>
-                        <td><span class="te-tag ${cls}">${escapeHtml(stLabel.toUpperCase())}</span></td>
-                        <td class="mono">${fmtSec(r.trigger_time_s)}</td>
-                        <td style="color:var(--ink-2)">${escapeHtml(r.reason || r.error || "正常完成对照")}</td>
-                      </tr>
-                    `;
-                  }).join("")}
-                </tbody>
-              </table>
+          ` : `<div class="te-sheet-body"><p class="te-desc">任务正在初始化，请稍候…</p></div>`}
+          ${job.status === "completed" && !hasDivergences ? `
+            <div class="te-sheet-body" style="padding-top:10px;border-top:1px solid var(--line-soft)">
+              <div class="te-hint-box">单模型评测已完成。如需查看双模型因果对比，在左侧多勾选 1 个模型重新运行即可自动生成首次差异归因链。</div>
             </div>
-          ` : `
-            <div class="te-sheet-body">
-              <p class="te-desc">在左侧勾选参评模型、高保真世界与评测场景，发起正交批量评测。系统固定世界 SHA-256 与 10 ms 物理时钟，严格分列完成、中断与不支持样本，并自动生成模型间首次差异归因链。</p>
-            </div>
-          `}
+          ` : ""}
         </section>
-        ${job?.divergences?.length ? renderDivergenceCards(job) : ""}
-      `;
-    }
-
-    const items = state.comparisons || [];
-    return `
-      ${state.activeMatrixJob?.divergences?.length ? renderDivergenceCards(state.activeMatrixJob) : ""}
-      <section class="te-sheet">
-        <div class="te-sheet-head">
-          <span class="mono" style="font-weight:700">COUNTERFACTUAL COMPARISONS · 历史归因对照记录</span>
-          <span class="te-tag mono">${items.length} RECORDS</span>
-        </div>
-        ${items.length ? `
+      ` : legacyRows.length ? `
+        <section class="te-sheet">
+          <div class="te-sheet-head"><span class="mono" style="font-weight:700">评测结果</span></div>
           <div style="overflow-x:auto">
             <table class="te-table">
-              <thead><tr><th>编号 ID</th><th>世界</th><th>类型</th><th>操作</th></tr></thead>
+              <thead><tr><th>地图</th><th>状态</th><th>触发时刻</th><th>说明</th></tr></thead>
               <tbody>
-                ${items.map((c) => `
+                ${legacyRows.map((r) => `
+                  <tr>
+                    <td><strong>${escapeHtml(r.title || r.world || "—")}</strong></td>
+                    <td><span class="te-tag ${r.ok ? "te-tag-dark" : "te-tag-orange"}">${r.ok ? "完成" : "中断"}</span></td>
+                    <td class="mono">${fmtSec(r.trigger_time_s)}</td>
+                    <td style="color:var(--ink-2)">${escapeHtml(r.reason || r.error || "正常完成")}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ` : `
+        <section class="te-sheet">
+          <div class="te-sheet-head"><span class="mono" style="font-weight:700">准备就绪</span><span class="te-tag">3 步开始</span></div>
+          <div class="te-sheet-body">
+            <p class="te-desc">
+              1. 在左侧勾选 <strong>1 个或多个模型</strong>（模型自带传感器配置，无需重复设置）<br>
+              2. 选择 <strong>地图</strong> 与 <strong>内置测试场景</strong>（直行 / 切入 / 静止障碍）<br>
+              3. 点击左下角 <strong>「开始评测」</strong>。勾选 ≥ 2 个模型时，跑完会自动出现双模型对比归因。
+            </p>
+          </div>
+        </section>
+      `}
+
+      ${hasDivergences ? renderDivergenceCards(job) : ""}
+
+      ${state.matrixJobs.length ? `
+        <section class="te-sheet">
+          <div class="te-sheet-head">
+            <span class="mono" style="font-weight:700">历史评测记录</span>
+            <button class="te-btn te-btn-sm" data-action="refresh-history">↻ 刷新</button>
+          </div>
+          <div style="overflow-x:auto">
+            <table class="te-table">
+              <thead><tr><th>任务 ID</th><th>状态</th><th>进度</th><th>操作</th></tr></thead>
+              <tbody>
+                ${state.matrixJobs.slice(0, 10).map((j) => `
+                  <tr>
+                    <td class="mono">${escapeHtml(String(j.id).slice(0, 8).toUpperCase())}</td>
+                    <td><span class="te-tag ${j.status === "completed" ? "te-tag-dark" : ""}">${escapeHtml(String(j.status || "").toUpperCase())}</span></td>
+                    <td class="mono">${j.completed ?? 0} / ${j.total ?? 0}</td>
+                    <td><button class="te-btn te-btn-sm ${state.activeMatrixJob?.id === j.id ? "te-btn-dark" : ""}" data-load-matrix="${escapeHtml(j.id)}">查看结果</button></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ` : ""}
+
+      ${state.comparisons.length ? `
+        <details class="te-details">
+          <summary>历史对照回放记录（${state.comparisons.length}）</summary>
+          <div style="overflow-x:auto">
+            <table class="te-table">
+              <thead><tr><th>编号</th><th>地图</th><th>类型</th><th>操作</th></tr></thead>
+              <tbody>
+                ${state.comparisons.map((c) => `
                   <tr>
                     <td class="mono">${escapeHtml(c.id || "—")}</td>
                     <td><strong>${escapeHtml(c.world_title || c.world || "—")}</strong></td>
                     <td><span class="te-tag">${escapeHtml(c.kind || "comparison")}</span></td>
                     <td style="display:flex;gap:6px">
-                      <button class="te-btn te-btn-sm te-btn-dark" data-modal-title="归因复盘 · ${escapeHtml(c.id)}" data-modal-url="/replay.html?comparison=${encodeURIComponent(c.id)}">回放</button>
-                      <a class="te-btn te-btn-sm" href="/api/comparisons/${encodeURIComponent(c.id)}/review.html" target="_blank">离线 HTML</a>
+                      <button class="te-btn te-btn-sm te-btn-dark" data-modal-title="回放 · ${escapeHtml(c.id)}" data-modal-url="/replay.html?comparison=${encodeURIComponent(c.id)}">回放</button>
+                      <a class="te-btn te-btn-sm" href="/api/comparisons/${encodeURIComponent(c.id)}/review.html" target="_blank">HTML</a>
                     </td>
                   </tr>
                 `).join("")}
               </tbody>
             </table>
           </div>
+        </details>
+      ` : ""}
+    `;
+  }
+
+  function renderModelsLeft() {
+    const w = ctx.currentWorld();
+    const { real, debug } = splitModels();
+    return `
+      <div class="te-sec">
+        <div class="te-kicker"><span>模型库状态</span><span class="mono">${real.length} 真实 / ${debug.length} 探针</span></div>
+        <p class="te-desc">
+          右侧列出当前已注册的模型与调试探针。点击任意模型的 <strong>「通路体检」</strong>，会在当前地图（<strong>${escapeHtml(w?.title || "—")}</strong>）执行 5 条件传感器干预，确认模型真的在看相机 / LiDAR。
+        </p>
+        <button class="te-btn" data-action="refresh-models"><span>刷新模型列表</span><span class="mono">↻</span></button>
+        ${state.probeError ? `<div class="te-hint-box warn">${escapeHtml(state.probeError)}</div>` : ""}
+      </div>
+      <div class="te-sec" style="border-bottom:0">
+        <div class="te-kicker"><span>一键挂载本地模型</span><span class="mono">CLI</span></div>
+        <p class="te-desc" style="font-size:11.5px">在终端用下面命令启动，会自动拉起所有已下载的 GPU 驾驶模型并注册到此页：</p>
+        <pre class="te-code" style="font-size:10.5px">./studio.sh --with-models --port 8930</pre>
+      </div>
+    `;
+  }
+
+  function renderModelsRight() {
+    const w = ctx.currentWorld();
+    const { real, debug } = splitModels();
+    const tableRow = (m) => `
+      <tr>
+        <td>
+          <strong>${escapeHtml(m.name || m.id)}</strong>
+          <div class="mono" style="font-size:10.5px;color:var(--ink-2)">${escapeHtml(m.id)} · v${escapeHtml(m.version || "1")}</div>
+        </td>
+        <td><div style="display:flex;gap:4px;flex-wrap:wrap">${sensorTags(m)}</div></td>
+        <td>${verdictBadge(m.last_probe?.verdict)}</td>
+        <td class="mono" style="font-size:11px;color:var(--ink-2)">${escapeHtml(String(m.sha256 || "").slice(0, 12))}${m.endpoint ? `<br>${escapeHtml(m.endpoint)}` : ""}</td>
+        <td>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="te-btn te-btn-sm ${state.runningProbeId === m.id ? "te-btn-orange" : ""}" data-probe-model="${escapeHtml(m.id)}" ${Boolean(state.runningProbeId) || !w?.available ? "disabled" : ""}>
+              ${state.runningProbeId === m.id ? "体检中…" : "通路体检"}
+            </button>
+            ${m.last_probe ? `<button class="te-btn te-btn-sm" data-view-probe="${escapeHtml(m.id)}">查看</button>` : ""}
+          </div>
+        </td>
+      </tr>
+    `;
+
+    return `
+      <section class="te-sheet">
+        <div class="te-sheet-head">
+          <span class="mono" style="font-weight:700">已挂载驾驶模型</span>
+          <span class="te-tag ${real.length ? "te-tag-orange" : ""}">${real.length} ONLINE</span>
+        </div>
+        ${real.length ? `
+          <div style="overflow-x:auto">
+            <table class="te-table">
+              <thead><tr><th>模型</th><th>声明传感器</th><th>上次体检</th><th>摘要 / 端点</th><th>操作</th></tr></thead>
+              <tbody>${real.map(tableRow).join("")}</tbody>
+            </table>
+          </div>
         ` : `
           <div class="te-sheet-body">
-            <p class="te-desc">在「02 Runs」完成一次双模型批量评测后，此处会自动展示首次差异因果链、同机位分歧帧与离线证据包。</p>
+            <p class="te-desc">当前没有已挂载的外部驾驶模型。请运行 <code>./studio.sh --with-models --port 8930</code> 后点击左侧刷新。</p>
           </div>
         `}
       </section>
+
+      <details class="te-details" ${!real.length ? "open" : ""}>
+        <summary>内置调试探针（仅用于链路验证，非训练模型 · ${debug.length}）</summary>
+        <div style="overflow-x:auto">
+          <table class="te-table">
+            <thead><tr><th>探针</th><th>声明传感器</th><th>上次体检</th><th>摘要</th><th>操作</th></tr></thead>
+            <tbody>${debug.map(tableRow).join("")}</tbody>
+          </table>
+        </div>
+      </details>
+
+      ${state.probeResult ? `
+        <section class="te-sheet">
+          <div class="te-sheet-head">
+            <span class="mono" style="font-weight:700">体检结果 · ${escapeHtml(state.probeResult.model)} @ ${escapeHtml(state.probeResult.world || "—")}</span>
+            ${verdictBadge(state.probeResult.data?.verdict)}
+          </div>
+          <div class="te-sheet-body">
+            <pre class="te-code">${escapeHtml(JSON.stringify(state.probeResult.data?.summary || state.probeResult.data, null, 2).slice(0, 2600))}</pre>
+          </div>
+        </section>
+      ` : ""}
     `;
   }
 
   function setTab(t) {
-    if (["models", "runs", "compare"].includes(t)) state.tab = t;
-    if ((state.tab === "compare" || state.tab === "runs") && !state.compLoaded) refreshComparisons();
+    if (t === "models") state.tab = "models";
+    else state.tab = "run"; // normalize legacy "runs" / "compare"
+    if (state.tab === "run" && !state.historyLoaded) refreshHistory();
     render();
   }
 
   function render() {
     const el = document.getElementById("view-evaluate");
     if (!el) return;
+    if (state.tab === "run" && !state.historyLoaded) refreshHistory();
 
     el.innerHTML = `
       <div class="te-split">
         <aside class="te-rail" aria-label="评测控制台">
           <div class="te-sec">
-            <div class="te-kicker"><span>EVALUATE · 闭环评测中心</span><span class="te-tag te-tag-dark">CASE 1</span></div>
-            <h1 class="te-h1">算法闭环验证</h1>
+            <div class="te-kicker"><span>EVALUATE · 闭环评测</span><span class="te-tag te-tag-dark">CASE 1</span></div>
+            <h1 class="te-h1">闭环评测</h1>
             <div class="te-seg" role="tablist" aria-label="评测子视图">
-              <button class="te-seg-btn ${state.tab === "models" ? "active" : ""}" data-eval-tab="models">01 Models</button>
-              <button class="te-seg-btn ${state.tab === "runs" ? "active" : ""}" data-eval-tab="runs">02 Runs</button>
-              <button class="te-seg-btn ${state.tab === "compare" ? "active" : ""}" data-eval-tab="compare">03 Compare</button>
+              <button class="te-seg-btn ${state.tab === "run" ? "active" : ""}" data-eval-tab="run">运行评测</button>
+              <button class="te-seg-btn ${state.tab === "models" ? "active" : ""}" data-eval-tab="models">模型库</button>
             </div>
           </div>
-          ${renderLeftControls()}
+          ${state.tab === "run" ? renderRunLeft() : renderModelsLeft()}
         </aside>
 
-        <section class="te-work-scroll" aria-label="评测数据矩阵">
-          ${renderRightContent()}
+        <section class="te-work-scroll" aria-label="评测结果与模型库">
+          ${state.tab === "run" ? renderRunRight() : renderModelsRight()}
         </section>
       </div>
     `;
 
     el.querySelectorAll("[data-eval-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.evalTab)));
-    const pt = el.querySelector("[data-action='probe-type']");
-    if (pt) pt.addEventListener("change", () => { state.probeType = pt.value; });
-    const rip = el.querySelector("[data-action='run-inputs-probe']");
-    if (rip) rip.addEventListener("click", () => runProbe(ctx.state.a1Caps?.modelHub ? "hub" : "inputs"));
-    const rsp = el.querySelector("[data-action='run-scan-probe']");
-    if (rsp) rsp.addEventListener("click", () => runProbe("scan"));
-
+    el.querySelectorAll("[data-action='refresh-models']").forEach((b) => {
+      b.addEventListener("click", async () => {
+        await ctx.refreshModels?.();
+        ctx.toast("已刷新模型列表");
+      });
+    });
+    el.querySelectorAll("[data-probe-model]").forEach((b) => {
+      b.addEventListener("click", () => runModelProbe(b.dataset.probeModel));
+    });
+    el.querySelectorAll("[data-view-probe]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const m = allModels().find((x) => x.id === b.dataset.viewProbe);
+        if (m?.last_probe) {
+          state.probeResult = { model: m.name || m.id, world: m.last_probe.world, data: m.last_probe };
+          render();
+        }
+      });
+    });
     el.querySelectorAll("[data-pick-model]").forEach((chk) => {
       chk.addEventListener("change", () => {
         if (chk.checked) state.selectedModels.add(chk.dataset.pickModel);
@@ -715,15 +777,15 @@ export function createEvaluateView(ctx) {
     const sp = el.querySelector("[data-action='sweep-path']");
     if (sp) sp.addEventListener("change", () => { state.sweepPath = sp.value; });
     const sd = el.querySelector("[data-action='sweep-duration']");
-    if (sd) sd.addEventListener("input", () => { state.durationS = Number(sd.value) || 6.0; });
+    if (sd) sd.addEventListener("input", () => { state.durationS = Math.max(2, Math.min(30, Number(sd.value) || 6)); });
     const slm = el.querySelector("[data-action='sweep-lidar-mode']");
     if (slm) slm.addEventListener("change", () => { state.lidarMode = slm.value; });
     const rs = el.querySelector("[data-action='run-sweep']");
     if (rs) rs.addEventListener("click", () => runBatchEval());
     const cm = el.querySelector("[data-action='cancel-matrix']");
     if (cm) cm.addEventListener("click", () => cancelMatrix());
-    const rc = el.querySelector("[data-action='refresh-comp']");
-    if (rc) rc.addEventListener("click", () => refreshComparisons());
+    const rh = el.querySelector("[data-action='refresh-history']");
+    if (rh) rh.addEventListener("click", () => refreshHistory());
     el.querySelectorAll("[data-load-matrix]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         try {

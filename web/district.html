@@ -284,11 +284,7 @@
         <button id="take-play" data-icon="play" class="solid" title="开始或暂停 · 空格" aria-label="开始或暂停"></button>
         <button id="take-step" data-icon="next" title="前进一个控制周期 · 句号" aria-label="前进一个控制周期"></button>
         <output id="take-time"></output>
-        <div class="switch" id="take-modes" role="group" aria-label="驾驶方式">
-          <button id="take-auto" title="用当前车辆状态跟踪导引线 · C">自动循迹</button>
-          <button id="take-manual" title="用键盘驾驶 · WASD">手动驾驶</button>
-        </div>
-        <button id="take-brake" title="制动 1 秒，随后恢复循迹 · B">制动 1 s</button>
+        <button id="take-brake" title="制动 1 秒，随后恢复手动 · B">制动 1 s</button>
         <div id="take-inputs" role="group" aria-label="长按控制或使用键盘">
           <button data-input="a" aria-label="左转">A</button>
           <button data-input="w" aria-label="油门">W</button>
@@ -683,7 +679,7 @@
       <dt>空格</dt><dd>开始或暂停回放</dd>
       <dt>←　→</dt><dd>前后跳转。切入对照中每次 0.1 s</dd>
       <dt>1　2　3</dt><dd>跟车、前视、环视</dd>
-      <dt id="key-take" hidden>T</dt><dd id="hint-take" hidden>从全线回放接管。空格启停，句号单步，W 油门、S 制动、A D 转向。B 试刹 1 秒，C 恢复循迹。</dd>
+      <dt id="key-take" hidden>T</dt><dd id="hint-take" hidden>从全线回放进入手动接管。空格启停，句号单步，W 油门、S 制动、A D 转向。B 试刹 1 秒，Esc 暂停或返回回放。</dd>
       <dt>M</dt><dd>选择路段</dd>
       <dt>L</dt><dd>在重建街景中调节光照。方位从正北开始顺时针计量。</dd>
       <dt hidden id="key-building">I</dt><dd hidden id="hint-building">浏览建筑档案。街景暂停时也可双击建筑。展开档案后单击改选，左右键逐栋查看。定位后拖动可环绕楼体。</dd>
@@ -694,7 +690,7 @@
       <dt>Esc</dt><dd>关闭面板或恢复界面</dd>
     </dl>
     <p>回放使用已保存的运动轨迹。进入驾驶会在切入实验起点新开控制会话。实时街景与仿真相机使用不同的着色方式。</p>
-    <p id="take-tips" hidden>接管定位到当前画面之前最近的 50 ms 控制边界。车速按物理步计算，转向、油门与制动有 30 ms 执行延迟。自动循迹读取车辆状态，未使用相机或激光。浅蓝色车辆仅供同刻对照，不参与碰撞。暂停时试刹会自动演示 1 秒制动与 2.5 秒恢复。导出记录可在相同版本复跑。</p>
+    <p id="take-tips" hidden>接管定位到当前画面之前最近的 50 ms 控制边界，就绪后直接进入手动驾驶并暂停待命，按 WASD 即可开跑。车速按物理步计算，转向、油门与制动有 30 ms 执行延迟。浅蓝色车辆仅供同刻对照，不参与碰撞。导出记录可在相同版本复跑。</p>
   </div>
 </dialog>
 </body></html>

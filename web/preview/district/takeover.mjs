@@ -6,7 +6,7 @@ const set=(id,s)=>{const node=el(id); if(node.textContent!==s)node.textContent=s
 const pressed=(button,value)=>button.setAttribute("aria-pressed",String(!!value));
 const moment=seconds=>seconds.toFixed(2)+" s";
 const speed=v=>(v*3.6).toFixed(1);
-const controls=["play","step","brake","manual","auto"];
+const controls=["play","step","brake"];
 const notEditable=e=>!e.target.closest("input,select,textarea,a,dialog")&&!document.querySelector("dialog[open]");
 
 export function takeover(world,doc,track,actions,signal){
@@ -32,9 +32,7 @@ export function takeover(world,doc,track,actions,signal){
     if(!exists(a)||!a.ack?.ready)return;
     const live=a.ack;
     const p=live.pose;
-    const follow=a.mode==="reference";
     const original=track.at(p.seconds);
-    pressed(el("auto"),follow);pressed(el("manual"),a.mode==="manual");
     if(el("play").dataset.running!==String(a.running)){
       el("play").dataset.running=String(a.running);
       el("play").innerHTML=icon(a.running?"pause":"play");
@@ -56,8 +54,8 @@ export function takeover(world,doc,track,actions,signal){
       set("receipt","首次改动 "+moment(receipt.command_ms/1000)+" → "+label);
     }else set("receipt","复核了 "+Math.round(p.seconds*1000/live.timing_ms.physics).toLocaleString("zh-CN")+" 个物理步");
     el("card").dataset.warning=String(!!a.fault||!!live.first_unsupported_ms);
-    const hint=live.terminal?stopMessage(live.terminal):a.remaining?"试刹后恢复循迹":
-      follow?"跟踪导引线 · 按 WASD 接管":"W 油门 · S 制动 · AD 转向 · C 循迹";
+    const hint=live.terminal?stopMessage(live.terminal):a.remaining?"试刹后恢复手动":
+      "手动接管 · W 油门 · S 制动 · AD 转向 · 空格启停";
     const prefix=live.terminal?"":a.running?"运行中 · ":"已暂停 · ";
     set("state",a.fault||prefix+hint);
     for(const b of pads)b.disabled=!usable(a);
@@ -146,7 +144,7 @@ export function takeover(world,doc,track,actions,signal){
       accept(a,ack);
       a.origin=last.pose;
       a.changedAt=performance.now();
-      if(a.mode==="brake"&&!a.remaining)a.mode="reference";
+      if(a.mode==="brake"&&!a.remaining)a.mode="manual";
       if(ack.terminal||a.stopAt!==null&&ack.tick>=a.stopAt)pause();
       push(a);
     }catch(e){
@@ -159,7 +157,7 @@ export function takeover(world,doc,track,actions,signal){
         if(![last.tick,last.tick+1].includes(ack.tick))throw e;
         accept(a,ack);
         if(last.tick===ack.tick&&input.mode==="brake")a.remaining++;
-        if(a.mode==="brake"&&!a.remaining)a.mode="reference";
+        if(a.mode==="brake"&&!a.remaining)a.mode="manual";
         a.origin=null;push(a);
         actions.message("连接中断过，已同步状态并暂停。");
       }catch{
@@ -173,7 +171,7 @@ export function takeover(world,doc,track,actions,signal){
   }
   async function begin(at){
     if(active)end();
-    const a={at,id:null,running:false,rows:[],mode:"reference",remaining:0,stopAt:null,
+    const a={at,id:null,running:false,rows:[],mode:"manual",remaining:0,stopAt:null,
       pending:false,saving:false,steer:0,origin:null,ack:null,changedAt:0};
     active=a;
     actions.enter();
@@ -201,6 +199,7 @@ export function takeover(world,doc,track,actions,signal){
         accept(a,next);
       }
       if(a.ack.tick!==at||!a.ack.reference_match)throw Error("未能复现全部前序驾驶。");
+      a.steer=a.ack.pose.steer||0;
       root.dataset.live="ready";
       update(a);push(a);actions.invalidate();
     }catch(e){
@@ -257,8 +256,6 @@ export function takeover(world,doc,track,actions,signal){
   el("go").onclick=open;
   el("exit").onclick=el("cancel").onclick=end;
   el("play").onclick=play;
-  el("auto").onclick=()=>choose("reference");
-  el("manual").onclick=()=>choose("manual");
   el("brake").onclick=brake;
   el("step").onclick=()=>{if(!active?.running)advance();};
   el("retry").onclick=el("again").onclick=()=>{if(active)begin(active.at);};
@@ -281,7 +278,7 @@ export function takeover(world,doc,track,actions,signal){
   function handleKey(e,k){
     if(!active)return false;
     if(!notEditable(e))return true;
-    if(!["w","a","s","d"," ","c","b",".","escape"].includes(k))
+    if(!["w","a","s","d"," ","b",".","escape"].includes(k))
       return !["r","f","h","1","2","3"].includes(k);
     e.preventDefault();
     if(e.repeat)return true;
@@ -290,7 +287,6 @@ export function takeover(world,doc,track,actions,signal){
       else if(active.running)pause();
       else end();
     }else if(k===" ")play();
-    else if(k==="c")choose("reference");
     else if(k==="b")brake();
     else if(k==="."){if(!active.running)advance();}
     else drive(k,true);
