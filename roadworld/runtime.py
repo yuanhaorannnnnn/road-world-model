@@ -183,7 +183,7 @@ class Session:
     def __init__(self, engines, scenario="straight", view="chase", *, synchronous_mode=False, asynchronous_mode=False,
                  recording_root=None, editor=None, maneuver=None, sensors=True, on_physics_sample=None,
                  traffic=None, appearances=None, cutin_trigger_ms=None, initial_speed_mps=0.0,
-                 navigation=None, signals: SignalController | None = None, trace_window_s=None):
+                 navigation=None, signals: SignalController | None = None, trace_window_s=None, reactive_traffic=None):
         self.engines = engines
         self.synchronous_mode = synchronous_mode
         self.asynchronous_mode = asynchronous_mode
@@ -206,6 +206,14 @@ class Session:
         self.navigation = navigation if callable(navigation) else normalize_navigation(navigation)
         if signals is not None and not isinstance(signals, SignalController):
             raise RequestError("expected a SignalController")
+        self.reactive_traffic = reactive_traffic
+        if reactive_traffic is not None:
+            from .traffic_reactive import ReactiveTrafficSim
+            if traffic is not None or not isinstance(reactive_traffic, ReactiveTrafficSim):
+                raise RequestError("supply a ReactiveTrafficSim without a v1 plan")
+            if signals is not None and reactive_traffic.signals not in (None, signals):
+                raise RequestError("reactive traffic and session must share one signal controller")
+            signals = signals or reactive_traffic.signals
         self.signals = signals
         self.trace_window_s = TRACE_WINDOW_S if trace_window_s is None else math.ceil(
             number(trace_window_s, "trace_window_s", 1, MAX_SCENARIO_DURATION_S + 5)
@@ -250,6 +258,10 @@ class Session:
             prepare(ego, view_camera(ego, view))
 
     def _new_physics(self, scenario):
+        if self.reactive_traffic is not None:
+            from .traffic import ReactiveTraffic
+            actors = ReactiveTraffic.actors(self.reactive_traffic, scenario)
+            return self.engines.physics_factory(actors), actors
         if scenario=="traffic":
             from .traffic import placement
             if self.traffic_document is None:
@@ -328,7 +340,10 @@ class Session:
         self.requested = self.applied = NEUTRAL
         self.scenario_actors = actors
         self.traffic=None
-        if scenario=="traffic":
+        if self.reactive_traffic is not None:
+            from .traffic import ReactiveTraffic
+            self.traffic = ReactiveTraffic(self.reactive_traffic, self.signals)
+        elif scenario=="traffic":
             from .traffic import Traffic
             self.traffic=Traffic(self.traffic_document,actors,route=getattr(self.engines,"route",None))
         self.front_actor = actors[0] if actors else None
@@ -856,7 +871,7 @@ class Session:
             available = number(payload.get("available_time_s", now), "available_time_s", now, now + 1.0)
             actor_payload = payload.get("actor", {})
             fields(actor_payload, ("speed_mps", "lateral_offset_m"))
-            if actor_payload and self.scenario in ("editor", "cutin","traffic"):
+            if actor_payload and (self.traffic or self.scenario in ("editor", "cutin")):
                 raise RequestError("the scenario controls the lead vehicle")
             if actor_payload and self.front_actor is None:
                 raise RequestError("this scenario has no front actor to control")
@@ -1061,7 +1076,8 @@ class Session:
                 "create": {"scenario": self.scenario, "view": self.initial_view,
                            "synchronous_mode": self.synchronous_mode, "asynchronous_mode": self.asynchronous_mode,
                            **({"maneuver": self.maneuver} if self.scenario == "cutin" else {}),
-                           **({"traffic": self.traffic_document} if self.traffic else {}),
+                           **({"reactive_traffic": self.traffic.sim.to_document()} if self.reactive_traffic is not None
+                              else {"traffic": self.traffic_document} if self.traffic else {}),
                            **({"editor": self.editor} if self.scenario_result is not None else {})},
                 **({"scenario_result": self.scenario_result.copy()} if self.scenario_result is not None else {}),
                 "initial": self.initial_snapshot,

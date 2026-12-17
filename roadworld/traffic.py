@@ -536,3 +536,52 @@ def default_plan(engines, *, duration=8.0):
             )
             break
     return document(dict(schema=SCHEMA, name="多车跟驰", duration_s=duration, ego=ego, actors=actors))
+
+
+class ReactiveTraffic:
+    """Fixed-cast bridge to Session's kinematic targets and participant sensors."""
+
+    @staticmethod
+    def actors(plan, scenario):
+        if scenario not in ("straight", "solo", "traffic") or plan.respawn:
+            raise RequestError("reactive sessions require a fixed cast and straight, solo or traffic")
+        actors = []
+        for a in plan.initial.values():
+            if type(a.id) is not int or not 1 <= a.id <= 65535 or a.id == EGO_ID:
+                raise RequestError("reactive session actor requires a uint16 id other than zero or ego")
+            actors.append(ScenarioActor(a.id, (a.x_m, a.y_m, a.z_m + a.height_m / 2),
+                                        tuple(v / 2 for v in a.size_m), a.yaw_rad, a.speed_mps))
+        return tuple(actors)
+
+    def __init__(self, plan, signals):
+        self.sim = plan.from_document(plan.to_document())
+        self.sim.signals = signals
+        self.specs = {a.id: dict(id=a.id, kind=a.kind, size_m=list(a.size_m), paint="#466b7f", model="saloon")
+                      for a in self.sim.states.values()}
+
+    def snapshot(self, poses):
+        return {key: dict(poses[key], speed_mps=a.speed_mps, leader=a.leader_id, gap_m=a.gap_m,
+                          kind=a.kind, lane_id=a.lane_id, s_m=a.s_m)
+                for key, a in self.sim.states.items()}
+
+    def step(self, s, dt):
+        states = self.sim.step(dt, ego_state=s.vehicle, time_s=s.elapsed_ms / 1000)
+        # PhysX has no per-actor removal API. End before publishing a partial frame.
+        if len(states) != len(self.specs):
+            s.terminal = "scenario_complete"
+            s.journal["events"].append(dict(type="reactive_exit", time_s=s.elapsed_ms / 1000,
+                                            actors=sorted(self.specs.keys() - states.keys())))
+            return
+        for a in states.values():
+            if s.engines.height_at(a.x_m, a.y_m) is None:
+                return Traffic._reject(s, s.elapsed_ms + round(dt * 1000), a.id,
+                                       "traffic_outside_contact_domain", unsupported_xy_m=[a.x_m, a.y_m])
+        for a in states.values():
+            s.physics.set_actor_target(a.id, (a.x_m, a.y_m, a.z_m + a.height_m / 2), a.yaw_rad)
+        if s.front_actor:
+            s.actor_speed_mps = states[s.front_actor.id].speed_mps
+
+    def measure(self, s):
+        if s.engines.height_at(*s.vehicle["position"][:2]) is None:
+            s.terminal = "outside_contact_domain"
+            s.journal["events"].append(dict(type=s.terminal, time_s=s.elapsed_ms / 1000))
