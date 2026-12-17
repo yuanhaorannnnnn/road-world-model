@@ -72,3 +72,21 @@ OpenCV 4.10.0，按路径排序取各组 000–003，羽化关闭。三个后端
 `summary.json` 的 `backends.<name>` 含逐帧和汇总指标。MAE 与 SSIM 按可写像素加权，SSIM 取包围盒内的可写窗口中心。PSNR 从汇总 MSE 计算，上限 99 dB。接缝按四邻域跨界像素对计算平均通道绝对差，车辆边界另列。空域指标为 null。
 
 只有 `locked_intact` 为真、汇总 MAE 严格优于同批 pushpull 且没有 `seam_regression` 时，`default_enable_allowed` 才为真。缺少基线或有效像素时比较结果为 null。任一帧非全黑可写区的接缝梯度比输入高出 15% 以上即判回退。本次各组输入空洞均为全黑，该项未检验非黑场景。标志仅供离线筛选，不自动启用后端。
+
+## RTX 4090 `nvidia/difix_ref` 实测（2026-12-17）
+
+运行环境：单卡 RTX 4090，`.deps/repair-env`（`torch 2.4.0`、`diffusers 0.25.1`、`transformers 4.46.3`、`huggingface-hub 0.23.5`、`peft 0.13.2`），`HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1`，float16，单步推理（`timestep=199`、`guidance_scale=0.0`）。注意：`repair44` 样例未附独立 `conditioning.png`，故 `aligned` 组将 `reference.png` 用作条件图（`oracle` 敏感性诊断），并通过 `shifted_ref`（右移 32 px）与 `blank_ref`（全黑）做负对照。
+
+| 数据集 / 条件 | 后端 | MAE ↓ | PSNR dB ↑ | 锁定像素改动 | 吞吐 |
+|---|---|---:|---:|---:|---|
+| `arc-bay` aligned (4 帧, oracle ref) | pushpull | 20.174 | 17.415 | 0 | CPU |
+| | telea | 20.253 | 16.979 | 0 | CPU |
+| | hybrid_pushpull_telea | 19.348 | 17.581 | 0 | CPU |
+| | **difix_ref** | **16.540** | **18.630** | **0** | **~15.5 FPS** |
+| `arc-bay` shifted_ref (32 px 负对照) | difix_ref | 19.861 | 17.499 | 0 | ~15.5 FPS |
+| `arc-bay` blank_ref (全黑负对照) | difix_ref | 20.427 | 17.349 | 0 | ~15.5 FPS |
+| `Waymo 031` aligned (2 帧, oracle ref) | pushpull | 31.160 | 15.473 | 0 | CPU |
+| | telea | 25.880 | 16.226 | 0 | CPU |
+| | difix_ref | 27.620 | 16.175 | 0 | ~6.0 FPS |
+
+结论：所有锁定像素（`1/2/4`）均保持零改动；`difix_ref` 对条件图对齐高度敏感（`16.540` → `19.861` → `20.427`），无独立对齐参考图或使用全黑参考图时不优于 `pushpull`。因此生产离线蒸馏必须提供真实近邻干净校准视角，且默认保持关闭（受 NVIDIA 非商业研发许可约束）。
