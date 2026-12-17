@@ -1,0 +1,64 @@
+{
+  "city": "hk-island-north",
+  "mode": "full",
+  "corridor": {
+    "bbox_crs": "EPSG:2326",
+    "bbox": [
+      834000,
+      815400,
+      837500,
+      816600
+    ],
+    "target_length_m": 6000
+  },
+  "snapshot_utc": "2026-12-17T10:41:35.154600+00:00",
+  "catalog_sha256": {
+    "GridIdx_OBJ.csv": "3ad823d3527bc4bd91a760c038361a8c1590d1db1e347b20e81d4d8b0ca80f95"
+  },
+  "pland": {
+    "index": "https://pdmap.pland.gov.hk/PLANDWEB/public/3d_photo_realistic_models/OBJ/GridIdx_OBJ.csv",
+    "tiles": 66,
+    "license": "DATA.GOV.HK terms and individual PlanD, LandsD and CEDD notices",
+    "selection": "All 66 planned raw/*_OBJ.zip names matched FILE_URL rows in the pinned index. fetch_city_data already queues them. Transfer in progress at inspection, not proof of completion."
+  },
+  "manual": {
+    "LandsD iB1000": {
+      "catalog": "ib1000.json",
+      "status": "CKAN search not yet present at inspection. Verify publisher, release, terms and resource URL in result.results[].resources. If a portal is listed, select intersecting tiles there and retain receipts.",
+      "output": "Road polygons, directed carriageways, tram tracks and street furniture. Check coverage beyond bbox for a 5–7 km route."
+    },
+    "LandsD DOP5000": {
+      "catalog": "dop5000.json",
+      "status": "CKAN search not yet present at inspection. Verify publisher, release, terms and resource URL in result.results[].resources. If a portal is listed, select intersecting tiles there and retain receipts.",
+      "output": "RGB GeoTIFF"
+    },
+    "CEDD 2020 LiDAR": {
+      "catalog": "cedd.json",
+      "status": "CKAN search not yet present at inspection. Verify publisher, release, terms and resource URL in result.results[].resources. If a portal is listed, select intersecting tiles there and retain receipts.",
+      "output": "Classified LAS/LAZ with ground and building returns"
+    }
+  },
+  "resources": [
+    {
+      "file": "ib1000.json.ref",
+      "kind": "reference",
+      "url": "https://data.gov.hk/en-data/api/3/action/package_search?q=iB1000",
+      "description": "LandsD iB1000 discovery query from fetch_city_data, not a verified resource URL",
+      "license": "DATA.GOV.HK terms and individual PlanD, LandsD and CEDD notices"
+    },
+    {
+      "file": "dop5000.json.ref",
+      "kind": "reference",
+      "url": "https://data.gov.hk/en-data/api/3/action/package_search?q=DOP5000",
+      "description": "LandsD DOP5000 discovery query from fetch_city_data, not a verified resource URL",
+      "license": "DATA.GOV.HK terms and individual PlanD, LandsD and CEDD notices"
+    },
+    {
+      "file": "cedd.json.ref",
+      "kind": "reference",
+      "url": "https://data.gov.hk/en-data/api/3/action/package_search?q=LiDAR",
+      "description": "CEDD 2020 LiDAR discovery query from fetch_city_data, not a verified resource URL",
+      "license": "DATA.GOV.HK terms and individual PlanD, LandsD and CEDD notices"
+    }
+  ]
+}

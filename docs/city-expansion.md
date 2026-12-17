@@ -4,6 +4,8 @@
 
 ## 主机流程
 
+三城起始清单见 `examples/cities/selections/`。当前计划采用 [GIS 预处理](city-preparation.md) 输出的本地米制坐标。
+
 在仓库根目录运行。按需替换 `PY`，在隔离 worktree 中可以指向主仓库的 Python。把 `CITY` 依次设为 `hk-island-north`、`nyc-manhattan-west`、`sf-embarcadero`。
 
 ```bash
@@ -41,7 +43,7 @@ NYC/SF 首次下载的是目录查询和选片信息。按 `raw/*.json` 确认�
 
 ## roadworld.city-plan.v1
 
-以三个计划为字段示例。路径相对 `--data-root`，省略时相对计划文件。先裁剪到走廊，统一水平投影与垂直基准。美国两个 EPSG 的原生单位是 US survey foot，`origin_xy_m` 始终为米。默认生产输入 `frame: projected` 表示已经换算为米的投影坐标，`us-ft` 对 XYZ 乘 `1200/3937`，`local` 表示已平移。经纬度 GeoJSON 需先重投影。OBJ、CityGML、点云可分别设 `obj_frame`、`citygml_frame`、`lidar_frame`。编译器在 float64 中应用矩阵和减原点，输出右手 Z-up 米制坐标。
+以三个计划为字段示例。路径相对 `--data-root`，省略时相对计划文件。先裁剪到走廊，统一水平投影与垂直基准。美国两个 EPSG 的原生单位是 US survey foot，`origin_xy_m` 始终为米。输入 `frame: projected` 表示已经换算为米的投影坐标，`us-ft` 对 XYZ 乘 `1200/3937`，`local` 表示已平移。经纬度 GeoJSON 需先重投影。OBJ、CityGML、点云可分别设 `obj_frame`、`citygml_frame`、`lidar_frame`。编译器在 float64 中应用矩阵和减原点，输出右手 Z-up 米制坐标。
 
 - `centerline_json` 读 `{"frame":"local","points":[[-100,0,2],[100,0,2]],"width_m":12}` 或 XYZ 数组。用 iB1000、LION 或 CNN 选取一条有方向、连续、带高程的行车路线。全段长度按水平弧长检查，需 5000–7000 m。章节按里程均分。
 - `planimetrics_geojson` 和可选 `curbs_geojson` 支持 Polygon、带孔 MultiPolygon 和带 `width_m` 的线。将源字段归一到 `properties.kind` 的 `roadbed/curb/sidewalk/crosswalk/median/plaza`。全段要求六类齐全，路线仅经过路床和过街区域。高程由地面点插值，缺测点采用路线高程。路缘、人行道等相对抬升为估计值。单层稀疏网格无法表达同 XY 的上下层道路，须先选层。上限 400 万有效格、1 亿轴网格点，超限先裁剪或调 `spacing_m`。

@@ -1,0 +1,465 @@
+{
+  "city": "nyc-manhattan-west",
+  "mode": "full",
+  "corridor": {
+    "bbox_crs": "EPSG:4326",
+    "bbox": [
+      -74.024,
+      40.699,
+      -73.997,
+      40.758
+    ],
+    "target_length_m": 6000
+  },
+  "snapshot_utc": "2026-12-17T10:40:00.025895+00:00",
+  "catalog_sha256": {
+    "3dep.json": "7a7cc3d81c5d987ae0abcddd787af275c98d227f6f9637bf39744e93ea2b06de",
+    "citygml.json": "9062db1884014ad866a8b8a004923c1d9ca09ea40f7177bf97443121e32910a3",
+    "crosswalks.json": "9638af8a22894a7dd82d481f54f2a9c4977097c79b1826b2c3fb27d304204005",
+    "curbs.json": "ffe84d1d6f9a90a1dd8c81b29595d3d15b8863d52f6dd76a4339c24adffbfa50",
+    "lidar.json": "40784aed8930a94811179366d414e3fc8c0a2db32f056f6fc78b8b07dced222d",
+    "lights.json": "83da13cdd4adeaf785dd79befa1dd4fd69ffe606ddb9e3c07262fbf953739527",
+    "lion.json": "85ee58fcb6d63f5c0c99b3bef9b6f476bcf79a1c571beb4be5a2f76a9dc2d36c",
+    "medians.json": "edda4c48f9bc17b2b0738119e43307f253ec07e5e207d7cc6bd1a704606e1eff",
+    "ortho.json": "4cbfcb9585136498c43e8646029154300abe56df94be04dd79ba52a810b80a0e",
+    "planimetrics.json": "7c76ada4bcc6f67802d3006dfa401fc216e62c1eaa0fbb7c896e4e91c3eec5b1",
+    "plazas.json": "23be285f3a2005fb3d607071361b96b31f2f093c330698a4169c226dcda2d4cd",
+    "roadbeds.json": "b91bb7f54584cd71db0cd86411fbd8c39e6c6075d6b7490ab9ab3b94e8484aa9",
+    "sidewalks.json": "fdb064e4ec16f319d16020fc4237829a4d240c53347bf27c8d40915b6363c504",
+    "signals.json": "eca66b3e7eb038efdebaa34c070efb914849b5c821be2ff510d037a55849d4ab"
+  },
+  "pinning": "Catalog hashes and release timestamps identify the inspected snapshot. SODA exports are live. Check release drift before use, keep payload SHA-256 receipts. No per-dataset license field returned. Verify NYC Open Data and agency terms before redistribution.",
+  "datasets": {
+    "i36f-5ih7": {
+      "source": "planimetrics.json",
+      "title": "NYC Planimetric Database: Roadbed",
+      "agency": "Office of Technology and Innovation (OTI)",
+      "type": "dataset",
+      "data_updated_at": "2024-04-24T20:25:27.000Z",
+      "metadata_updated_at": "2025-12-10T16:04:06.000Z",
+      "page": "https://data.cityofnewyork.us/Transportation/NYC-Planimetric-Database-Roadbed/i36f-5ih7",
+      "geometry_type": "MultiPolygon"
+    },
+    "5xvt-8cbk": {
+      "source": "curbs.json",
+      "title": "NYC Planimetric Database: Curbs",
+      "agency": "Office of Technology and Innovation (OTI)",
+      "type": "dataset",
+      "data_updated_at": "2024-04-24T20:45:48.000Z",
+      "metadata_updated_at": "2025-12-10T16:06:02.000Z",
+      "page": "https://data.cityofnewyork.us/City-Government/NYC-Planimetric-Database-Curbs/5xvt-8cbk",
+      "geometry_type": "MultiLine"
+    },
+    "52n9-sdep": {
+      "source": "planimetrics.json",
+      "title": "NYC Planimetric Database: Sidewalk",
+      "agency": "Office of Technology and Innovation (OTI)",
+      "type": "dataset",
+      "data_updated_at": "2024-04-24T20:20:22.000Z",
+      "metadata_updated_at": "2025-12-10T16:00:16.000Z",
+      "page": "https://data.cityofnewyork.us/City-Government/NYC-Planimetric-Database-Sidewalk/52n9-sdep",
+      "geometry_type": "MultiPolygon"
+    },
+    "ees7-4ufv": {
+      "source": "medians.json",
+      "title": "NYC Planimetric Database: Median",
+      "agency": "Office of Technology and Innovation (OTI)",
+      "type": "dataset",
+      "data_updated_at": "2024-04-24T20:28:44.000Z",
+      "metadata_updated_at": "2025-12-10T16:28:48.000Z",
+      "page": "https://data.cityofnewyork.us/Transportation/NYC-Planimetric-Database-Median/ees7-4ufv",
+      "geometry_type": "MultiPolygon"
+    },
+    "k5k6-6jex": {
+      "source": "plazas.json",
+      "title": "NYC DOT Pedestrian Plazas - Polygon",
+      "agency": "Department of Transportation (DOT)",
+      "type": "dataset",
+      "data_updated_at": "2026-12-02T14:08:02.000Z",
+      "metadata_updated_at": "2026-12-02T14:07:59.000Z",
+      "page": "https://data.cityofnewyork.us/Transportation/NYC-DOT-Pedestrian-Plazas-Polygon/k5k6-6jex",
+      "geometry_type": "MultiPolygon"
+    },
+    "5zhs-2jue": {
+      "source": "citygml.json",
+      "title": "BUILDING",
+      "agency": "Office of Technology and Innovation (OTI)",
+      "type": "dataset",
+      "data_updated_at": "2026-12-13T22:12:39.000Z",
+      "metadata_updated_at": "2026-07-08T15:52:04.000Z",
+      "page": "https://data.cityofnewyork.us/City-Government/BUILDING/5zhs-2jue",
+      "geometry_type": "MultiPolygon"
+    },
+    "xc4v-ntf4": {
+      "source": "crosswalks.json",
+      "title": "VZV Leading Pedestrian Interval Signals",
+      "agency": "Department of Transportation (DOT)",
+      "type": "dataset",
+      "data_updated_at": "2026-12-01T11:37:46.000Z",
+      "metadata_updated_at": "2026-12-01T11:37:43.000Z",
+      "page": "https://data.cityofnewyork.us/Transportation/VZV-Leading-Pedestrian-Interval-Signals/xc4v-ntf4",
+      "geometry_type": "Point"
+    },
+    "uh2s-ftgh": {
+      "source": "crosswalks.json",
+      "title": "Raised Crosswalk Locations",
+      "agency": "Department of Transportation (DOT)",
+      "type": "dataset",
+      "data_updated_at": "2026-11-04T15:01:35.000Z",
+      "metadata_updated_at": "2026-11-04T15:01:33.000Z",
+      "page": "https://data.cityofnewyork.us/Transportation/Raised-Crosswalk-Locations/uh2s-ftgh",
+      "geometry_type": "Point"
+    },
+    "tnru-abg2": {
+      "source": "citygml.json",
+      "title": "3-D Building Model",
+      "agency": "Office of Technology and Innovation (OTI)",
+      "type": "href",
+      "data_updated_at": "2016-04-18T14:19:56.000Z",
+      "metadata_updated_at": "2023-03-02T16:34:57.000Z",
+      "page": "https://data.cityofnewyork.us/City-Government/3-D-Building-Model/tnru-abg2"
+    },
+    "2v4z-66xt": {
+      "source": "lion.json",
+      "title": "LION",
+      "agency": "Department of City Planning (DCP)",
+      "type": "file",
+      "data_updated_at": "2013-01-28T21:35:00.000Z",
+      "metadata_updated_at": "2026-11-02T20:13:18.000Z",
+      "page": "https://data.cityofnewyork.us/City-Government/LION/2v4z-66xt"
+    },
+    "7sc8-jtbz": {
+      "source": "lidar.json",
+      "title": "Topobathymetric LiDAR Data (2017)",
+      "agency": "Office of Technology and Innovation (OTI)",
+      "type": "href",
+      "data_updated_at": "2018-12-12T18:21:36.000Z",
+      "metadata_updated_at": "2025-09-11T14:11:49.000Z",
+      "page": "https://data.cityofnewyork.us/City-Government/Topobathymetric-LiDAR-Data-2017-/7sc8-jtbz"
+    },
+    "m4mp-ji5y": {
+      "source": "planimetrics.json",
+      "title": "NYC Planimetric Database: Public Plazas",
+      "agency": "Office of Technology and Innovation (OTI)",
+      "type": "map",
+      "data_updated_at": "2024-04-24T20:43:26.000Z",
+      "metadata_updated_at": "2024-04-26T21:01:05.000Z",
+      "page": "https://data.cityofnewyork.us/Transportation/NYC-Planimetric-Database-Public-Plazas/m4mp-ji5y"
+    },
+    "tbgj-tdd6": {
+      "source": "lights.json",
+      "title": "Mobile Telecommunications Franchise Pole Reservation Locations",
+      "agency": "Office of Technology and Innovation (OTI)",
+      "type": "dataset",
+      "data_updated_at": "2026-12-03T20:51:24.000Z",
+      "metadata_updated_at": "2026-12-03T20:51:16.000Z",
+      "page": "https://data.cityofnewyork.us/City-Government/Mobile-Telecommunications-Franchise-Pole-Reservati/tbgj-tdd6"
+    }
+  },
+  "manual": {
+    "lion": "2v4z-66xt is a file, not a SODA geometry layer. Select DCP LION 26c and extract the lion feature class.",
+    "plaza": "m4mp-ji5y is a map. Parent ue2e-9jm2 is named but geometry unverified. Using DOT polygons instead.",
+    "crosswalk": "uh2s-ftgh provides raised crossing points only. Obtain crosswalk polygons or surveyed lines with widths separately.",
+    "traffic_signal": "xc4v-ntf4 is limited to leading pedestrian interval intersections. Obtain a pole inventory for precise placement.",
+    "streetlight": "No DOT inventory verified. tbgj-tdd6 includes reserved telecom poles of mixed types. Do not use as a streetlight inventory.",
+    "ortho": "ortho.json returned zero. Select licensed OTI imagery manually, retain release and receipts.",
+    "citygml": "Check LoD, CRS, Z units and resolve references before use. Footprints are an alternative requiring a plan change.",
+    "lidar": "Only NY_New_York_CMGP_SANDY_LiDAR_15 selected from 3dep.json. Check coverage and classes 2/11 and 6. OTI 2017 (7sc8-jtbz) via tile finder is an alternative, do not mix epochs."
+  },
+  "resources": [
+    {
+      "file": "roadbed-0.geojson",
+      "socrata_id": "i36f-5ih7",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.699,
+        -73.997,
+        40.72
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "roadbed-1.geojson",
+      "socrata_id": "i36f-5ih7",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.718,
+        -73.997,
+        40.74
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "roadbed-2.geojson",
+      "socrata_id": "i36f-5ih7",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.738,
+        -73.997,
+        40.758
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "curb-0.geojson",
+      "socrata_id": "5xvt-8cbk",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.699,
+        -73.997,
+        40.72
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "curb-1.geojson",
+      "socrata_id": "5xvt-8cbk",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.718,
+        -73.997,
+        40.74
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "curb-2.geojson",
+      "socrata_id": "5xvt-8cbk",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.738,
+        -73.997,
+        40.758
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "sidewalk-0.geojson",
+      "socrata_id": "52n9-sdep",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.699,
+        -73.997,
+        40.72
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "sidewalk-1.geojson",
+      "socrata_id": "52n9-sdep",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.718,
+        -73.997,
+        40.74
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "sidewalk-2.geojson",
+      "socrata_id": "52n9-sdep",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.738,
+        -73.997,
+        40.758
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "median-0.geojson",
+      "socrata_id": "ees7-4ufv",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.699,
+        -73.997,
+        40.758
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "plaza-0.geojson",
+      "socrata_id": "k5k6-6jex",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.699,
+        -73.997,
+        40.758
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "footprints-0.geojson",
+      "socrata_id": "5zhs-2jue",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.699,
+        -73.997,
+        40.72
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "footprints-1.geojson",
+      "socrata_id": "5zhs-2jue",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.718,
+        -73.997,
+        40.74
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "footprints-2.geojson",
+      "socrata_id": "5zhs-2jue",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.738,
+        -73.997,
+        40.758
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "traffic_signal-0.geojson",
+      "socrata_id": "xc4v-ntf4",
+      "geometry": "the_geom",
+      "bbox": [
+        -74.024,
+        40.699,
+        -73.997,
+        40.758
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "raised_crosswalk_points-0.geojson",
+      "socrata_id": "uh2s-ftgh",
+      "geometry": "wkt_geometry",
+      "bbox": [
+        -74.024,
+        40.699,
+        -73.997,
+        40.758
+      ],
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "DA_WISE_GML.zip",
+      "url": "https://s-media.nyc.gov/agencies/oti/DA_WISE_GML.zip",
+      "catalog_id": "tnru-abg2",
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "lion-26c.ref",
+      "kind": "reference",
+      "url": "https://www.nyc.gov/content/planning/pages/resources/datasets/lion",
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "oti-tiles.ref",
+      "kind": "reference",
+      "url": "https://finder.nyc.gov/orthoimagery",
+      "license": "NYC Open Data terms + agency notices (license absent in catalog)"
+    },
+    {
+      "file": "USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL820045.laz",
+      "url": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/NY_New_York_CMGP_SANDY_LiDAR_15/NY_CMPG_2013/LAZ/USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL820045.laz",
+      "source_id": "64ac25e6d34e70357a28d469",
+      "published": "2015-04-14",
+      "license": "USGS 3DEP, retain source attribution and check tile metadata"
+    },
+    {
+      "file": "USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL820060.laz",
+      "url": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/NY_New_York_CMGP_SANDY_LiDAR_15/NY_CMPG_2013/LAZ/USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL820060.laz",
+      "source_id": "64ac26ced34e70357a28d6d3",
+      "published": "2015-04-14",
+      "license": "USGS 3DEP, retain source attribution and check tile metadata"
+    },
+    {
+      "file": "USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL820075.laz",
+      "url": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/NY_New_York_CMGP_SANDY_LiDAR_15/NY_CMPG_2013/LAZ/USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL820075.laz",
+      "source_id": "64ac26cbd34e70357a28d6d1",
+      "published": "2015-04-14",
+      "license": "USGS 3DEP, retain source attribution and check tile metadata"
+    },
+    {
+      "file": "USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL820090.laz",
+      "url": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/NY_New_York_CMGP_SANDY_LiDAR_15/NY_CMPG_2013/LAZ/USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL820090.laz",
+      "source_id": "64ac26cbd34e70357a28d6cf",
+      "published": "2015-04-14",
+      "license": "USGS 3DEP, retain source attribution and check tile metadata"
+    },
+    {
+      "file": "USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL820105.laz",
+      "url": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/NY_New_York_CMGP_SANDY_LiDAR_15/NY_CMPG_2013/LAZ/USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL820105.laz",
+      "source_id": "64ac26cad34e70357a28d6cd",
+      "published": "2015-04-14",
+      "license": "USGS 3DEP, retain source attribution and check tile metadata"
+    },
+    {
+      "file": "USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL820120.laz",
+      "url": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/NY_New_York_CMGP_SANDY_LiDAR_15/NY_CMPG_2013/LAZ/USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL820120.laz",
+      "source_id": "64ac26c9d34e70357a28d6cb",
+      "published": "2015-04-14",
+      "license": "USGS 3DEP, retain source attribution and check tile metadata"
+    },
+    {
+      "file": "USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL835045.laz",
+      "url": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/NY_New_York_CMGP_SANDY_LiDAR_15/NY_CMPG_2013/LAZ/USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL835045.laz",
+      "source_id": "64ac26c6d34e70357a28d6bf",
+      "published": "2015-04-14",
+      "license": "USGS 3DEP, retain source attribution and check tile metadata"
+    },
+    {
+      "file": "USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL835060.laz",
+      "url": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/NY_New_York_CMGP_SANDY_LiDAR_15/NY_CMPG_2013/LAZ/USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL835060.laz",
+      "source_id": "64ac26c5d34e70357a28d6bd",
+      "published": "2015-04-14",
+      "license": "USGS 3DEP, retain source attribution and check tile metadata"
+    },
+    {
+      "file": "USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL835075.laz",
+      "url": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/NY_New_York_CMGP_SANDY_LiDAR_15/NY_CMPG_2013/LAZ/USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL835075.laz",
+      "source_id": "64ac26c8d34e70357a28d6c9",
+      "published": "2015-04-14",
+      "license": "USGS 3DEP, retain source attribution and check tile metadata"
+    },
+    {
+      "file": "USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL835090.laz",
+      "url": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/NY_New_York_CMGP_SANDY_LiDAR_15/NY_CMPG_2013/LAZ/USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL835090.laz",
+      "source_id": "64ac26c4d34e70357a28d6bb",
+      "published": "2015-04-14",
+      "license": "USGS 3DEP, retain source attribution and check tile metadata"
+    },
+    {
+      "file": "USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL835105.laz",
+      "url": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/NY_New_York_CMGP_SANDY_LiDAR_15/NY_CMPG_2013/LAZ/USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL835105.laz",
+      "source_id": "64ac26c3d34e70357a28d6b9",
+      "published": "2015-04-14",
+      "license": "USGS 3DEP, retain source attribution and check tile metadata"
+    },
+    {
+      "file": "USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL835120.laz",
+      "url": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/NY_New_York_CMGP_SANDY_LiDAR_15/NY_CMPG_2013/LAZ/USGS_LPC_NY_New_York_CMGP_SANDY_LiDAR_15_18TWL835120.laz",
+      "source_id": "64ac26c2d34e70357a28d6b7",
+      "published": "2015-04-14",
+      "license": "USGS 3DEP, retain source attribution and check tile metadata"
+    }
+  ]
+}

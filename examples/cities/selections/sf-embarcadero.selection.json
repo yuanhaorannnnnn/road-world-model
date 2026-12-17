@@ -1,0 +1,80 @@
+{
+  "city": "sf-embarcadero",
+  "mode": "full",
+  "corridor": {
+    "bbox_crs": "EPSG:4326",
+    "bbox": [
+      -122.428,
+      37.769,
+      -122.381,
+      37.813
+    ],
+    "target_length_m": 6000
+  },
+  "snapshot_utc": "2026-12-17T10:41:24.162837+00:00",
+  "catalog_sha256": {
+    "bay-delta.json": "4737fdc87b4d60128f2c243d394995e3d3ecfd117d286e579d0fe885396a0f87",
+    "cnn.json": "3f011f35ba5cd701af0a0c7ede976fd2925a8049c3d0842cf6407e971702c4d3",
+    "footprints.json": "4cbfcb9585136498c43e8646029154300abe56df94be04dd79ba52a810b80a0e",
+    "ortho.json": "2842cf7770b2048e8e8e9fe7ca3b65b6045678cc8ee1fa1d083845907b6de843",
+    "signals.json": "01fc67c5b7a7ee5b37c1f54fb64ed0c13637e875b9ae98476e58beee00d48669",
+    "tram.json": "ba0411f6733ad9b1f5bc9b74f0877cfb31f7fe70eea0405c197b871ed8666508"
+  },
+  "manual": {
+    "Streets CNN": {
+      "catalog": "cnn.json",
+      "results": 0,
+      "query": "https://api.us.socrata.com/api/catalog/v1?domains=data.sfgov.org&q=Street+Centerlines&limit=20",
+      "status": "No ID, geometry or license verified. Locate the official DataSF release and check API fields and terms before export."
+    },
+    "Building Footprints": {
+      "catalog": "footprints.json",
+      "results": 0,
+      "query": "https://api.us.socrata.com/api/catalog/v1?domains=data.sfgov.org&q=Building+Footprints&limit=20",
+      "status": "No ID, geometry or license verified. Locate the official DataSF release and check API fields and terms before export."
+    },
+    "SFMTA Traffic Signals": {
+      "catalog": "signals.json",
+      "results": 0,
+      "query": "https://api.us.socrata.com/api/catalog/v1?domains=data.sfgov.org&q=Traffic+Signals&limit=20",
+      "status": "No ID, geometry or license verified. Locate the official DataSF release and check API fields and terms before export."
+    },
+    "Muni routes (isolate F Market & Wharves, confirm track alignment)": {
+      "catalog": "tram.json",
+      "results": 0,
+      "query": "https://api.us.socrata.com/api/catalog/v1?domains=data.sfgov.org&q=Muni+Routes&limit=20",
+      "status": "No ID, geometry or license verified. Locate the official DataSF release and check API fields and terms before export."
+    },
+    "Orthophoto": {
+      "catalog": "ortho.json",
+      "results": 0,
+      "query": "https://api.us.socrata.com/api/catalog/v1?domains=data.sfgov.org&q=Orthophoto&limit=20",
+      "status": "No ID, geometry or license verified. Locate the official DataSF release and check API fields and terms before export."
+    }
+  },
+  "lidar": {
+    "name": "2025 Lidar: San Francisco Bay - Delta Estuary, CA",
+    "NOAAID": "14673",
+    "dates": "2025-08-22 / 2025-10-06",
+    "horizontal": "EPSG:6339",
+    "vertical": "EPSG:5703",
+    "catalog": "https://portal.opentopography.org/API/otCatalog?minx=-122.428&miny=37.769&maxx=-122.381&maxy=37.813&productFormat=PointCloud&outputFormat=JSON&include_federated=true",
+    "instructions": "NOAA Data Access Viewer: locate NOAAID 14673, verify QL1 and CC0 in release metadata (not stated in otCatalog), draw corridor bbox and export classified LAZ. Retain export receipts. No direct tile URL in catalog."
+  },
+  "resources": [
+    {
+      "file": "datasf.ref",
+      "kind": "reference",
+      "url": "https://data.sfgov.org/",
+      "description": "DataSF discovery portal only",
+      "license": "Check individual DataSF dataset terms"
+    },
+    {
+      "file": "noaa-14673.ref",
+      "kind": "reference",
+      "url": "https://coast.noaa.gov/dataviewer/",
+      "description": "2025 Lidar: San Francisco Bay - Delta Estuary, CA (NOAAID 14673)",
+      "license": "CC0 per plan for 2025 Bay-Delta QL1 only, confirm on export"
+    }
+  ]
+}

@@ -33,7 +33,7 @@
   "voxel_m": 0.25,
   "lidar_radius_m": 100,
   "inputs": {
-    "frame": "projected",
+    "frame": "local",
     "centerline_json": "prepared/centerline.json",
     "obj_tiles": [
       "raw/tile_19_25_OBJ.zip",
@@ -108,10 +108,12 @@
       "prepared/lidar/*"
     ],
     "ortho": {
-      "path": "prepared/ortho.tif"
+      "path": "prepared/ortho.tif",
+      "frame": "local"
     },
     "sources_meta": "sources.meta.json",
-    "tramways_geojson": "prepared/tramways.geojson"
+    "tramways_geojson": "prepared/tramways.geojson",
+    "obj_frame": "projected"
   },
   "asset_catalog": {
     "streetlight": {
