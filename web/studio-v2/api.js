@@ -160,6 +160,24 @@ export async function cancelEvaluateJob(jobId) {
   return apiJson(`/api/evaluate/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", body: {} });
 }
 
+/* Persistent Authored Scenario Library APIs */
+export async function listScenarios(world = null) {
+  const qs = world ? worldQuery(world) : "";
+  return apiJson(`/api/scenarios${qs}`);
+}
+
+export async function getScenario(id) {
+  return apiJson(`/api/scenarios/${encodeURIComponent(id)}`);
+}
+
+export async function saveScenario(payload) {
+  return apiJson("/api/scenarios", { method: "POST", body: payload });
+}
+
+export async function deleteScenario(id) {
+  return apiJson(`/api/scenarios/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
 export async function probeA1Capabilities() {
   const caps = {
     modelHub: false,

@@ -1,5 +1,5 @@
 /* Roadworld Studio v2 — Teenage Engineering Unified Shell Controller */
-import { loadStatus, loadWorlds, probeA1Capabilities } from "./api.js";
+import { listModels, listScenarios, loadStatus, loadWorlds, probeA1Capabilities } from "./api.js";
 import { createEvaluateView } from "./views-evaluate.js";
 import { createStudioView } from "./views-studio.js";
 import { createSynthesizeView } from "./views-synthesize.js";
@@ -14,6 +14,8 @@ const state = {
   currentWorldId: null,
   status: null,
   a1Caps: { modelHub: false, synthesizeJobs: false, models: [] },
+  savedScenarios: [],
+  scenarioCache: new Map(),
   sharedVariation: null,
   pendingRecording: null,
 };
@@ -52,7 +54,7 @@ function closeModal() {
 
 async function refreshModels() {
   try {
-    const m = await (await import("./api.js")).listModels();
+    const m = await listModels();
     state.a1Caps = {
       ...state.a1Caps,
       modelHub: true,
@@ -65,6 +67,17 @@ async function refreshModels() {
   return state.a1Caps.models || [];
 }
 
+async function refreshScenarios() {
+  try {
+    const res = await listScenarios();
+    state.savedScenarios = Array.isArray(res?.scenarios) ? res.scenarios : [];
+  } catch {
+    // keep previous state
+  }
+  views[state.workspace]?.render();
+  return state.savedScenarios;
+}
+
 const ctx = {
   state,
   currentWorld,
@@ -73,6 +86,7 @@ const ctx = {
   openModal,
   closeModal,
   refreshModels,
+  refreshScenarios,
   toast,
 };
 
@@ -201,6 +215,12 @@ async function boot() {
     state.catalog = catalog;
     state.worlds = catalog.worlds || [];
     state.a1Caps = await probeA1Capabilities();
+    try {
+      const scRes = await listScenarios();
+      state.savedScenarios = Array.isArray(scRes?.scenarios) ? scRes.scenarios : [];
+    } catch {
+      state.savedScenarios = [];
+    }
     const saved = localStorage.getItem("roadworld.v2.world");
     const initial =
       state.worlds.find((w) => w.id === saved && w.available) ||

@@ -715,6 +715,36 @@ function files() {
     }
   };
   $("open").onclick = () => load(localStorage.getItem(localKey())).catch(report);
+  window.addEventListener("message", async (ev) => {
+    if (ev.origin !== location.origin || !ev.source) return;
+    const msg = ev.data || {};
+    if (msg.type === "roadworld:traffic:get") {
+      try {
+        const result = await json(api("/validate"), doc());
+        ev.source.postMessage({
+          type: "roadworld:traffic:doc",
+          reqId: msg.reqId,
+          ok: true,
+          traffic: result.traffic,
+          world: { id: world.id, version: world.version },
+        }, location.origin);
+      } catch (e) {
+        ev.source.postMessage({
+          type: "roadworld:traffic:doc",
+          reqId: msg.reqId,
+          ok: false,
+          error: e?.message || String(e),
+        }, location.origin);
+      }
+    } else if (msg.type === "roadworld:traffic:load" && msg.traffic) {
+      try {
+        change(msg.traffic, msg.traffic.actors?.[0]?.id ?? EGO, 0, true);
+        ev.source.postMessage({ type: "roadworld:traffic:loaded", reqId: msg.reqId, ok: true }, location.origin);
+      } catch (e) {
+        ev.source.postMessage({ type: "roadworld:traffic:loaded", reqId: msg.reqId, ok: false, error: e?.message || String(e) }, location.origin);
+      }
+    }
+  });
 }
 async function start() {
   world = await RW.selected();

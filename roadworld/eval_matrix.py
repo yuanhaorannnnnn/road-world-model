@@ -10,6 +10,7 @@ import re
 
 from PIL import Image
 
+from . import traffic
 from .maneuver import maneuver_document
 from .policy_check import encode, digest, supply
 from .protocol import RequestError, choice, fields, number
@@ -68,7 +69,9 @@ def grid(spec):
         for row in rows:
             fields(
                 row,
-                ("id", pin) if pin else ("id", "scenario", "path", "offset_m", "maneuver", "duration_s"),
+                ("id", pin)
+                if pin
+                else ("id", "scenario", "path", "offset_m", "maneuver", "traffic", "world_id", "world_version", "duration_s"),
             )
             key = row.get("id")
             if not isinstance(key, str) or not re.fullmatch(r"[\w.-]{1,96}", key) or key in seen:
@@ -78,7 +81,13 @@ def grid(spec):
                 if not isinstance(row.get(pin), str) or not re.fullmatch("[0-9a-f]{64}", row[pin]):
                     raise RequestError("missing or invalid " + pin)
                 continue
-            choice(row.get("scenario"), "scenario", (*SCENARIOS, "cutin"))
+            choice(row.get("scenario"), "scenario", (*SCENARIOS, "cutin", "traffic"))
+            if row["scenario"] == "traffic":
+                tdoc = traffic.document(row.get("traffic"))
+                if tdoc.get("variants"):
+                    raise RequestError("select one traffic variant before evaluation")
+            elif "traffic" in row:
+                raise RequestError("traffic requires scenario=traffic")
             choice(row.get("path", "heading"), "path", ("route", "heading"))
             number(row.get("offset_m", 0), "offset_m", -12, 12)
             t = number(row.get("duration_s"), "duration_s", 0.1, 30)
@@ -147,19 +156,28 @@ def trial(engine, s, cancel):
 
         return step
 
+    if s.get("world_version"):
+        road_sha = engine.status.get("road", {}).get("manifest_sha256")
+        if road_sha and road_sha != s["world_version"]:
+            raise RequestError("authored scenario belongs to a different world/version")
+    traffic_doc = traffic.document(s["traffic"]) if s["scenario"] == "traffic" else None
     yaw = engine.yaw
     x, y, z = engine.spawn
+    if traffic_doc is not None:
+        x, y, yaw = (traffic_doc["ego"][k] for k in traffic.POSE)
     d = s.get("offset_m", 0)
     xx, yy = x - math.sin(yaw) * d, y + math.cos(yaw) * d
     height = engine.height_at(xx, yy)
     if height is None:
         raise RequestError("ego outside contact surface")
-    if s.get("path") == "route" and engine.route is None:
+    if s["scenario"] != "traffic" and s.get("path") == "route" and engine.route is None:
         raise RequestError("missing reference route")
-    initial = ((xx, yy, z + height - engine.height_at(x, y)), yaw)
+    initial = ((xx, yy, z + height - engine.height_at(*engine.spawn[:2])), yaw)
+    if traffic_doc is not None:
+        traffic_doc["ego"] = dict(x_m=xx, y_m=yy, yaw_rad=yaw)
 
-    def physics(actors):
-        return engine.physics_factory(actors, ego_pose=initial)
+    def physics(actors, *, ego_pose=None):
+        return engine.physics_factory(actors, ego_pose=ego_pose or initial)
 
     doc, trigger = maneuver(s)
     active = replace(engine, physics_factory=physics, controller_factory=factory)
@@ -168,11 +186,13 @@ def trial(engine, s, cancel):
         s["scenario"],
         "cockpit",
         maneuver=doc,
+        traffic=traffic_doc,
         cutin_trigger_ms=trigger,
         on_physics_sample=lambda obj: samples.append(_sample(obj)),
     )
+    horizon_s = min(s["duration_s"], traffic_doc["duration_s"]) if traffic_doc is not None else s["duration_s"]
     try:
-        while session.elapsed_ms < round(s["duration_s"] * 1000) and not session.terminal:
+        while session.elapsed_ms < round(horizon_s * 1000) and not session.terminal:
             if cancel():
                 raise InterruptedError
             session.advance({})

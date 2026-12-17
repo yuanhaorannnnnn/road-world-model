@@ -3,6 +3,9 @@ import {
   advanceDriveSession,
   createDriveSession,
   deleteDriveSession,
+  deleteScenario,
+  getScenario,
+  saveScenario,
   setLidarMode,
   worldQuery,
 } from "./api.js";
@@ -241,6 +244,208 @@ export function createStudioView(ctx) {
     render();
   }
 
+  function requestTrafficDoc() {
+    return new Promise((resolve, reject) => {
+      const frame = document.getElementById("studio-compose-frame");
+      if (!frame?.contentWindow) {
+        reject(new Error("编排视图尚未就绪，请稍候重试"));
+        return;
+      }
+      const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const timer = setTimeout(() => {
+        window.removeEventListener("message", onMsg);
+        reject(new Error("读取编排场景超时，请确认地图已完成加载"));
+      }, 6000);
+      function onMsg(ev) {
+        if (ev.origin !== location.origin) return;
+        const msg = ev.data || {};
+        if (msg.type === "roadworld:traffic:doc" && msg.reqId === reqId) {
+          clearTimeout(timer);
+          window.removeEventListener("message", onMsg);
+          if (msg.ok) resolve(msg);
+          else reject(new Error(msg.error || "场景校验失败"));
+        }
+      }
+      window.addEventListener("message", onMsg);
+      frame.contentWindow.postMessage({ type: "roadworld:traffic:get", reqId }, location.origin);
+    });
+  }
+
+  function loadTrafficIntoFrame(trafficDoc) {
+    return new Promise((resolve, reject) => {
+      const frame = document.getElementById("studio-compose-frame");
+      if (!frame?.contentWindow) {
+        reject(new Error("编排视图尚未就绪"));
+        return;
+      }
+      const reqId = `load_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const timer = setTimeout(() => {
+        window.removeEventListener("message", onMsg);
+        reject(new Error("载入场景超时"));
+      }, 5000);
+      function onMsg(ev) {
+        if (ev.origin !== location.origin) return;
+        const msg = ev.data || {};
+        if (msg.type === "roadworld:traffic:loaded" && msg.reqId === reqId) {
+          clearTimeout(timer);
+          window.removeEventListener("message", onMsg);
+          if (msg.ok) resolve();
+          else reject(new Error(msg.error || "载入失败"));
+        }
+      }
+      window.addEventListener("message", onMsg);
+      frame.contentWindow.postMessage({ type: "roadworld:traffic:load", reqId, traffic: trafficDoc }, location.origin);
+    });
+  }
+
+  async function openSaveScenarioModal() {
+    const w = ctx.currentWorld();
+    if (!w) return;
+    let payload;
+    try {
+      payload = await requestTrafficDoc();
+    } catch (e) {
+      ctx.toast(e.message);
+      return;
+    }
+    const backdrop = document.getElementById("app-modal");
+    const heading = document.getElementById("modal-title");
+    const body = document.getElementById("modal-body");
+    if (!backdrop || !heading || !body) return;
+    const defaultName = `${w.title} 场景 ${new Date().toTimeString().slice(0, 5)}`;
+    const npcs = payload.traffic?.actors?.length ?? 0;
+    const dur = payload.traffic?.duration_s ?? 0;
+    heading.textContent = "保存到场景库";
+    body.innerHTML = `
+      <div class="te-picker" style="padding:20px;gap:14px;overflow-y:auto">
+        <div class="te-hint-box">
+          将当前编排的场景（<strong>${escapeHtml(w.title)}</strong> · ${npcs} 辆 NPC · ${dur} s）保存到场景库。保存后即可在 <strong>03 闭环评测</strong> 和 <strong>04 合成数据</strong> 的「选择场景 → 我编排的」中直接选用。
+        </div>
+        <div>
+          <div class="te-kicker" style="margin-bottom:5px"><span>场景名称</span><span class="mono">必填</span></div>
+          <input class="te-input" id="save-sc-name" value="${escapeHtml(defaultName)}" maxlength="96">
+        </div>
+        <div>
+          <div class="te-kicker" style="margin-bottom:5px"><span>简短说明</span><span class="mono">可选</span></div>
+          <input class="te-input" id="save-sc-desc" placeholder="例如：右车提前 0.5 s 切入，主车测试制动" maxlength="280">
+        </div>
+        <div>
+          <div class="te-kicker" style="margin-bottom:5px"><span>标签（逗号分隔）</span><span class="mono">便于 100+ 场景筛选</span></div>
+          <input class="te-input" id="save-sc-tags" value="自编" placeholder="切入, 博弈, 弯道">
+        </div>
+        <div id="save-sc-err" class="te-hint-box warn" style="display:none"></div>
+        <div style="margin-top:auto;display:flex;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid var(--line)">
+          <button type="button" class="te-btn te-btn-sm" id="save-sc-cancel">取消</button>
+          <button type="button" class="te-btn te-btn-sm te-btn-orange" id="save-sc-ok">保存并入库</button>
+        </div>
+      </div>
+    `;
+    backdrop.classList.add("open");
+    const nameInp = body.querySelector("#save-sc-name");
+    setTimeout(() => { nameInp?.focus(); nameInp?.select(); }, 0);
+    body.querySelector("#save-sc-cancel").onclick = () => ctx.closeModal();
+    body.querySelector("#save-sc-ok").onclick = async () => {
+      const btn = body.querySelector("#save-sc-ok");
+      const errEl = body.querySelector("#save-sc-err");
+      const name = body.querySelector("#save-sc-name").value.trim();
+      const desc = body.querySelector("#save-sc-desc").value.trim();
+      const tags = body.querySelector("#save-sc-tags").value.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
+      if (!name) {
+        errEl.textContent = "请输入场景名称";
+        errEl.style.display = "block";
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "保存中…";
+      errEl.style.display = "none";
+      try {
+        const saved = await saveScenario({
+          name,
+          desc,
+          tags,
+          world_id: payload.world?.id || w.id,
+          world_version: payload.world?.version || w.version,
+          traffic: payload.traffic,
+        });
+        ctx.state.scenarioCache?.set(saved.id, { ...saved, traffic: payload.traffic });
+        await ctx.refreshScenarios?.();
+        ctx.closeModal();
+        ctx.toast(`已保存「${saved.name}」到场景库`);
+      } catch (e) {
+        errEl.textContent = e.message;
+        errEl.style.display = "block";
+        btn.disabled = false;
+        btn.textContent = "保存并入库";
+      }
+    };
+  }
+
+  function openSavedScenariosModal() {
+    const w = ctx.currentWorld();
+    const backdrop = document.getElementById("app-modal");
+    const heading = document.getElementById("modal-title");
+    const body = document.getElementById("modal-body");
+    if (!backdrop || !heading || !body) return;
+    const renderList = () => {
+      const rows = (ctx.state.savedScenarios || []).filter((s) => !w || (s.world_id === w.id && s.world_version === w.version));
+      heading.textContent = `已存场景 · ${w?.title || ""}（${rows.length}）`;
+      body.innerHTML = `
+        <div class="te-picker">
+          <div class="te-picker-list">
+            ${rows.length ? rows.map((s) => `
+              <div class="te-picker-row" style="cursor:default;align-items:center">
+                <div style="flex:1;min-width:0">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <strong>${escapeHtml(s.name)}</strong>
+                    <span class="mono" style="font-size:10.5px;color:var(--ink-2)">${escapeHtml(s.id)}</span>
+                    ${(s.tags || []).map((t) => `<span class="te-tag">${escapeHtml(t)}</span>`).join("")}
+                  </div>
+                  <div style="font-size:12px;color:var(--ink-2);margin-top:2px">${escapeHtml(s.desc || "无说明")} · ${s.npcs} NPC · ${s.duration_s} s</div>
+                </div>
+                <div style="display:flex;gap:6px">
+                  <button type="button" class="te-btn te-btn-sm te-btn-dark" data-lib-load="${escapeHtml(s.id)}">载入编辑</button>
+                  <button type="button" class="te-btn te-btn-sm" data-lib-del="${escapeHtml(s.id)}">删除</button>
+                </div>
+              </div>
+            `).join("") : `<div style="padding:36px 20px;text-align:center;color:var(--ink-2);font-size:12.5px">当前地图还没有已保存的编排场景。点上方橙色「保存到场景库」即可入库。</div>`}
+          </div>
+          <div class="te-picker-foot">
+            <span style="font-size:12px;color:var(--ink-2)">已存场景会自动同步到 03 闭环评测 与 04 合成数据</span>
+            <button type="button" class="te-btn te-btn-sm" id="lib-close">关闭</button>
+          </div>
+        </div>
+      `;
+      body.querySelector("#lib-close").onclick = () => ctx.closeModal();
+      body.querySelectorAll("[data-lib-load]").forEach((btn) => {
+        btn.onclick = async () => {
+          try {
+            const full = await getScenario(btn.dataset.libLoad);
+            await loadTrafficIntoFrame(full.traffic);
+            ctx.closeModal();
+            ctx.toast(`已载入「${full.name}」`);
+          } catch (e) {
+            ctx.toast(`载入失败：${e.message}`);
+          }
+        };
+      });
+      body.querySelectorAll("[data-lib-del]").forEach((btn) => {
+        btn.onclick = async () => {
+          try {
+            await deleteScenario(btn.dataset.libDel);
+            ctx.state.scenarioCache?.delete(btn.dataset.libDel);
+            await ctx.refreshScenarios?.();
+            renderList();
+            ctx.toast("已删除场景");
+          } catch (e) {
+            ctx.toast(`删除失败：${e.message}`);
+          }
+        };
+      });
+    };
+    backdrop.classList.add("open");
+    renderList();
+  }
+
   function render() {
     const el = document.getElementById("view-studio");
     if (!el) return;
@@ -276,6 +481,12 @@ export function createStudioView(ctx) {
 
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           ${state.mode === "compose" ? `
+            <button class="te-btn te-btn-sm te-btn-orange" data-action="save-scenario" ${!w?.available ? "disabled" : ""}>
+              <span>保存到场景库</span><span class="mono">+</span>
+            </button>
+            <button class="te-btn te-btn-sm" data-action="open-saved-scenarios">
+              <span>已存场景 (${(ctx.state.savedScenarios || []).filter((s) => w && s.world_id === w.id && s.world_version === w.version).length})</span>
+            </button>
             <button class="te-btn te-btn-sm ${state.drawerOpen ? "te-btn-dark" : ""}" data-action="toggle-drawer">
               <span>${state.drawerOpen ? "收起变体抽屉" : "展开变体抽屉"}</span>
             </button>
@@ -315,7 +526,7 @@ export function createStudioView(ctx) {
 
       <div class="te-studio-body">
         ${state.mode === "compose" ? `
-          <iframe class="te-iframe" style="flex:1" src="${composeUrl}" title="多车场景编排"></iframe>
+          <iframe id="studio-compose-frame" class="te-iframe" style="flex:1" src="${composeUrl}" title="多车场景编排"></iframe>
           ${state.drawerOpen ? `
             <aside class="te-studio-drawer" aria-label="程序化变体配方">
               <div class="te-sec">
@@ -414,6 +625,8 @@ export function createStudioView(ctx) {
     el.querySelectorAll("[data-studio-mode]").forEach((btn) => {
       btn.addEventListener("click", () => setMode(btn.dataset.studioMode));
     });
+    el.querySelector("[data-action='save-scenario']")?.addEventListener("click", () => openSaveScenarioModal());
+    el.querySelector("[data-action='open-saved-scenarios']")?.addEventListener("click", () => openSavedScenariosModal());
     el.querySelectorAll("[data-action='toggle-drawer']").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.drawerOpen = !state.drawerOpen;

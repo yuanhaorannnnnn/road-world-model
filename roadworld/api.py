@@ -132,6 +132,9 @@ class Application:
         self.primary = World(
             "" if catalog_only else status.get("road", {}).get("id", "default"), self.status, engines
         )
+        from .scenario_library import ScenarioLibrary
+
+        self.scenarios = ScenarioLibrary(Path(library).resolve().parent / "scenarios" if library is not None else None)
         self.library = library
         self.load_dynamics = load_dynamics
         self.workshop = None
@@ -537,6 +540,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._file("/drive.html")
                 return self._file(parsed.path + "index.html" if parsed.path.endswith("/") else parsed.path)
             raise RequestError("method not allowed", 405)
+        if path[:2] == ["api", "scenarios"]:
+            from .scenario_library import handle
+
+            return handle(self, method, path[2:], params)
         if path[:2] == ["api", "evaluate"]:
             from .eval_matrix_api import handle
 

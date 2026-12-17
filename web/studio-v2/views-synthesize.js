@@ -4,6 +4,8 @@
  */
 import {
   cancelSynthesizeJob,
+  deleteScenario,
+  getScenario,
   getSynthesizeJob,
   submitSynthesizeJob,
   worldQuery,
@@ -26,7 +28,7 @@ const WIDTH_OPTIONS = [640, 1280, 1920, 3840];
 const LIDAR_STEPS_OPTIONS = [30, 60, 120, 360];
 
 import {
-  SCENARIO_CATALOG,
+  buildScenarioItems,
   openScenarioPicker,
   renderScenarioSummary,
 } from "./scenario-picker.js";
@@ -108,6 +110,10 @@ export function createSynthesizeView(ctx) {
     const cameras = CAMERA_VIEWS.map((c) => c.id).filter((id) => state.cameras.has(id));
     if (!cameras.length) cameras.push("front");
 
+    const isSavedScenario = String(state.scenario || "").startsWith("sc_");
+    const savedDoc = isSavedScenario ? ctx.state.scenarioCache?.get(state.scenario) || null : null;
+    const scenarioType = isSavedScenario ? "traffic" : state.scenario;
+
     const dimensions = {
       offset_m: offsets,
       yaw_deg: yaws,
@@ -115,7 +121,7 @@ export function createSynthesizeView(ctx) {
       width: [width],
       fps: [fps],
     };
-    if (state.scenario === "straight" || state.scenario === "cutin") {
+    if (scenarioType === "straight" || scenarioType === "cutin") {
       dimensions.traffic_speed_mps = [Number(v.actorSpeedMps || 2.0)];
     }
 
@@ -127,7 +133,7 @@ export function createSynthesizeView(ctx) {
       world_id: w?.id || null,
       world_version: w?.version || null,
       split: state.split,
-      scenario: state.scenario,
+      scenario: scenarioType,
       path: "route",
       dimensions,
       cameras,
@@ -138,6 +144,9 @@ export function createSynthesizeView(ctx) {
       min_support: Number(state.minSupportRatio),
       low_support: state.lowSupport,
     };
+    if (savedDoc?.traffic) {
+      recipe.traffic = savedDoc.traffic;
+    }
     if (pickedModel) {
       recipe.model = { id: pickedModel.id, sha256: pickedModel.sha256 };
     } else if (state.egoMode === "recorded" && state.recording) {
@@ -322,14 +331,29 @@ export function createSynthesizeView(ctx) {
     const routeBlocked = state.egoMode === "route" && !hasRoute;
     const modelBlocked = state.egoMode === "model" && !allModels.some((m) => m.id === state.modelId);
     const recBlocked = state.egoMode === "recorded" && !state.recording;
+    const isSavedSc = String(state.scenario || "").startsWith("sc_");
+    const savedScMeta = isSavedSc ? (ctx.state.savedScenarios || []).find((s) => s.id === state.scenario) || null : null;
+    const savedScDoc = isSavedSc ? ctx.state.scenarioCache?.get(state.scenario) || null : null;
+    if (isSavedSc && savedScMeta && !savedScDoc) {
+      getScenario(state.scenario).then((full) => {
+        ctx.state.scenarioCache?.set(full.id, full);
+        if (ctx.state.workspace === "synthesize" && state.scenario === full.id) render();
+      }).catch(() => {});
+    }
+    const scWorldMismatch = Boolean(savedScMeta && w && (savedScMeta.world_id !== w.id || savedScMeta.world_version !== w.version));
+    const scLoading = Boolean(isSavedSc && !savedScDoc);
     const recWorldMismatch =
       state.egoMode === "recorded" &&
       state.recording &&
       (state.recording.world_id !== w?.id || state.recording.world_version !== w?.version);
-    const submitBlocked = overLimit || !w?.available || routeBlocked || modelBlocked || recBlocked || recWorldMismatch;
+    const submitBlocked = overLimit || !w?.available || routeBlocked || modelBlocked || recBlocked || recWorldMismatch || scWorldMismatch || scLoading;
     const submitLabel = overLimit
       ? "超出 10,000 帧上限"
-      : routeBlocked
+      : scWorldMismatch
+        ? "所选编排场景属于其他地图"
+        : scLoading
+          ? "正在加载编排场景…"
+          : routeBlocked
         ? "当前地图无参考路线"
         : modelBlocked
           ? "请先选择驾驶模型"
@@ -360,7 +384,13 @@ export function createSynthesizeView(ctx) {
             </div>
             <div>
               <div class="te-kicker" style="margin-bottom:4px"><span>测试场景</span></div>
-              ${renderScenarioSummary({ selectedIds: [state.scenario], multiple: false, actionPrefix: "synth-sc" })}
+              ${renderScenarioSummary({
+                selectedIds: [state.scenario],
+                multiple: false,
+                actionPrefix: "synth-sc",
+                items: buildScenarioItems(ctx.state.savedScenarios, { forSynth: true, worlds: ctx.state.worlds }),
+              })}
+              ${scWorldMismatch ? `<div class="te-hint-box warn" style="margin-top:6px">该编排场景属于其他地图，请切换地图或更换场景。</div>` : ""}
             </div>
             <div>
               <div class="te-kicker" style="margin-bottom:4px"><span>主车驾驶方式</span></div>
@@ -647,10 +677,32 @@ export function createSynthesizeView(ctx) {
         title: "选择合成场景",
         multiple: false,
         selectedIds: [state.scenario],
-        items: SCENARIO_CATALOG.filter((s) => s.synthSupported),
-        onConfirm: (ids) => {
-          if (ids[0]) state.scenario = ids[0];
+        items: buildScenarioItems(ctx.state.savedScenarios, { forSynth: true, worlds: ctx.state.worlds }),
+        onConfirm: async (ids) => {
+          if (ids[0]) {
+            state.scenario = ids[0];
+            if (state.scenario.startsWith("sc_") && !ctx.state.scenarioCache?.has(state.scenario)) {
+              try {
+                const full = await getScenario(state.scenario);
+                ctx.state.scenarioCache?.set(full.id, full);
+              } catch (e) {
+                ctx.toast(`加载场景失败：${e.message}`);
+              }
+            }
+          }
           render();
+        },
+        onDelete: async (id) => {
+          try {
+            await deleteScenario(id);
+            ctx.state.scenarioCache?.delete(id);
+            if (state.scenario === id) state.scenario = "straight";
+            await ctx.refreshScenarios?.();
+            ctx.toast("已删除场景");
+          } catch (e) {
+            ctx.toast(`删除失败：${e.message}`);
+            throw e;
+          }
         },
       });
     });

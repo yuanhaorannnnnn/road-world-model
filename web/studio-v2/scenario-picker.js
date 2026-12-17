@@ -62,11 +62,34 @@ function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-export function scenarioById(id) {
-  return SCENARIO_CATALOG.find((s) => s.id === id) || { id, label: id, desc: "", tags: [], sourceLabel: "自定义" };
+export function buildScenarioItems(saved = [], { forEval = false, forSynth = false, worlds = [] } = {}) {
+  const worldNames = new Map((worlds || []).map((w) => [w.id, w.title]));
+  const authored = (saved || []).map((s) => ({
+    id: s.id,
+    label: s.name || s.id,
+    desc: s.desc || `自编多车场景（${worldNames.get(s.world_id) || s.world_id}）`,
+    source: "authored",
+    sourceLabel: "我编排的",
+    tags: Array.isArray(s.tags) ? s.tags : [],
+    durationS: Number(s.duration_s) || 10,
+    npcs: Number(s.npcs) || 0,
+    worldId: s.world_id,
+    worldVersion: s.world_version,
+    worldTitle: worldNames.get(s.world_id) || s.world_id,
+    evalSupported: true,
+    synthSupported: true,
+  }));
+  const all = [...authored, ...SCENARIO_CATALOG];
+  return all.filter((s) => (!forEval || s.evalSupported) && (!forSynth || s.synthSupported));
 }
 
-export function renderScenarioSummary({ selectedIds, multiple = true, maxChips = 6, actionPrefix = "sc" }) {
+export function scenarioById(id, items = SCENARIO_CATALOG) {
+  return (items || SCENARIO_CATALOG).find((s) => s.id === id)
+    || SCENARIO_CATALOG.find((s) => s.id === id)
+    || { id, label: id, desc: "", tags: [], sourceLabel: "自定义" };
+}
+
+export function renderScenarioSummary({ selectedIds, multiple = true, maxChips = 6, actionPrefix = "sc", items = SCENARIO_CATALOG }) {
   const list = Array.from(selectedIds || []);
   const shown = list.slice(0, maxChips);
   const extra = Math.max(0, list.length - shown.length);
@@ -75,7 +98,7 @@ export function renderScenarioSummary({ selectedIds, multiple = true, maxChips =
       <div class="te-sc-chips">
         ${shown.length
           ? shown.map((id) => {
-              const sc = scenarioById(id);
+              const sc = scenarioById(id, items);
               return `
                 <span class="te-sc-chip">
                   <span>${escapeHtml(sc.label)}</span>
@@ -101,6 +124,7 @@ export function openScenarioPicker({
   items = SCENARIO_CATALOG,
   suites = SCENARIO_SUITES,
   onConfirm,
+  onDelete,
 }) {
   const backdrop = document.getElementById("app-modal");
   const heading = document.getElementById("modal-title");
@@ -180,9 +204,12 @@ export function openScenarioPicker({
                   </div>
                   <div style="font-size:12px;color:var(--ink-2);margin-top:2px">${escapeHtml(s.desc)}</div>
                 </div>
-                <div class="mono" style="font-size:11px;color:var(--ink-2);text-align:right;white-space:nowrap">
-                  <div>${escapeHtml(s.sourceLabel)}</div>
-                  <div>≤ ${s.durationS}s · ${s.npcs} NPC</div>
+                <div class="mono" style="font-size:11px;color:var(--ink-2);text-align:right;white-space:nowrap;display:flex;align-items:center;gap:10px">
+                  <div>
+                    <div>${escapeHtml(s.sourceLabel)}${s.worldTitle ? ` · ${escapeHtml(s.worldTitle)}` : ""}</div>
+                    <div>≤ ${s.durationS}s · ${s.npcs} NPC</div>
+                  </div>
+                  ${s.source === "authored" && onDelete ? `<button type="button" class="te-btn te-btn-sm" style="height:24px;padding:0 7px;font-size:10.5px" data-p-del="${escapeHtml(s.id)}">删除</button>` : ""}
                 </div>
               </label>
             `;
@@ -246,6 +273,21 @@ export function openScenarioPicker({
           state.draft = new Set([id]);
         }
         render();
+      });
+    });
+    body.querySelectorAll("[data-p-del]").forEach((btn) => {
+      btn.addEventListener("click", async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const id = btn.dataset.pDel;
+        try {
+          await onDelete?.(id);
+          items = items.filter((x) => x.id !== id);
+          state.draft.delete(id);
+          render();
+        } catch {
+          // caller toasts error
+        }
       });
     });
     body.querySelector("[data-p-cancel]")?.addEventListener("click", close);

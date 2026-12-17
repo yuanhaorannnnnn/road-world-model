@@ -4,7 +4,9 @@
  */
 import {
   cancelEvaluateJob,
+  deleteScenario,
   getEvaluateJob,
+  getScenario,
   listComparisons,
   listEvaluateJobs,
   probeModel,
@@ -35,8 +37,8 @@ function verdictBadge(verdict) {
 }
 
 import {
-  SCENARIO_CATALOG,
   SCENARIO_SUITES,
+  buildScenarioItems,
   openScenarioPicker,
   renderScenarioSummary,
 } from "./scenario-picker.js";
@@ -211,13 +213,34 @@ export function createEvaluateView(ctx) {
         const scList = Array.from(state.selectedScenarios);
         if (!scList.length) throw new Error("请先勾选至少一个内置场景");
         const v = ctx.state.sharedVariation || {};
-        const scenarios = scList.map((sc) => ({
-          id: `${sc}-${state.sweepPath}`,
-          scenario: sc,
-          path: state.sweepPath,
-          offset_m: Number(state.sweepOffsetM) || 0,
-          duration_s: Number(state.durationS || v.durationS || 6.0),
-        }));
+        const scenarios = [];
+        for (const sc of scList) {
+          if (sc.startsWith("sc_")) {
+            let full = ctx.state.scenarioCache?.get(sc);
+            if (!full) {
+              full = await getScenario(sc);
+              ctx.state.scenarioCache?.set(sc, full);
+            }
+            scenarios.push({
+              id: full.id,
+              scenario: "traffic",
+              path: "route",
+              offset_m: Number(state.sweepOffsetM) || 0,
+              duration_s: Math.min(Number(state.durationS || v.durationS || 6.0), Number(full.duration_s || 30)),
+              traffic: full.traffic,
+              world_id: full.world_id,
+              world_version: full.world_version,
+            });
+          } else {
+            scenarios.push({
+              id: `${sc}-${state.sweepPath}`,
+              scenario: sc,
+              path: state.sweepPath,
+              offset_m: Number(state.sweepOffsetM) || 0,
+              duration_s: Number(state.durationS || v.durationS || 6.0),
+            });
+          }
+        }
         const job = await submitEvaluateJob({
           schema: "roadworld.eval-matrix.v1",
           worlds,
@@ -412,7 +435,12 @@ export function createEvaluateView(ctx) {
             <span>3. 测试场景</span>
             <span class="mono">已选 ${sCount} 个</span>
           </div>
-          ${renderScenarioSummary({ selectedIds: state.selectedScenarios, multiple: true, actionPrefix: "eval-sc" })}
+          ${renderScenarioSummary({
+            selectedIds: state.selectedScenarios,
+            multiple: true,
+            actionPrefix: "eval-sc",
+            items: buildScenarioItems(ctx.state.savedScenarios, { forEval: true, worlds: ctx.state.worlds }),
+          })}
         </div>
       ` : ""}
 
@@ -752,11 +780,23 @@ export function createEvaluateView(ctx) {
         title: "选择评测场景",
         multiple: true,
         selectedIds: Array.from(state.selectedScenarios),
-        items: SCENARIO_CATALOG.filter((s) => s.evalSupported),
+        items: buildScenarioItems(ctx.state.savedScenarios, { forEval: true, worlds: ctx.state.worlds }),
         suites: SCENARIO_SUITES,
         onConfirm: (ids) => {
           state.selectedScenarios = new Set(ids);
           render();
+        },
+        onDelete: async (id) => {
+          try {
+            await deleteScenario(id);
+            ctx.state.scenarioCache?.delete(id);
+            state.selectedScenarios.delete(id);
+            await ctx.refreshScenarios?.();
+            ctx.toast("已删除场景");
+          } catch (e) {
+            ctx.toast(`删除失败：${e.message}`);
+            throw e;
+          }
         },
       });
     });
