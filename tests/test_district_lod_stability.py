@@ -217,3 +217,24 @@ def test_shader_contract():
     assert "centre.w" in (shader / "resolve.frag.glsl").read_text()
     assert "mode == 13" in (shader / "light.frag.glsl").read_text()
     assert f"int size = {district.MAP_SIZE};" in (NATIVE / "context.h").read_text()
+
+
+def test_overlapping_foliage_does_not_share_screen_locked_holes():
+    shader = (NATIVE / "glsl/surface.frag.glsl").read_text()
+    assert "uint(gl_PrimitiveID) >> 2" in shader
+    assert "b ^= int((card * 0x9e3779b9u) >> 28)" in shader
+
+    def alpha(b, card, weight):
+        b ^= 9
+        phase = ((card * 0x9E3779B9) & 0xFFFFFFFF) >> 28
+        return ordered(weight, ((b >> 2) | ((b & 3) << 2)) ^ phase)
+
+    # Same coverage budget for any folded card, including both extremes.
+    for card in range(32):
+        for step in range(65):
+            assert sum(alpha(b, card, step / 64).bit_count() for b in range(16)) == step
+    # Previously every layer exposed exactly the same two samples at 50%.
+    for b in range(16):
+        masks = [alpha(b, card, 0.5) for card in range(8)]
+        assert all(mask.bit_count() == 2 for mask in masks)
+        assert np.bitwise_or.reduce(masks) == 15

@@ -80,7 +80,14 @@ int ordered(float weight, int phase) {
     int b = bayer[xy.x + 4 * xy.y] ^ phase;
     // Swap rank bit pairs for alpha. A simple phase offset could put
     // all half-alpha samples in just one tier at the LOD midpoint.
-    if (phase == 9) b = (b >> 2) | ((b & 3) << 2);
+    if (phase == 9) {
+        b = (b >> 2) | ((b & 3) << 2);
+        // Without a card-specific permutation, overlapping leaves all miss
+        // the same samples, exposing a screen-locked grid of sky. Arbor
+        // emits four triangles per folded card (two per flat spray).
+        uint card = uint(gl_PrimitiveID) >> 2;
+        b ^= int((card * 0x9e3779b9u) >> 28);
+    }
     int mask = 0;
     for (int i = 0; i < 4; ++i) {
         int rank = 4 * ((b + 4 * i) & 15) + ((b + i) & 3);

@@ -42,6 +42,48 @@ export function adjust(mat,key,{color="",normal="",after="",preamble="",uniforms
       .replace("#include <opaque_fragment>", after+"\n#include <opaque_fragment>");
   };
 }
+// Half-bin centres make 0 and 1 exact. Both sides of a cut use the same
+// threshold, including equality, irrespective of draw order or depth.
+const bayer=`
+float rwThreshold(){
+  const int ranks[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
+  ivec2 pixel=ivec2(gl_FragCoord.xy)&3;
+  return (float(ranks[pixel.y*4+pixel.x])+.5)/16.;
+}
+`;
+
+export function districtSurface(mat,near,half,tree,building){
+  if(!mat.isMeshStandardMaterial)return;
+  const compile=mat.onBeforeCompile, key=mat.customProgramCacheKey();
+  // Apply only to the directional shadow term, before direct lighting.
+  // View-space radius also protects high walls from the light-box edge.
+  const lights=T.ShaderChunk.lights_fragment_begin.replace("directionalLightShadow.shadowIntensity",
+    `directionalLightShadow.shadowIntensity*(1.-smoothstep(${half-26}.,${half-6}.,length(vViewPosition)))`);
+  mat.customProgramCacheKey=()=>[key,half,near,tree,building].join("/");
+  mat.onBeforeCompile=shader=>{
+    compile.call(mat,shader);
+    shader.fragmentShader=shader.fragmentShader.replace("#include <lights_fragment_begin>",lights);
+    if(tree){
+      // USE_INSTANCING is vertex-only in Three. Scope both stages to
+      // catalogue tree assets, not to non-instanced Foliage in other tiles.
+      shader.vertexShader=`attribute float aLodFade;
+        flat varying float vLodFade;
+      `+shader.vertexShader.replace("#include <project_vertex>",`#include <project_vertex>
+        vLodFade=aLodFade;`);
+      shader.fragmentShader=bayer+"flat varying float vLodFade;\n"+
+        shader.fragmentShader.replace("#include <opaque_fragment>",`
+          bool keep=rwThreshold()<abs(vLodFade);
+          if(keep==(vLodFade<0.))discard;
+          #include <opaque_fragment>`);
+    }else if(building){
+      shader.fragmentShader=bayer+shader.fragmentShader.replace("#include <opaque_fragment>",`
+        float rangeXY=length((vViewPosition*mat3(viewMatrix)).xy);
+        if(rwThreshold()>=1.-smoothstep(${near}.,${near+48}.,rangeXY))discard;
+        #include <opaque_fragment>`);
+    }
+  };
+}
+
 const aerialTint=`
     float rwY=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
     diffuseColor.rgb=mix(vec3(rwY),diffuseColor.rgb,.72)*.82;
@@ -126,8 +168,8 @@ function material(part,images,tiles,raw,near,shade,air,optics,finish) {
     const out=new T.MeshBasicMaterial({...params,fog:false,toneMapped:!raw});
     if(!raw){
       const cutoff=key==="Capture";
-      adjust(out,"aerial"+cutoff+near,{color:(cutoff?`
-        if(distance(rwP.xy,cameraPosition.xy)<${near.toFixed(1)})discard;
+      adjust(out,"aerial"+cutoff+near,{preamble:cutoff?bayer:"",color:(cutoff?`
+        if(rwThreshold()<1.-smoothstep(${near}.,${near+48}.,distance(rwP.xy,cameraPosition.xy)))discard;
       `:"")+aerialTint});
     }
     return out;
@@ -253,8 +295,9 @@ function freeTexture(t){
   t.image?.close?.();
 }
 
-export async function library(reader,doc,signal,near,aniso,optics) {
+export async function library(reader,doc,signal,near,aniso,optics,half) {
   const tiles={},shade=undercarriage();
+  const trees=new Set(Object.values(doc.trees).flat());
   const isolated=new Map(doc.structures?.items.filter(v=>v.whole).map(v=>[v.block,v.id])??[]);
   const air={tint:{value:new T.Vector3()},density:{value:0},sun:{value:new T.Vector3()},beam:{value:0}};
   const names=["sky",...Object.values(palette).flatMap(([k]) =>
@@ -320,6 +363,7 @@ export async function library(reader,doc,signal,near,aniso,optics) {
         geo.computeBoundingSphere();
         for(const stream of [position,index,normal,tint,uv])asset.size+=stream?.byteLength??0;
         record.street=material(p,asset.images,tiles,false,near,shade,air,optics,finish);
+        districtSurface(record.street,near,half,trees.has(row),row.key.startsWith("buildings/"));
         if(photo.has(label)) record.raw=material(p,asset.images,tiles,true,near);
         const mesh=new T.Mesh(geo,record.street);
         mesh.name=label;
@@ -341,11 +385,16 @@ export async function library(reader,doc,signal,near,aniso,optics) {
 }
 
 export function dispose(asset){
-  for(const {mesh,geo,street,raw,instances} of asset.parts){
+  for(const {mesh,geo,street,raw,instances,caster} of asset.parts){
     mesh?.removeFromParent();
     if(instances) {
       instances.removeFromParent();
       instances.dispose();
+    }
+    if(caster){
+      caster.removeFromParent();
+      caster.dispose();
+      caster.material.dispose();
     }
     geo.dispose();
     street?.dispose();

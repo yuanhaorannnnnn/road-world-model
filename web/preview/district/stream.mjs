@@ -48,9 +48,56 @@ export function photoPlan(source,{eye,raw,visible,limits,near}, ready, request){
 const priority={ground:0, places:6, buildings:10, water:14, details:18, shore:21, harbour:30, fringe:43,
   planting:44,relief:69};
 
+const fullRings=[20,34,64,88], smallRings=[12,20,34,50];
+function smooth(a,b,x){
+  const t=Math.max(0,Math.min(1,(x-a)/(b-a)));
+  return t*t*(3-2*t);
+}
+function append(groups,row,item){
+  if(!groups.has(row))groups.set(row,[]);
+  groups.get(row).push(item);
+}
+
+// Re-evaluate only the visible candidates at draw cadence. Streaming may
+// lag the eye by 4 m, which is a significant part of the first ring.
+export function treeBatches(candidates,eye,reduced,history=new Map(),now=0){
+  const [a,b,c,d]=reduced?smallRings:fullRings;
+  const groves=new Map(), next=new Map();
+  let settling=false;
+  for(const {tree,range,tiers} of candidates){
+    const r=Math.hypot(tree.base_m[0]-eye[0],tree.base_m[1]-eye[1]);
+    if(r>=range)continue;
+    const desired=smooth(a,b,r)+smooth(c,d,r);
+    // A seek directly into the far fade must still reach zero at range.
+    const prior=r<range-48?history.get(tree):null;
+    const first=tiers.findIndex(Boolean),last=tiers.findLastIndex(Boolean);
+    // Never strand half the mask on an absent tier. If the middle tier
+    // arrives out of order, finish any direct 0/2 swap before using it.
+    const gap=first===0 && last===2 && (!tiers[1] || (prior?.gap && prior.settling));
+    const target=gap ? (desired<1?0:2) : Math.min(last,Math.max(first,desired));
+    let level=target;
+    if(prior && (prior.waiting || prior.settling || gap)){
+      const step=Math.min(.2,Math.max(0,now-prior.now)/240);
+      level=prior.level+Math.max(-step,Math.min(step,target-prior.level));
+    }
+    const moving=level!==target;
+    settling ||= moving || (gap && !!tiers[1]);
+    next.set(tree,{level,now,gap,waiting:desired!==target,settling:moving});
+    const lo=gap && moving?0:Math.floor(level),hi=gap && moving?2:Math.ceil(level);
+    if(lo===hi) {
+      append(groves,tiers[lo],{tree,fade:1-smooth(range-48,range,r)});
+    }else{
+      const w=(hi-level)/(hi-lo);
+      append(groves,tiers[lo],{tree,fade:w});
+      append(groves,tiers[hi],{tree,fade:-w});
+    }
+  }
+  return {groves,history:next,settling};
+}
+
 export function selectScene(doc, view, ready) {
   const {raw,eye,visible,reach,reduced}=view;
-  const wanted = new Map(), solids=[], groves=new Map();
+  const wanted = new Map(), solids=[], candidates=[], casters=new Map();
   const request=(row,cost) => {
     const prior=wanted.get(row.key);
     if (!prior || cost<prior.cost) wanted.set(row.key,{row,cost});
@@ -65,24 +112,37 @@ export function selectScene(doc, view, ready) {
         if (ready(row)) solids.push(row);
       }
     }
+    const [,endNear,,endFar]=reduced?smallRings:fullRings;
     for(const tree of doc.instances) {
       const [x,y,z]=tree.base_m;
-      const d=Math.hypot(x-eye[0],y-eye[1]);
+      const tiers=doc.trees[tree.family],caster=tiers[2];
+      // Camera visibility and even the colour range are irrelevant for a
+      // tree casting onto the road from outside the picture.
+      if(view.casts?.(tree,caster)){
+        request(caster,8);
+        if(ready(caster))append(casters,caster,tree);
+      }
       const range=tree.id.startsWith("laser.")?Math.max(reach,reduced?268:371):reach;
-      if (d>range+13 || (d>55 && !visible([[x-10,y-10,z-2],[x+10,y+10,z+tree.scale_m[2]+4]]))) continue;
-      const level=d<(reduced?13:25)?0:d<(reduced?38:73)?1:2;
-      const tiers=doc.trees[tree.family], selected=tiers[level];
-      request(selected,12+d*.56);
-      const row=ready(selected)?selected:tiers.find(ready);
-      if(row) {
-        request(row,38+d);
-        if (!groves.has(row)) groves.set(row,[]);
-        groves.get(row).push(tree);
+      const dx=x-eye[0],dy=y-eye[1];
+      if(dx*dx+dy*dy>(range+13)**2)continue;
+      const d=Math.hypot(dx,dy);
+      if(d>55 && !visible([[x-10,y-10,z-2],[x+10,y+10,z+tree.scale_m[2]+4]]))continue;
+      // Preload both sides before entering the ring; pin any live fallback.
+      const live=tiers.map(row=>ready(row)?row:null);
+      const resident=live.some(Boolean);
+      // Optional upgrades must not make streetFeed revert to the sensor.
+      const cost=(resident?64:12)+d*.56;
+      request(caster,cost);
+      if(d<endFar+12)request(tiers[1],cost+1);
+      if(d<endNear+12)request(tiers[0],cost+2);
+      if(resident){
+        for(const row of live)if(row)request(row,38+d);
+        candidates.push({tree,range,tiers:live});
       }
     }
   }
   const survey=photoPlan(doc.survey, view,ready,request);
-  return {wanted,solids,groves,survey};
+  return {wanted,solids,candidates,casters,survey};
 }
 
 // Only pinned (currently requested) assets can keep a resource above the
