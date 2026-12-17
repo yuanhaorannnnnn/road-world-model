@@ -106,8 +106,7 @@ async function rendererFor(world,traffic,host,signal,refresh,lost) {
       place(obj,participants[spec.id]);
       obj.visible=true;
     }
-    const focus=camera.position.clone().addScaledVector(camera.getWorldDirection(v()),20.);
-    const info=street.update({state,pose:p,focus,playing:true,layout,motion:key!==last});
+    const info=street.update({state,pose:p,playing:true,layout,motion:key!==last});
     renderer.render(scene,camera);
     if(!renderer.info.render.calls || context.isContextLost())throw Error("街景未能完整绘制。");
     const k=cam.sequence;

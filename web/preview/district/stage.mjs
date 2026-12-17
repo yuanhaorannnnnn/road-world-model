@@ -231,9 +231,8 @@ export async function stage(host,doc,tracks,reader,signal,{invalidate,contextLos
     }
     camera.updateMatrixWorld();
     cars.show(pose,state,camera.position);
-    const focus=p.eye.clone().addScaledVector(forward,Math.min(29,state.lens==="orbit"?pan.radius*.75:19));
     const motion=lastTime!==state.time || lastLens!==state.lens;
-    const stats=street.update({raw,pose,state,now,layout,playing:state.playing,motion,focus});
+    const stats=street.update({raw,pose,state,now,layout,playing:state.playing,motion});
     const contact=!!ambient&&!raw&&state.contactShadows;
     buildings?.update(street.visible(),state.building,!raw&&state.highlightBuilding);
     const settled=stats.waiting===0;

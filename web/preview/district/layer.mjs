@@ -1,7 +1,7 @@
 // One world-space layer for exploration, scene editing and review. The
 // scene, camera, controls, dynamic actors and WebGL context belong to the host.
 import * as T from "three";
-import { selectScene, Stream, reader as worldReader } from "./stream.mjs";
+import { selectScene, treeBatches, Stream, reader as worldReader } from "./stream.mjs";
 import { library, dispose } from "./materials.mjs";
 import {inEnvironment} from "./reflections.mjs";
 import {studioSun,radiance,domeVertex,domeFragment} from "./daylight.mjs";
@@ -10,7 +10,7 @@ const v=(...xyz)=>new T.Vector3(...xyz);
 const up=v(0,0,1);
 const angle=Math.PI/180;
 
-function lights(group,scene,renderer,surfaces,doc,reduced){
+export function lights(group,scene,renderer,surfaces,doc,reduced,half){
   const sun=new T.DirectionalLight();
   const dir=v(),axis=v(),top=v();
   const standard=studioSun(doc.light);
@@ -29,13 +29,13 @@ function lights(group,scene,renderer,surfaces,doc,reduced){
   sun.castShadow=true;
   const size=reduced?1536:3072;
   sun.shadow.mapSize.set(size,size);
-  Object.assign(sun.shadow.camera,{left:-54,right:54,top:54,bottom:-54,near:1,far:260});
+  Object.assign(sun.shadow.camera,{left:-half,right:half,top:half,bottom:-half,near:1,far:320});
   sun.shadow.camera.up.copy(up);
   sun.shadow.camera.updateProjectionMatrix();
   // Express the receiver offset in world-space texels. The oblique sun
   // otherwise paints parallel bands across nearly horizontal triangles.
-  const pitch=108/size;
-  sun.shadow.bias=-.41*pitch/259;
+  const pitch=2*half/size;
+  sun.shadow.bias=-.41*pitch/319;
   group.add(sun,sun.target);
   inEnvironment(sun);
   inEnvironment(dome);
@@ -67,16 +67,17 @@ function lights(group,scene,renderer,surfaces,doc,reduced){
     scene.fog.color.setRGB(...r.atmosphere).multiplyScalar(1.14);
     renderer.toneMappingExposure=raw?1.17:r.exposure;
     target=null;
+    return true;
   }
   function dispose(){
     sun.shadow.dispose();
     dome.geometry.dispose();
     dome.material.dispose();
   }
-  const update=(at,dirty)=>{
+  const update=at=>{
     // A stable world-space light grid avoids shimmering as the car travels.
     const x=axis.dot(at),y=top.dot(at),z=dir.dot(at);
-    const step=108/size*128;
+    const step=pitch*16;
     const aligned=n=>Math.round(n/step)*step;
     const point=axis.clone().multiplyScalar(aligned(x)).addScaledVector(top,aligned(y))
       .addScaledVector(dir,aligned(z));
@@ -84,39 +85,83 @@ function lights(group,scene,renderer,surfaces,doc,reduced){
     if(changed){
       target=point;
       sun.target.position.copy(target);
-      sun.position.copy(target).addScaledVector(dir,143);
+      sun.position.copy(target).addScaledVector(dir,160);
     }
-    sun.shadow.needsUpdate=dirty || changed;
+    return changed;
   };
-  return {sun,update,configure,dispose,reset:()=>{previous=null;}};
+  // Bound each transformed tier-2 crown in light space, independently of
+  // the viewing direction. Leave room for a 4 m plan interval and snapping.
+  const delta=v(),spheres=new WeakMap();
+  const casts=(tree,row)=>{
+    let sphere=spheres.get(tree);
+    if(!sphere){
+      const box=new T.Box3(v(...row.bounds[0]),v(...row.bounds[1]));
+      box.min.multiply(v(...tree.scale_m));
+      box.max.multiply(v(...tree.scale_m));
+      sphere=box.getBoundingSphere(new T.Sphere());
+      sphere.center.applyAxisAngle(up,tree.angle_rad).add(v(...tree.base_m));
+      spheres.set(tree,sphere);
+    }
+    delta.subVectors(sphere.center,target);
+    const pad=sphere.radius+8;
+    return Math.abs(delta.dot(axis))<half+pad && Math.abs(delta.dot(top))<half+pad &&
+      Math.abs(delta.dot(dir))<160+pad;
+  };
+  return {sun,update,casts,configure,dispose,reset:()=>{previous=null;}};
 }
-function vegetation(asset,trees){
-  for(const block of asset.parts) {
-    if(!block.instances || block.instances.instanceMatrix.count<trees.length) {
-      if(block.instances){
-        block.instances.removeFromParent();
-        block.instances.dispose();
-      }
-      const mesh=new T.InstancedMesh(block.geo,block.street,T.MathUtils.ceilPowerOfTwo(Math.max(16,trees.length)));
-      mesh.name=block.label;
-      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-      mesh.castShadow=mesh.receiveShadow=true;
-      mesh.frustumCulled=false;
-      block.instances=mesh;
-    }
-    const mesh=block.instances;
-    mesh.count=trees.length;
-    const transform=new T.Matrix4();
-    for(let i=0;i<trees.length;i++){
-      const t=trees[i];
-      transform.makeRotationZ(t.angle_rad).scale(v(...t.scale_m)).setPosition(...t.base_m);
-      mesh.setMatrixAt(i,transform);
-    }
-    mesh.instanceMatrix.needsUpdate=true;
-    mesh.boundingSphere=null;
-  }
+// Three uses the source material's map and alphaTest for its depth pass.
+// Disable both writes in the main pass so the proxy cannot occlude colour,
+// contact AO or picking. Never attach the colour LOD shader to the proxy.
+function shadowOnly(street){
+  return new T.MeshBasicMaterial({side:street.side,map:street.map,
+    alphaTest:street.alphaToCoverage ? .5 : street.alphaTest,colorWrite:false,depthWrite:false});
 }
 
+export function vegetation(asset,items,shadow=false){
+  const slot=shadow?"caster":"instances";
+  // A changing threshold alone does not invalidate either matrix buffer.
+  const previous=asset.colours;
+  const moved=shadow || previous?.length!==items.length || items.some((item,i)=>item.tree!==previous[i].tree);
+  if(!shadow)asset.colours=items;
+  const transform=new T.Matrix4(),scale=v();
+  for(const block of asset.parts) {
+    let mesh=block[slot];
+    if(!mesh || mesh.instanceMatrix.count<items.length){
+      const capacity=T.MathUtils.ceilPowerOfTwo(Math.max(16,items.length));
+      if(mesh){
+        mesh.removeFromParent();
+        mesh.dispose();
+        // Release the old GPU attribute before replacing aLodFade.
+        if(!shadow)block.geo.dispose();
+      }
+      const mat=shadow?(mesh?.material??shadowOnly(block.street)):block.street;
+      mesh=new T.InstancedMesh(block.geo,mat,capacity);
+      mesh.name=shadow?"Tree shadow":block.label;
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      if(!shadow)block.geo.setAttribute("aLodFade",
+        new T.InstancedBufferAttribute(new Float32Array(capacity),1).setUsage(T.DynamicDrawUsage));
+      mesh.castShadow=shadow;
+      mesh.receiveShadow=!shadow;
+      mesh.frustumCulled=false;
+      block[slot]=mesh;
+    }
+    mesh.count=items.length;
+    const weights=block.geo.getAttribute("aLodFade");
+    for(let i=0;i<items.length;i++){
+      if(moved){
+        const t=shadow?items[i]:items[i].tree;
+        transform.makeRotationZ(t.angle_rad).scale(scale.fromArray(t.scale_m)).setPosition(...t.base_m);
+        mesh.setMatrixAt(i,transform);
+      }
+      if(!shadow)weights.setX(i,items[i].fade);
+    }
+    if(!shadow)weights.needsUpdate=true;
+    if(moved){
+      mesh.instanceMatrix.needsUpdate=true;
+      mesh.boundingSphere=null;
+    }
+  }
+}
 
 function appearance(scene,sky,doc){
   scene.background=scene.environment=sky;
@@ -130,14 +175,15 @@ function appearance(scene,sky,doc){
 }
 
 export async function districtLayer({scene,camera,renderer,doc,reader,signal,reduced,invalidate,optics}){
-  const reach=reduced?157:208, near=reach-48;
-  const surfaces=await library(reader,doc,signal,near,Math.min(renderer.capabilities.getMaxAnisotropy(),reduced?4:8),optics);
+  const reach=reduced?157:208, near=reach-48, half=reduced?64:96;
+  const surfaces=await library(reader,doc,signal,near,Math.min(renderer.capabilities.getMaxAnisotropy(),reduced?4:8),optics,half);
   const group=new T.Group();
   group.name="Roadworld street";
   group.visible=false;
   scene.add(group);
-  const lamp=lights(group,scene,renderer,surfaces,doc,reduced);
-  let lastPose,lastRaw,lastPlan=0,prev=new Set(),prevGrove="";
+  const lamp=lights(group,scene,renderer,surfaces,doc,reduced,half);
+  let lastPose,lastRaw,lastPlan=0,prev=new Set(),prevCasters=new Map();
+  let candidates=[],colours=new Set(),history=new Map();
   let dirty=true,changed=true,closed=false,stats;
   const stream=new Stream({decode:surfaces.decode,dispose,limit:(reduced?264:565)*1024*1024,
     parallel:reduced?4:7,changed:()=>{changed=true;invalidate();}});
@@ -154,7 +200,7 @@ export async function districtLayer({scene,camera,renderer,doc,reader,signal,red
     scene.traverse(add);
     for(const asset of stream.live.values()){
       for(const p of asset.parts){
-        add(p.mesh); add(p.instances);
+        add(p.mesh); add(p.instances); add(p.caster);
         held.add(p.street);
         if(p.raw)held.add(p.raw);
       }
@@ -177,8 +223,10 @@ export async function districtLayer({scene,camera,renderer,doc,reader,signal,red
     const offset=eye.z>75?1.34:1;
     const limits=(reduced?[920,398,165,94,42]:[1360,530,252,127,74]).map(x=>x*offset);
     frustum.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    const view={eye:eye.toArray(),visible:boundsVisible,raw,reduced,reach,near,limits};
-    const {wanted,solids,survey,groves}=selectScene(doc,view,stream.ready);
+    const view={eye:eye.toArray(),visible:boundsVisible,casts:lamp.casts,raw,reduced,reach,near,limits};
+    const plan=selectScene(doc,view,stream.ready);
+    const {wanted,solids,survey,casters}=plan;
+    candidates=plan.candidates;
     const next=new Set();
     function show(row) {
       const tile=stream.use(row);
@@ -191,13 +239,15 @@ export async function districtLayer({scene,camera,renderer,doc,reader,signal,red
     }
     solids.forEach(show);
     survey.forEach(show);
-    const grove=[...groves].map(([row,trees])=>row.key+trees.map(t=>t.id).join("|")).join("/");
-    if(prevGrove!==grove)dirty=true;
-    for(const [row,trees] of groves) {
-      const asset=stream.use(row);
-      if(prevGrove!==grove) vegetation(asset,trees);
-      for(const part of asset.parts)next.add(part.instances);
+    for(const [row,trees] of casters){
+      const asset=stream.use(row), previous=prevCasters.get(row);
+      if(previous?.length!==trees.length || trees.some((t,i)=>t!==previous[i])){
+        vegetation(asset,trees,true);
+        dirty=true;
+      }
+      for(const part of asset.parts)next.add(part.caster);
     }
+    prevCasters=casters;
     for(const obj of prev)if(!next.has(obj)){
       group.remove(obj);
       if(obj.castShadow)dirty=true;
@@ -208,13 +258,30 @@ export async function districtLayer({scene,camera,renderer,doc,reader,signal,red
       if(obj.castShadow)dirty=true;
     }
     prev=next;
-    prevGrove=grove;
     stream.plan(wanted);
     lastPose={eye:eye.clone(),forward:forward.clone(),fov:camera.fov,aspect:camera.aspect};
     lastRaw=raw;
     changed=false;
     lastPlan=now;
-    return {solids:solids.length,photos:survey.length,trees:[...groves.values()].reduce((s,x)=>s+x.length,0)};
+    return {solids:solids.length,photos:survey.length};
+  };
+  const drawTrees=(eye,now)=>{
+    const batches=treeBatches(candidates,eye.toArray(),reduced,history,now);
+    history=batches.history;
+    if(batches.settling)invalidate();
+    const next=new Set();
+    for(const [row,items] of batches.groves){
+      const asset=stream.use(row);
+      vegetation(asset,items);
+      for(const {instances} of asset.parts){
+        next.add(instances);
+        if(colours.has(instances))continue;
+        if(optics)inEnvironment(instances);
+        group.add(instances);
+      }
+    }
+    for(const mesh of colours)if(!next.has(mesh))group.remove(mesh);
+    colours=next;
   };
 
   const water=doc.layers.water?.find(row=>row.bounds[0][2]===row.bounds[1][2]);
@@ -250,26 +317,30 @@ export async function districtLayer({scene,camera,renderer,doc,reader,signal,red
       scene.environmentRotation.copy(original.environmentRotation);
       // A hidden host must stop requesting tiles, including in-flight ones.
       stream.plan(new Map());
+      history.clear();
+      prevCasters.clear();
       original=null;
     }
   }
-  function update({raw=false,pose,state,now=performance.now(),layout=false,playing=false,motion=false,focus}){
+  function update({raw=false,pose,state,now=performance.now(),layout=false,playing=false,motion=false}){
     if(!group.visible || closed)return;
     const eye=camera.position;
     const forward=camera.getWorldDirection(v());
     const moved=!lastPose || lastPose.eye.distanceToSquared(eye)>16 ||
       lastPose.forward.dot(forward)<.998 || Math.abs(lastPose.fov-camera.fov)>.62 ||
       lastPose.aspect!==camera.aspect;
+    if(lamp.configure(state.daylight,raw))changed=true;
+    const snapped=lamp.update(eye);
     if(changed || layout || moved || raw!==lastRaw || (playing && now-lastPlan>200)){
       stats=select(raw,eye,forward,now);
     }
     surfaces.contact(pose,state);
-    lamp.configure(state.daylight,raw);
-    lamp.update(focus,dirty||motion);
+    drawTrees(eye,now);
+    lamp.sun.shadow.needsUpdate=dirty || motion || snapped;
     renderer.shadowMap.autoUpdate=false;
     renderer.shadowMap.needsUpdate=!raw && lamp.sun.shadow.needsUpdate;
     dirty=false;
-    return {...stats,...stream.status()};
+    return {...stats,trees:history.size,...stream.status()};
   }
   function close(){
     if(closed)return;
@@ -307,11 +378,11 @@ export async function attachDistrict(world,context) {
     if(!on)delete renderer.domElement.dataset.district;
     invalidate();
   };
-  function draw(ego,npc,focus){
+  function draw(ego,npc){
     if(!visible)return;
     const state={mode:npc?"pair":"tour",shot:!ego};
     const info=layer.update({state,pose:shadowPose(ego,npc),
-      playing:true,motion:true,focus:focus || camera.position});
+      playing:true,motion:true});
     renderer.domElement.dataset.district=JSON.stringify(info);
     return info;
   }
