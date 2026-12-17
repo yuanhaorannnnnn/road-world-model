@@ -263,6 +263,35 @@ public:
         vehicle->PxVehicleWheelComponent::update(dt, context);
     }
 
+    void setState(const float* pos, const float* quat, const float* linVel,
+                  const float* angVel, const float* wheelOmega, float steer, uint32_t startTick) {
+        if (!vehicle) throw std::runtime_error("Vehicle not initialized");
+        auto& actor = *vehicle->mPhysXState.physxActor.rigidBody;
+        PxQuat q(quat[0], quat[1], quat[2], quat[3]);
+        if (!q.isFinite() || q.magnitudeSquared() < 1e-8f) q = PxQuat(PxIdentity);
+        else q.normalize();
+        actor.setGlobalPose(PxTransform(PxVec3(pos[0], pos[1], pos[2]), q));
+        auto* dyn = actor.is<PxRigidDynamic>();
+        if (dyn) {
+            dyn->setLinearVelocity(PxVec3(linVel[0], linVel[1], linVel[2]));
+            dyn->setAngularVelocity(PxVec3(angVel[0], angVel[1], angVel[2]));
+            dyn->wakeUp();
+        }
+        for (int i = 0; i < 4; ++i) {
+            const float omega = wheelOmega ? wheelOmega[i] : 0.0f;
+            vehicle->mBaseState.wheelRigidBody1dStates[i].rotationSpeed = omega;
+            vehicle->mBaseState.wheelRigidBody1dStates[i].correctedRotationSpeed = omega;
+        }
+        vehicle->mCommandState.steer = steer;
+        contacts.clear();
+        tick = startTick;
+        PxVehicleReadRigidBodyStateFromPhysXActor(actor, vehicle->mBaseState.rigidBodyState);
+        vehicle->PxVehiclePhysXRoadGeometrySceneQueryComponent::update(dt, context);
+        vehicle->PxVehicleSuspensionComponent::update(dt, context);
+        vehicle->PxVehicleTireComponent::update(dt, context);
+        vehicle->PxVehicleWheelComponent::update(dt, context);
+    }
+
     void step(float throttle, float brake, float steer, bool reverse = false) {
         using Transmission = PxVehicleDirectDriveTransmissionCommandState;
         const auto wanted = reverse ? Transmission::eREVERSE : Transmission::eFORWARD;
@@ -462,6 +491,14 @@ RW_API void rw_destroy(Simulation* world) { delete world; }
 RW_API int rw_reset(Simulation* world, const float* spawn, float yaw) {
     return reportError([&] {
         world->reset(spawn, yaw);
+        return 1;
+    }, 0);
+}
+RW_API int rw_set_state(Simulation* world, const float* pos, const float* quat,
+                        const float* linVel, const float* angVel,
+                        const float* wheelOmega, float steer, uint32_t startTick) {
+    return reportError([&] {
+        world->setState(pos, quat, linVel, angVel, wheelOmega, steer, startTick);
         return 1;
     }, 0);
 }

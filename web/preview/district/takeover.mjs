@@ -55,9 +55,9 @@ export function takeover(world,doc,track,actions,signal){
         "执行 "+(receipt.effective_ms/1000).toFixed(3)+" s";
       set("receipt","首次改动 "+moment(receipt.command_ms/1000)+" → "+label);
     }else set("receipt","复核了 "+Math.round(p.seconds*1000/live.timing_ms.physics).toLocaleString("zh-CN")+" 个物理步");
-    el("card").dataset.warning=String(!!a.fault||!!live.first_unsupported_ms);
-    const hint=live.terminal?stopMessage(live.terminal):a.remaining?"试刹后恢复手动":
-      "手动接管 · W 油门 · S 制动 · AD 转向 · 空格启停";
+    el("card").dataset.warning=String(!!a.fault||!!live.warning||!!live.first_unsupported_ms);
+    const hint=live.terminal?stopMessage(live.terminal):live.warning?`⚠ ${live.warning}`:a.remaining?"试刹后恢复手动":
+      "手动接管 · W 油门 · S 制动 · AD/方向键 转向 · 空格启停";
     const prefix=live.terminal?"":a.running?"运行中 · ":"已暂停 · ";
     set("state",a.fault||prefix+hint);
     for(const b of pads)b.disabled=!usable(a);
@@ -186,7 +186,7 @@ export function takeover(world,doc,track,actions,signal){
     el("retry").hidden=true;
     el("save").disabled=true;
     try{
-      const first=await RW.json(path(),{at_tick:at});
+      const first=await RW.json(path(),{at_tick:at,instant:true});
       a.id=first.session_id;
       if(!exists(a)){remove(a.id);return;}
       accept(a,first);

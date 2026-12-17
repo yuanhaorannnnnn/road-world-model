@@ -108,6 +108,9 @@ def _native():
         signatures["rw_create_compound"] = (
             _Ptr, signatures["rw_create_oriented"][1] + (C.POINTER(_Box), C.POINTER(_U32), _U32)
         )
+    if hasattr(lib, "rw_set_state"):
+        _Vec4 = C.c_float * 4
+        signatures["rw_set_state"] = (C.c_int, (_Ptr, _Vec3, _Vec4, _Vec3, _Vec3, _Vec4, C.c_float, _U32))
     for name, (result, arguments) in signatures.items():
         fn = getattr(lib, name)
         fn.restype, fn.argtypes = result, arguments
@@ -119,6 +122,10 @@ def _native():
 
 def has_compound_collider():
     return hasattr(_native(), "rw_create_compound")
+
+
+def has_set_state():
+    return hasattr(_native(), "rw_set_state")
 
 
 def _vec3(values, name: str) -> _Vec3:
@@ -233,6 +240,21 @@ class PhysXVehicle:
 
     def __exit__(self, *exc_info):
         self.close()
+
+    def set_state(self, position, orientation, linear_velocity, angular_velocity=(0.0, 0.0, 0.0),
+                  wheel_omega=(0.0, 0.0, 0.0, 0.0), steer=0.0, tick=0) -> dict:
+        if not hasattr(self._lib, "rw_set_state"):
+            raise RuntimeError("Native PhysX library does not support rw_set_state")
+        pos = _vec3(position, "position")
+        quat = (C.c_float * 4)(*[float(v) for v in orientation])
+        vel = _vec3(linear_velocity, "linear_velocity")
+        ang = _vec3(angular_velocity, "angular_velocity")
+        omega = (C.c_float * 4)(*[float(v) for v in wheel_omega])
+        with self._lock:
+            if not self._lib.rw_set_state(self._require_world(), pos, quat, vel, ang, omega, float(steer), int(tick)):
+                error = self._lib.rw_error().decode()
+                raise RuntimeError(error)
+            return self.state()
 
     def reset(self, spawn=None, yaw=None) -> dict:
         original_spawn, original_yaw = self._spawn

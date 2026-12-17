@@ -15,7 +15,8 @@ def handle(handler,method,path,params,world):
         raise RequestError("接管命令需要 JSON。",415)
     if method=="POST" and not path:
         body=handler._body(limit=2048)
-        fields(body,("at_tick",))
+        fields(body,("at_tick","instant"))
+        instant=bool(body.get("instant",False))
         table=world.district.doc["experiment"].get("boundaries")
         if not table:
             raise RequestError("这个世界版本没有逐步复核记录。",422)
@@ -24,7 +25,7 @@ def handle(handler,method,path,params,world):
 
         def create():
             try:
-                return Takeover(world,engines,tick)
+                return Takeover(world,engines,tick,instant=instant)
             except RequestError:
                 raise
             except (OSError,ValueError,KeyError) as error:

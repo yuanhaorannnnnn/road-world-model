@@ -59,6 +59,10 @@ class DisplayTrack:
         self.record=struct.Struct("<"+"f"*len(self.columns))
         self.raw=catalogue.read(track)
 
+    def row(self,tick):
+        pos=tick*self.record.size
+        return dict(zip(self.columns,self.record.unpack_from(self.raw,pos)))
+
     def matches(self,tick,pose,hubs):
         values=dict(pose)
         for i,point in enumerate(hubs):
@@ -73,7 +77,7 @@ class DisplayTrack:
 
 
 class Takeover:
-    def __init__(self, world, engines, at):
+    def __init__(self, world, engines, at, *, instant=False):
         if engines is None or engines.route is None:
             raise RequestError("未提供有向路线或车辆动力学。",422)
         identity=engines.status["road"]
@@ -99,18 +103,53 @@ class Takeover:
         self.commands=[]
         self.first_change=None
         self.first_unsupported_ms=None
+        self.warning=None
         self.fault=None
         self.terminal=None
         self.current=None
         self.ready=False
         self.match=False
+        self.instant=False
         self.sim=Session(local,"solo",sensors=False,on_physics_sample=self._capture)
         self.session_id=self.sim.session_id
         try:
-            self._check()
+            from .physics import has_set_state
+            if instant and hasattr(self.sim.physics,"set_state") and has_set_state():
+                self._init_instant()
+            else:
+                self._check()
         except Exception:
             self.sim.close()
             raise
+
+    def _init_instant(self):
+        r=self.display.row(self.at)
+        qx,qy,qz,qw=r["qx"],r["qy"],r["qz"],r["qw"]
+        # Vehicle2 forward axis is +X (lngAxis = ePosX).
+        fx=1.0-2.0*(qy*qy+qz*qz)
+        fy=2.0*(qx*qy+qw*qz)
+        fz=2.0*(qx*qz-qw*qy)
+        speed=max(0.0,float(r.get("speed",0.0)))
+        omega=speed/0.343
+        steer_norm=max(-1.0,min(1.0,float(r.get("steer",0.0))))
+        ws=self.sim.physics.set_state(
+            (r["x"],r["y"],r["z"]),
+            (qx,qy,qz,qw),
+            (fx*speed,fy*speed,fz*speed),
+            (0.0,0.0,0.0),
+            (omega,omega,omega,omega),
+            steer=steer_norm,
+            tick=self.at*5,
+        )
+        self.sim.tick=self.at
+        self.sim.elapsed_ms=self.at*50
+        self.sim.vehicle=ws.vehicle
+        self.instant=True
+        self.ready=True
+        self.match=True
+        self.common=self._digest.hexdigest()
+        self._capture(self.sim)
+        self._check()
 
     def close(self):
         with self._gate:
@@ -128,6 +167,22 @@ class Takeover:
 
     def _check(self):
         tick=self.sim.tick
+        if self.instant:
+            self.match=(tick==self.at and self.first_change is None)
+            warnings=[]
+            if self.current and self.current[15]!=15:
+                warnings.append("部分车轮离开主路面接触网")
+            try:
+                self.progress=self.driver.measure(self.sim.vehicle["position"])
+            except ValueError:
+                self.progress=None
+                warnings.append("已偏离主线参考范围")
+            self.warning=" · ".join(warnings)+"（可继续驾驶）" if warnings else None
+            if self.sim.terminal:
+                self.terminal=self.sim.terminal
+            elif tick>=self.last:
+                self.terminal="end_of_comparison"
+            return
         start=tick*32
         self.match=self._digest.digest()==self.boundaries[start:start+32]
         if self.first_change is None and not self.match:
@@ -169,7 +224,9 @@ class Takeover:
         sim=self.sim
         if self.terminal:
             raise RequestError("本次对照已结束。",409)
-        reference=self.driver.drive(sim.vehicle,self.progress)
+        reference=(self.driver.drive(sim.vehicle,self.progress)
+                   if self.progress is not None
+                   else dict(steering_rad=0.,throttle=0.,brake=0.))
         mode=entry["mode"]
         if mode=="manual":
             command=entry["control"]
@@ -179,10 +236,12 @@ class Takeover:
         else:
             command=reference
         before=sim.elapsed_ms
-        row=decision(before,self.progress,command)
-        original=decision(before,self.progress,reference)
-        changed=DECISION.pack(*row)!=DECISION.pack(*original)
-        self._digest.update(DECISION.pack(*row))
+        changed=mode!="reference"
+        if self.progress is not None:
+            row=decision(before,self.progress,command)
+            original=decision(before,self.progress,reference)
+            changed=DECISION.pack(*row)!=DECISION.pack(*original)
+            self._digest.update(DECISION.pack(*row))
         sim.advance({"control":command})
         if self.ready:
             if self.commands and self.commands[-1]["action"]==entry:
@@ -237,7 +296,8 @@ class Takeover:
             return dict(session_id=self.session_id,world=self.world,version=self.version,
                         wheel_centres=deepcopy(self.hubs),
                         at_tick=self.at,tick=self.sim.tick,end_tick=self.last,ready=self.ready,
-                        terminal=self.terminal,pose=pose,reference_match=self.match,
+                        terminal=self.terminal,warning=self.warning,instant=self.instant,
+                        pose=pose,reference_match=self.match,
                         state_sha256=self._digest.hexdigest(),first_change=deepcopy(self.first_change),
                         first_unsupported_ms=self.first_unsupported_ms,timing_ms=TIMING.copy())
 
@@ -249,7 +309,8 @@ class Takeover:
             # Hub positions are already committed at full precision in the digest.
             del result["session_id"],result["wheel_centres"]
             return dict(schema=SCHEMA,world=self.world,version=self.version,at_tick=self.at,
-                        prefix_sha256=self.common,checkpoints_sha256=self.table["sha256"],
+                        instant=self.instant,prefix_sha256=self.common,
+                        checkpoints_sha256=self.table["sha256"],
                         commands=deepcopy(self.commands),result=result)
 
 
@@ -270,7 +331,7 @@ def same_record(expected, recorded):
 
 def reproduce(world,engines,doc):
     """Local verification only. No solver state or camera assets are deserialized."""
-    fields(doc,("schema","world","version","at_tick","prefix_sha256","checkpoints_sha256","commands","result"))
+    fields(doc,("schema","world","version","at_tick","instant","prefix_sha256","checkpoints_sha256","commands","result"))
     if (doc.get("schema")!=SCHEMA or doc.get("world")!=world.key or doc.get("version")!=world.version
             or not isinstance(doc.get("commands"),list)):
         raise RequestError("接管记录不属于此世界版本。",409)

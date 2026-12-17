@@ -25,6 +25,12 @@ class PhysXSimulator:
                                   gear=control.gear)
         return self._world_state(state)
 
+    def set_state(self, position, orientation, linear_velocity, angular_velocity=(0.0, 0.0, 0.0),
+                  wheel_omega=(0.0, 0.0, 0.0, 0.0), steer=0.0, tick=0) -> WorldState:
+        state = self.vehicle.set_state(position, orientation, linear_velocity, angular_velocity,
+                                       wheel_omega, steer=steer, tick=tick)
+        return self._world_state(state)
+
     def set_actor_target(self, actor_id, position, yaw):
         self.vehicle.set_obstacle_target(self.actor_ids.index(actor_id), position, yaw)
 
