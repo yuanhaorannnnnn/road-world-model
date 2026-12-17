@@ -1,4 +1,4 @@
-/* Workspace 2: Studio — Sub-Toolbar + Full-Bleed Spatial Stage (Explore · Compose · Drive) */
+/* Workspace 2: Studio — Authoring & Single-Run Debugger (Compose · Live Drive / Replay) */
 import {
   advanceDriveSession,
   createDriveSession,
@@ -13,7 +13,7 @@ function escapeHtml(s) {
 
 export function createStudioView(ctx) {
   const state = {
-    mode: "explore", // explore | compose | drive
+    mode: "compose", // compose | drive
     drawerOpen: true,
     sessionId: null,
     runId: null,
@@ -203,7 +203,11 @@ export function createStudioView(ctx) {
     const recBtn = el.querySelector("[data-action='export-controls']");
     if (recBtn) {
       recBtn.disabled = state.recordedControls.length === 0;
-      recBtn.textContent = state.recordedControls.length ? `导出轨迹 (${state.recordedControls.length})` : "导出轨迹";
+      recBtn.textContent = state.recordedControls.length ? `导出 JSON (${state.recordedControls.length})` : "导出 JSON";
+    }
+    const sendRecBtn = el.querySelector("[data-action='send-controls-synth']");
+    if (sendRecBtn) {
+      sendRecBtn.disabled = state.recordedControls.length === 0;
     }
   }
 
@@ -226,7 +230,11 @@ export function createStudioView(ctx) {
   window.addEventListener("keyup", (ev) => state.keys.delete(ev.code));
 
   function setMode(mode) {
-    if (mode && ["explore", "compose", "drive"].includes(mode)) {
+    if (mode === "explore") {
+      ctx.navigate("worlds", "explore");
+      return;
+    }
+    if (mode && ["compose", "drive"].includes(mode)) {
       if (state.mode === "drive" && mode !== "drive") stopDriveLoop();
       state.mode = mode;
     }
@@ -241,7 +249,6 @@ export function createStudioView(ctx) {
     const embedQs = worldQuery(w, { embed: 1 });
     ctx.state.sharedVariation = state.variation;
 
-    const exploreUrl = w?.district ? `/district.html${embedQs}` : `/preview/index.html${embedQs}`;
     const composeUrl = `/traffic.html${embedQs}`;
 
     const models = allModels();
@@ -261,9 +268,8 @@ export function createStudioView(ctx) {
       <div class="te-subbar">
         <div style="display:flex;align-items:center;gap:12px">
           <div class="te-seg" role="tablist" aria-label="Studio 模式">
-            <button class="te-seg-btn ${state.mode === "explore" ? "active" : ""}" data-studio-mode="explore">01 探索漫游</button>
-            <button class="te-seg-btn ${state.mode === "compose" ? "active" : ""}" data-studio-mode="compose">02 场景编排</button>
-            <button class="te-seg-btn ${state.mode === "drive" ? "active" : ""}" data-studio-mode="drive">03 闭环驾驶</button>
+            <button class="te-seg-btn ${state.mode === "compose" ? "active" : ""}" data-studio-mode="compose">01 场景编排</button>
+            <button class="te-seg-btn ${state.mode === "drive" ? "active" : ""}" data-studio-mode="drive">02 实时试驾</button>
           </div>
           <span class="te-tag mono">${escapeHtml(w?.id || "—")}</span>
         </div>
@@ -308,9 +314,7 @@ export function createStudioView(ctx) {
       </div>
 
       <div class="te-studio-body">
-        ${state.mode === "explore" ? `
-          <iframe class="te-iframe" src="${exploreUrl}" title="三维空间漫游"></iframe>
-        ` : state.mode === "compose" ? `
+        ${state.mode === "compose" ? `
           <iframe class="te-iframe" style="flex:1" src="${composeUrl}" title="多车场景编排"></iframe>
           ${state.drawerOpen ? `
             <aside class="te-studio-drawer" aria-label="程序化变体配方">
@@ -362,10 +366,7 @@ export function createStudioView(ctx) {
                        </p>
                        ${!realModels.length ? `<div class="te-hint-box">尚未挂载真实驾驶模型。如需在此直接挂模型试驾，请使用 <code>./studio.sh --with-models --port 8930</code> 启动。</div>` : ""}
                        ${state.driveErr ? `<div class="te-hint-box warn">${escapeHtml(state.driveErr)}</div>` : ""}
-                       <div class="te-btn-grid">
-                         <button class="te-btn te-btn-orange" data-action="start-drive"><span>启动闭环会话</span><span class="mono">▶</span></button>
-                         <button class="te-btn" data-action="open-legacy-drive"><span>完整录制页</span><span class="mono">↗</span></button>
-                       </div>
+                       <button class="te-btn te-btn-orange" data-action="start-drive"><span>启动实时试驾</span><span class="mono">▶</span></button>
                      </div>
                    </div>`}
               <div class="te-aperture-badge mono">
@@ -374,7 +375,7 @@ export function createStudioView(ctx) {
               ${state.frameUrl && state.driveErr ? `<div class="te-aperture-rec mono">${escapeHtml(state.driveErr)}</div>` : ""}
             </div>
 
-            <div class="te-deck">
+            <div class="te-deck" style="grid-template-columns: 320px minmax(0, 1fr) 260px">
               <div class="te-deck-cell">
                 <div class="te-kicker">
                   <span>TRANSPORT</span>
@@ -384,7 +385,8 @@ export function createStudioView(ctx) {
                   <button class="te-btn te-btn-sm te-btn-orange" data-action="start-drive">${state.sessionId ? "重置" : "启动"}</button>
                   <button class="te-btn te-btn-sm" data-action="toggle-play" ${!state.sessionId ? "disabled" : ""}>${state.paused ? "继续 (Space)" : "暂停 (Space)"}</button>
                   <button class="te-btn te-btn-sm" data-action="step-once" ${!state.sessionId ? "disabled" : ""}>+100ms</button>
-                  ${!activeModel ? `<button class="te-btn te-btn-sm" data-action="export-controls" ${state.recordedControls.length === 0 ? "disabled" : ""} title="导出 roadworld.controls.v1 供「合成数据」导入重渲染">${state.recordedControls.length ? `导出轨迹 (${state.recordedControls.length})` : "导出轨迹"}</button>` : ""}
+                  ${!activeModel ? `<button class="te-btn te-btn-sm te-btn-dark" data-action="send-controls-synth" ${state.recordedControls.length === 0 ? "disabled" : ""} title="直接将本次手开轨迹带入「合成数据」">送入合成数据 →</button>` : ""}
+                  ${!activeModel ? `<button class="te-btn te-btn-sm" data-action="export-controls" ${state.recordedControls.length === 0 ? "disabled" : ""} title="下载 roadworld.controls.v1 JSON">${state.recordedControls.length ? `导出 JSON (${state.recordedControls.length})` : "导出 JSON"}</button>` : ""}
                 </div>
               </div>
               <div class="te-deck-cell">
@@ -401,7 +403,6 @@ export function createStudioView(ctx) {
                   ${activeModel ? `<span class="te-tag te-tag-orange mono">${escapeHtml((activeModel.sensors || []).join("+").toUpperCase() || "BUS")}</span>` : ""}
                   <span class="te-tag mono">${escapeHtml((ctx.state.status?.physics?.collider_model || "compound").toUpperCase())}</span>
                   <span class="te-tag ${(state.lidarMode || ctx.state.status?.lidar?.mode) === "physical" ? "te-tag-orange" : ""} mono">LIDAR:${escapeHtml((state.lidarMode || ctx.state.status?.lidar?.mode || "geometric").toUpperCase())}</span>
-                  <button class="te-btn te-btn-sm" data-action="open-legacy-drive"><span>录制台</span><span class="mono">↗</span></button>
                 </div>
               </div>
             </div>
@@ -432,9 +433,6 @@ export function createStudioView(ctx) {
     if (sendSynth) sendSynth.addEventListener("click", () => { ctx.navigate("synthesize"); ctx.toast("已将变体参数带入合成数据"); });
 
     el.querySelectorAll("[data-action='start-drive']").forEach((btn) => btn.addEventListener("click", () => startDriveSession()));
-    el.querySelectorAll("[data-action='open-legacy-drive']").forEach((btn) => {
-      btn.addEventListener("click", () => ctx.openModal(`完整驾驶录制 · ${w?.title || ""}`, `/drive.html${qs}`));
-    });
     const playBtn = el.querySelector("[data-action='toggle-play']");
     if (playBtn) {
       playBtn.addEventListener("click", () => {
@@ -447,24 +445,38 @@ export function createStudioView(ctx) {
     }
     const stepBtn = el.querySelector("[data-action='step-once']");
     if (stepBtn) stepBtn.addEventListener("click", () => stepOnce());
+    const buildControlsDoc = () => ({
+      schema: "roadworld.controls.v1",
+      world_id: w.id,
+      world_version: w.version,
+      tick_ms: state.recordedTickMs === 50 ? 50 : 100,
+      controls: state.recordedControls.map((c) => ({ ...c })),
+    });
+    const sendRecBtn = el.querySelector("[data-action='send-controls-synth']");
+    if (sendRecBtn) {
+      sendRecBtn.addEventListener("click", () => {
+        if (!state.recordedControls.length || !w) return;
+        const doc = buildControlsDoc();
+        ctx.state.pendingRecording = {
+          name: "实时试驾录制",
+          doc,
+        };
+        ctx.navigate("synthesize");
+        ctx.toast(`已将 ${doc.controls.length} 步手开轨迹送入「合成数据」`);
+      });
+    }
     const recBtn = el.querySelector("[data-action='export-controls']");
     if (recBtn) {
       recBtn.addEventListener("click", () => {
         if (!state.recordedControls.length || !w) return;
-        const doc = {
-          schema: "roadworld.controls.v1",
-          world_id: w.id,
-          world_version: w.version,
-          tick_ms: state.recordedTickMs === 50 ? 50 : 100,
-          controls: state.recordedControls,
-        };
+        const doc = buildControlsDoc();
         const blob = new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
         a.download = `roadworld-controls-${w.id}-${doc.controls.length}.json`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-        ctx.toast("已导出手开轨迹 JSON，可在「04 合成数据 → 导入录制」中使用");
+        ctx.toast("已导出手开轨迹 JSON");
       });
     }
 

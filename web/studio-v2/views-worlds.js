@@ -26,6 +26,7 @@ export function createWorldsView(ctx) {
   const state = {
     filter: "all",
     search: "",
+    exploring: false,
     inspectMenuOpen: false,
     profileOpen: false,
     profilePath: "route",
@@ -200,6 +201,12 @@ export function createWorldsView(ctx) {
     g.fillText(`${sMax.toFixed(0)}m`, w - pad.r - 34 * dpr, h - 3 * dpr);
   }
 
+  function setExploring(flag) {
+    state.exploring = Boolean(flag);
+    state.inspectMenuOpen = false;
+    render();
+  }
+
   function render() {
     const el = document.getElementById("view-worlds");
     if (!el) return;
@@ -210,6 +217,44 @@ export function createWorldsView(ctx) {
     const looks = looksFor(w);
     const qs = worldQuery(w);
     const coverSrc = w?.available ? `/api/road/cover.jpg${qs}` : "";
+
+    if (state.exploring && w?.available) {
+      const embedQs = worldQuery(w, { embed: 1 });
+      const exploreUrl = w.district ? `/district.html${embedQs}` : `/preview/index.html${embedQs}`;
+      el.innerHTML = `
+        <div class="te-subbar">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            <button class="te-btn te-btn-sm" data-action="exit-explore"><span>←</span><span>返回世界库</span></button>
+            <strong style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(w.title)}</strong>
+            <span class="te-tag te-tag-dark">${meta.label}</span>
+            ${looks.length > 1 ? `
+              <select class="te-select" data-action="pick-look" aria-label="切换世界外观" style="width:auto;min-width:136px;height:29px;font-size:11.5px">
+                ${looks.map((lk) => `<option value="${escapeHtml(lk.id)}" ${lk.id === w.id ? "selected" : ""}>外观：${escapeHtml(lk.title)}</option>`).join("")}
+              </select>
+            ` : ""}
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <button class="te-btn te-btn-sm" data-nav="studio:compose"><span>场景编排</span><span class="mono">→</span></button>
+            <button class="te-btn te-btn-sm" data-nav="studio:drive"><span>实时试驾</span><span class="mono">→</span></button>
+            <button class="te-btn te-btn-sm" data-nav="evaluate:run"><span>闭环评测</span><span class="mono">03</span></button>
+            <button class="te-btn te-btn-sm" data-nav="synthesize"><span>合成数据</span><span class="mono">04</span></button>
+          </div>
+        </div>
+        <div class="te-studio-body">
+          <iframe class="te-iframe" src="${exploreUrl}" title="三维空间漫游 · ${escapeHtml(w.title)}"></iframe>
+        </div>
+      `;
+      el.querySelector("[data-action='exit-explore']")?.addEventListener("click", () => ctx.navigate("worlds"));
+      const lookSel = el.querySelector("[data-action='pick-look']");
+      if (lookSel) lookSel.addEventListener("change", () => ctx.selectWorld(lookSel.value));
+      el.querySelectorAll("[data-nav]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const [ws, sub] = btn.dataset.nav.split(":");
+          ctx.navigate(ws, sub);
+        });
+      });
+      return;
+    }
 
     if (w?.available && state.profileOpen) ensureProfile(w);
 
@@ -324,12 +369,12 @@ export function createWorldsView(ctx) {
             </div>
           </div>
 
-          <div class="te-aperture ${w?.available ? "te-aperture-link" : ""}" ${w?.available ? 'data-nav="studio:explore" role="button" tabindex="0" aria-label="点击进入 3D 探索"' : ""}>
+          <div class="te-aperture ${w?.available ? "te-aperture-link" : ""}" ${w?.available ? 'data-action="enter-explore" role="button" tabindex="0" aria-label="点击进入 3D 漫游"' : ""}>
             ${coverSrc
               ? `<img src="${coverSrc}" alt="${escapeHtml(w?.title || "世界封面")}">`
               : `<span class="mono" style="color:#888">NO PREVIEW</span>`}
             <div class="te-aperture-badge mono">COVER · ${escapeHtml(w?.renderer || "GPU")}</div>
-            ${w?.available ? `<div class="te-aperture-cta"><span>点击进入 3D 探索</span><span class="mono">→</span></div>` : ""}
+            ${w?.available ? `<div class="te-aperture-cta"><span>点击进入 3D 漫游</span><span class="mono">→</span></div>` : ""}
           </div>
 
           ${state.profileOpen ? `
@@ -356,24 +401,24 @@ export function createWorldsView(ctx) {
               </div>
             </div>
             <div class="te-launch-actions">
-              <button class="te-btn te-btn-orange te-launch-btn" data-nav="studio:explore" ${!w?.available ? "disabled" : ""}>
+              <button class="te-btn te-btn-orange te-launch-btn" data-action="enter-explore" ${!w?.available ? "disabled" : ""}>
                 <span class="te-launch-btn-text">
-                  <span>进入探索</span>
-                  <span class="te-launch-btn-sub">3D 查看 / 回放 / 接管</span>
+                  <span>3D 漫游</span>
+                  <span class="te-launch-btn-sub">查看 / 回放 / 接管</span>
                 </span>
                 <span class="mono">→</span>
               </button>
               <button class="te-btn te-launch-btn" data-nav="studio:compose" ${!w?.available ? "disabled" : ""}>
                 <span class="te-launch-btn-text">
-                  <span>编辑场景</span>
-                  <span class="te-launch-btn-sub">放车与事件编排</span>
+                  <span>场景编排</span>
+                  <span class="te-launch-btn-sub">摆车与事件编排</span>
                 </span>
                 <span class="mono">→</span>
               </button>
               <button class="te-btn te-launch-btn" data-nav="studio:drive" ${!w?.available ? "disabled" : ""}>
                 <span class="te-launch-btn-text">
-                  <span>闭环驾驶</span>
-                  <span class="te-launch-btn-sub">10 Hz 试驾 / 挂模型</span>
+                  <span>实时试驾</span>
+                  <span class="te-launch-btn-sub">10 Hz 回灌 / 挂模型</span>
                 </span>
                 <span class="mono">→</span>
               </button>
@@ -403,7 +448,7 @@ export function createWorldsView(ctx) {
       });
       row.addEventListener("dblclick", () => {
         ctx.selectWorld(row.dataset.selectWorld);
-        ctx.navigate("studio", "explore");
+        ctx.navigate("worlds", "explore");
       });
     });
     el.querySelectorAll("[data-filter]").forEach((btn) => {
@@ -450,11 +495,8 @@ export function createWorldsView(ctx) {
         ensureProfile(ctx.currentWorld(), nextMode);
       });
     }
-    el.querySelectorAll("[data-nav]").forEach((btn) => {
-      const go = () => {
-        const [ws, sub] = btn.dataset.nav.split(":");
-        ctx.navigate(ws, sub);
-      };
+    el.querySelectorAll("[data-action='enter-explore']").forEach((btn) => {
+      const go = () => ctx.navigate("worlds", "explore");
       btn.addEventListener("click", go);
       if (btn.getAttribute("role") === "button") {
         btn.addEventListener("keydown", (ev) => {
@@ -464,6 +506,12 @@ export function createWorldsView(ctx) {
           }
         });
       }
+    });
+    el.querySelectorAll("[data-nav]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const [ws, sub] = btn.dataset.nav.split(":");
+        ctx.navigate(ws, sub);
+      });
     });
     el.querySelectorAll("[data-modal-url]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -476,5 +524,5 @@ export function createWorldsView(ctx) {
     }
   }
 
-  return { render };
+  return { render, setExploring };
 }

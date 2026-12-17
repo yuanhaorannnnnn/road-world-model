@@ -289,6 +289,14 @@ export function createSynthesizeView(ctx) {
   function render() {
     const el = document.getElementById("view-synthesize");
     if (!el) return;
+    if (ctx.state.pendingRecording) {
+      const pending = ctx.state.pendingRecording;
+      ctx.state.pendingRecording = null;
+      state.egoMode = "recorded";
+      state.recording = pending.doc;
+      state.recordingName = pending.name || "recording.json";
+      state.recordingError = null;
+    }
     const w = ctx.currentWorld();
     const recipe = buildRecipe();
     const variantCount =
@@ -390,7 +398,7 @@ export function createSynthesizeView(ctx) {
               <input type="file" id="synth-rec-file" accept=".json,application/json" hidden>
               <div class="te-btn-grid">
                 <button type="button" class="te-btn te-btn-sm" data-action="pick-rec"><span>选择录制 JSON</span><span class="mono">+</span></button>
-                <button type="button" class="te-btn te-btn-sm" data-action="go-record"><span>去闭环驾驶录制</span><span class="mono">→</span></button>
+                <button type="button" class="te-btn te-btn-sm" data-action="go-record"><span>去实时试驾录制</span><span class="mono">→</span></button>
               </div>
               ${state.recording ? `
                 <div class="te-hint-box ${recWorldMismatch ? "warn" : ""}" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
@@ -400,7 +408,7 @@ export function createSynthesizeView(ctx) {
               ` : state.recordingError ? `
                 <div class="te-hint-box warn">${escapeHtml(state.recordingError)}</div>
               ` : `
-                <p class="te-desc" style="font-size:11px">先在「Studio · 03 闭环驾驶」流畅开一遍并点「导出手开轨迹」，再导入此处按多视角 / 高帧率离线出真值。</p>
+                <p class="te-desc" style="font-size:11px">先在「Studio · 02 实时试驾」流畅开一遍并点「送入合成数据」，或在此导入 <code>roadworld.controls.v1</code> JSON 离线出真值。</p>
               `}
             `}
             <div class="te-btn-grid">

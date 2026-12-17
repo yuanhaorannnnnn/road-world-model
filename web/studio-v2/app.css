@@ -472,7 +472,7 @@ body {
 }
 
 .te-deck {
-  height: 136px;
+  min-height: 136px;
   flex: none;
   background: var(--surface);
   border: 1px solid var(--line-dark);

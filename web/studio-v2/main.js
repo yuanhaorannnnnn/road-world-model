@@ -15,6 +15,7 @@ const state = {
   status: null,
   a1Caps: { modelHub: false, synthesizeJobs: false, models: [] },
   sharedVariation: null,
+  pendingRecording: null,
 };
 
 let toastTimer = null;
@@ -149,6 +150,10 @@ function selectWorld(id) {
 }
 
 function navigate(ws, sub) {
+  if (ws === "studio" && sub === "explore") {
+    ws = "worlds";
+    sub = "explore";
+  }
   if (!VALID_WORKSPACES.includes(ws)) ws = "worlds";
   if (state.workspace === "studio" && ws !== "studio") {
     views.studio.destroySession?.();
@@ -157,7 +162,8 @@ function navigate(ws, sub) {
   const hash = sub ? `#${ws}/${sub}` : `#${ws}`;
   if (location.hash !== hash) history.replaceState(null, "", hash);
   renderTopbar();
-  if (ws === "studio" && sub) views.studio.setMode(sub);
+  if (ws === "worlds") views.worlds.setExploring?.(sub === "explore");
+  else if (ws === "studio" && sub) views.studio.setMode(sub);
   else if (ws === "evaluate" && sub) views.evaluate.setTab(sub);
   else views[ws]?.render();
 }
