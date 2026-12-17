@@ -517,8 +517,9 @@ async function start(){
   document.addEventListener("keydown",e=>{
     if(e.ctrlKey || e.altKey || e.metaKey || document.querySelector("dialog[open]") ||
       e.target.closest("select,input,textarea,a") || $("loading").hidden===false)return;
-    const k=e.key.toLowerCase();
+    const k=(e.key||"").toLowerCase();
     if(live?.handleKey(e,k))return;
+    if(e.isComposing)return;
     if(registry?.key(e,k)){e.preventDefault();return;}
     if(state.hub&&["escape","arrowleft","arrowright"].includes(k)){
       if(k==="escape")wheelUI.close();

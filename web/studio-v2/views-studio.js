@@ -31,6 +31,7 @@ export function createStudioView(ctx) {
     frameUrl: null,
     telemetry: null,
     driveErr: null,
+    starting: false,
     keys: new Set(),
     gear: "forward",
     loopTimer: null,
@@ -66,9 +67,11 @@ export function createStudioView(ctx) {
 
   async function destroySession() {
     stopDriveLoop();
+    state.starting = false;
     state.frameUrl = null;
     state.telemetry = null;
     state.driveErr = null;
+    state.keys.clear();
     state.recordedControls = [];
     if (state.sessionId) {
       const id = state.sessionId;
@@ -79,8 +82,9 @@ export function createStudioView(ctx) {
 
   async function startDriveSession() {
     const w = ctx.currentWorld();
-    if (!w?.available) return;
+    if (!w?.available || state.starting) return;
     await destroySession();
+    state.starting = true;
     state.driveErr = null;
     render();
     try {
@@ -104,9 +108,16 @@ export function createStudioView(ctx) {
         run_id: state.runId,
         expected_tick: state.tick,
       });
+      state.starting = false;
+      state.paused = false;
+      state.running = true;
       applyStep(step0);
-      ctx.toast(`已启动 10 Hz 闭环驾驶（${model ? model.name : "人工 WASD"}）`);
+      document.activeElement?.blur?.();
+      scheduleLoop();
+      updateDriveHud();
+      ctx.toast(`已进入实时试驾（${model ? model.name : "人工 WASD / 方向键"}）`);
     } catch (e) {
+      state.starting = false;
       state.driveErr = e.message;
       render();
     }
@@ -214,11 +225,20 @@ export function createStudioView(ctx) {
     }
   }
 
+  const DRIVE_CODES = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
   window.addEventListener("keydown", (ev) => {
     if (ctx.state.workspace !== "studio" || state.mode !== "drive") return;
+    if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
-    if (!selectedModel() && ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(ev.code)) {
+    if (!selectedModel() && DRIVE_CODES.has(ev.code)) {
+      ev.preventDefault();
       state.keys.add(ev.code);
+      if (state.sessionId && state.paused) {
+        state.paused = false;
+        state.running = true;
+        scheduleLoop();
+        updateDriveHud();
+      }
     } else if (ev.code === "Space" && state.sessionId) {
       ev.preventDefault();
       state.paused = !state.paused;
@@ -226,11 +246,18 @@ export function createStudioView(ctx) {
       if (!state.paused) scheduleLoop();
       updateDriveHud();
     } else if (!selectedModel() && ev.code === "KeyG") {
+      ev.preventDefault();
       state.gear = state.gear === "forward" ? "reverse" : "forward";
       updateDriveHud();
     }
   });
-  window.addEventListener("keyup", (ev) => state.keys.delete(ev.code));
+  window.addEventListener("keyup", (ev) => {
+    if (state.keys.has(ev.code)) {
+      ev.preventDefault();
+      state.keys.delete(ev.code);
+    }
+  });
+  window.addEventListener("blur", () => state.keys.clear());
 
   function setMode(mode) {
     if (mode === "explore") {
@@ -577,7 +604,7 @@ export function createStudioView(ctx) {
                        </p>
                        ${!realModels.length ? `<div class="te-hint-box">尚未挂载真实驾驶模型。如需在此直接挂模型试驾，请使用 <code>./studio.sh --with-models --port 8930</code> 启动。</div>` : ""}
                        ${state.driveErr ? `<div class="te-hint-box warn">${escapeHtml(state.driveErr)}</div>` : ""}
-                       <button class="te-btn te-btn-orange" data-action="start-drive"><span>启动实时试驾</span><span class="mono">▶</span></button>
+                       <button class="te-btn te-btn-orange" data-action="start-drive" ${state.starting ? "disabled" : ""}><span>${state.starting ? "正在启动仿真…" : "启动实时试驾"}</span><span class="mono">▶</span></button>
                      </div>
                    </div>`}
               <div class="te-aperture-badge mono">
@@ -737,6 +764,13 @@ export function createStudioView(ctx) {
       btn.addEventListener("click", () => ctx.openModal(btn.dataset.modalTitle, btn.dataset.modalUrl));
     });
     if (state.mode === "drive" && state.sessionId) updateDriveHud();
+    if (state.mode === "drive" && !state.sessionId && !state.starting && !state.driveErr && w?.available && ctx.state.workspace === "studio") {
+      setTimeout(() => {
+        if (state.mode === "drive" && !state.sessionId && !state.starting && !state.driveErr && ctx.state.workspace === "studio") {
+          startDriveSession();
+        }
+      }, 0);
+    }
   }
 
   return { render, setMode, destroySession };

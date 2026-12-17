@@ -7,6 +7,8 @@ const pressed=(button,value)=>button.setAttribute("aria-pressed",String(!!value)
 const moment=seconds=>seconds.toFixed(2)+" s";
 const speed=v=>(v*3.6).toFixed(1);
 const controls=["play","step","brake"];
+const CODE_TO_INPUT={KeyW:"w",KeyA:"a",KeyS:"s",KeyD:"d",ArrowUp:"w",ArrowLeft:"a",ArrowDown:"s",ArrowRight:"d"};
+const keyOf=e=>CODE_TO_INPUT[e.code]||(e.code==="Space"?" ":e.code==="Escape"?"escape":e.code==="Period"?".":e.code==="KeyB"?"b":(e.key||"").toLowerCase());
 const notEditable=e=>!e.target.closest("input,select,textarea,a,dialog")&&!document.querySelector("dialog[open]");
 
 export function takeover(world,doc,track,actions,signal){
@@ -66,8 +68,7 @@ export function takeover(world,doc,track,actions,signal){
   function pause(){
     const a=active;if(!a)return;
     a.running=false;a.stopAt=null;
-    keys.clear();
-    showKeys();update(a);actions.invalidate();
+    keys.clear();update(a);actions.invalidate();
   }
   function play(){
     const a=active;
@@ -200,7 +201,13 @@ export function takeover(world,doc,track,actions,signal){
       }
       if(a.ack.tick!==at||!a.ack.reference_match)throw Error("未能复现全部前序驾驶。");
       a.steer=a.ack.pose.steer||0;
+      a.origin=a.ack.pose;
+      a.changedAt=performance.now();
+      a.running=true;
+      a.next=performance.now();
       root.dataset.live="ready";
+      document.activeElement?.blur?.();
+      window.focus();
       update(a);push(a);actions.invalidate();
     }catch(e){
       if(!exists(a))return;
@@ -273,23 +280,29 @@ export function takeover(world,doc,track,actions,signal){
   window.addEventListener("blur",pause,{signal});
   window.addEventListener("pagehide",pause,{signal});
   document.addEventListener("keyup",e=>{
-    if(keys.has(e.key.toLowerCase()))drive(e.key.toLowerCase(),false);
+    const mapped=keyOf(e);
+    if(keys.has(mapped)){
+      e.preventDefault();
+      drive(mapped,false);
+    }
   },{signal});
   function handleKey(e,k){
     if(!active)return false;
     if(!notEditable(e))return true;
-    if(!["w","a","s","d"," ","b",".","escape"].includes(k))
-      return !["r","f","h","1","2","3"].includes(k);
+    const mapped=keyOf(e)||k;
+    if(!["w","a","s","d"," ","b",".","escape"].includes(mapped))
+      return !["r","f","h","1","2","3"].includes(mapped);
     e.preventDefault();
+    e.stopPropagation();
     if(e.repeat)return true;
-    if(k==="escape"){
+    if(mapped==="escape"){
       if(root.classList.contains("clean"))$("reveal").click();
       else if(active.running)pause();
       else end();
-    }else if(k===" ")play();
-    else if(k==="b")brake();
-    else if(k==="."){if(!active.running)advance();}
-    else drive(k,true);
+    }else if(mapped===" ")play();
+    else if(mapped==="b")brake();
+    else if(mapped==="."){if(!active.running)advance();}
+    else drive(mapped,true);
     return true;
   }
   return {open,pause,handleKey,frame,end,get active(){return !!active;}};

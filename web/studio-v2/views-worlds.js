@@ -241,9 +241,11 @@ export function createWorldsView(ctx) {
           </div>
         </div>
         <div class="te-studio-body">
-          <iframe class="te-iframe" src="${exploreUrl}" title="三维空间漫游 · ${escapeHtml(w.title)}"></iframe>
+          <iframe id="worlds-explore-frame" class="te-iframe" src="${exploreUrl}" title="三维空间漫游 · ${escapeHtml(w.title)}"></iframe>
         </div>
       `;
+      const exFrame = el.querySelector("#worlds-explore-frame");
+      exFrame?.addEventListener("load", () => { try { exFrame.contentWindow?.focus(); } catch { /* ignore */ } });
       el.querySelector("[data-action='exit-explore']")?.addEventListener("click", () => ctx.navigate("worlds"));
       const lookSel = el.querySelector("[data-action='pick-look']");
       if (lookSel) lookSel.addEventListener("change", () => ctx.selectWorld(lookSel.value));
