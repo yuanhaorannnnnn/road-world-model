@@ -89,3 +89,46 @@ test("Offscreen views are complete before use, settle at rest and drop stale lig
   controller.close();controller.close();
   assert.equal(u.local.rwSurround.value,null);
 });
+
+test("Moving probe cross-fades cleanly across two cubemaps without overwriting either",async t=>{
+  const T=library(t);if(!T)return;
+  const {surrounding,bindings}=await optics();
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(44,1.7,.21,23000);
+  const u=bindings(),original={},seenTargets=new Set();
+  const renderer={shadowMap:{needsUpdate:true},getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,
+    getRenderTarget:()=>original,setRenderTarget:(target)=>{if(target&&target!==original)seenTargets.add(target);},
+    render(){
+      assert.equal(u.local.rwSurround.value,null);
+      assert.equal(u.local.rwSurroundPrev.value,null);
+    }};
+  const c=surrounding(renderer,scene,camera,u,()=>{});
+  const state={reflections:true,version:"street",lens:"follow",playing:true,daylight:{height:25,bearing:216,cloud:2}};
+  const pose={x:0,y:0,z:4};
+  const step=()=>{c.begin(state,pose,true,null);return c.finish(state,true);};
+  // Complete first probe at x=0 (6 frames while moving)
+  for(let i=0;i<6;i++)step();
+  const firstTex=u.local.rwSurround.value;
+  assert.ok(firstTex);
+  // Move 5 m to trigger second probe; complete it
+  pose.x=5;
+  for(let i=0;i<6;i++)step();
+  const secondTex=u.local.rwSurround.value;
+  assert.ok(secondTex&&secondTex!==firstTex);
+  // Immediately after commit, rwSurroundPrev holds the first probe and rwBlend starts at 0
+  assert.equal(u.local.rwSurroundPrev.value,firstTex);
+  assert.equal(u.local.rwBlend.value,0);
+  // On next frame, rwBlend advances smoothly strictly inside (0, 1) and never hard-snaps to 1
+  c.begin(state,pose,true,null);
+  assert.ok(u.local.rwBlend.value>0&&u.local.rwBlend.value<1);
+  assert.ok(u.local.rwReflect.value>0&&u.local.rwReflect.value<=1);
+  // Starting a 3rd probe while blending must allocate a 3rd distinct render target
+  pose.x=10;
+  c.begin(state,pose,true,null);
+  c.finish(state,true);
+  assert.equal(seenTargets.size,3);
+  // Smooth distance fade instead of hard 1->0 blackout at 21 m
+  pose.x=26; // 21 m from second probe at x=5
+  c.begin(state,pose,true,null);
+  assert.ok(u.local.rwReflect.value>0&&u.local.rwReflect.value<1);
+  c.close();
+});

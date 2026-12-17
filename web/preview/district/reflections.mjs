@@ -10,7 +10,8 @@ export function inEnvironment(mesh){
 
 export function bindings(){
   return {
-    local:{rwSurround:{value:null},rwCentre:{value:new T.Vector3()},rwReflect:{value:0}},
+    local:{rwSurround:{value:null},rwSurroundPrev:{value:null},rwCentre:{value:new T.Vector3()},
+      rwCentrePrev:{value:new T.Vector3()},rwReflect:{value:0},rwBlend:{value:1}},
     lake:{rwPlanar:{value:null},rwMatrix:{value:new T.Matrix4()},rwPlane:{value:0},rwWater:{value:0}},
   };
 }
@@ -27,19 +28,29 @@ export function specular(name,uniforms){
   if(!uniforms||!Object.hasOwn(weights,name))return;
   const [normal,grazing,lod,keep]=weights[name];
   return {uniforms,preamble:`
-    uniform samplerCube rwSurround;
-    uniform vec3 rwCentre;
-    uniform float rwReflect;`,
+    uniform samplerCube rwSurround,rwSurroundPrev;
+    uniform vec3 rwCentre,rwCentrePrev;
+    uniform float rwReflect,rwBlend;
+    vec3 rwSampleProbe(samplerCube cube,vec3 pos,vec3 orig,vec3 R,out float metres){
+      vec3 delta=pos-orig;
+      metres=length(delta);
+      float scale=clamp(metres*.61,24.,82.);
+      return textureLod(cube,normalize(R+delta/max(scale,metres*1.18)),${lod.toFixed(2)}).rgb;
+    }`,
     after:`
       if(rwReflect>0.){
         vec3 ray=normalize(rwP-cameraPosition);
         vec3 N=inverseTransformDirection(normal,viewMatrix);
         vec3 R=reflect(ray,N);
-        vec3 delta=rwP-rwCentre;
-        float metres=length(delta);
-        float scale=clamp(metres*.61,24.,82.);
-        vec3 direction=normalize(R+delta/max(scale,metres*1.18));
-        vec3 local=textureLod(rwSurround,direction,${lod.toFixed(2)}).rgb;
+        float mCurr;
+        vec3 local=rwSampleProbe(rwSurround,rwP,rwCentre,R,mCurr);
+        float metres=mCurr;
+        if(rwBlend<.999){
+          float mPrev;
+          vec3 prev=rwSampleProbe(rwSurroundPrev,rwP,rwCentrePrev,R,mPrev);
+          local=mix(prev,local,rwBlend);
+          metres=mix(mPrev,mCurr,rwBlend);
+        }
         float fresnel=pow(1.-clamp(dot(-ray,N),0.,1.),4.);
         float factor=rwReflect*(1.-smoothstep(57.,148.,metres));
         vec3 surface=max(vec3(0.),outgoingLight-reflectedLight.indirectSpecular*${keep.toFixed(2)});
@@ -71,7 +82,7 @@ export function planar(uniforms){
           float k=.176+.774*fresnel;
           vec3 body=outgoingLight-reflectedLight.indirectSpecular*.91;
           vec3 reflection=mix(max(body,vec3(.0)),min(local,vec3(5.)),k);
-          outgoingLight=mix(outgoingLight,reflection,weight);
+          outgoingLight=mix(outgoingLight,reflection,weight*rwWater);
         }
       }`};
 }
@@ -148,20 +159,26 @@ export function surrounding(renderer,scene,camera,uniforms,invalidate){
   orientation.updateCoordinateSystem();
   const point=new T.Vector3(),centre=new T.Vector3();
   const frame=new T.Matrix4(),offline=new T.Matrix4();
-  const targets=[];
-  let mirror,basin,source,current=0,face=0,light="",committed="",cycles=0;
+  const targets=[null,null,null];
+  let mirror,basin,source,active=-1,prevIdx=-1,staging=0,face=0,light="",committed="",cycles=0;
   let latest=null,flat=false,settled=false,calm=false;
-  const size=192;
+  let blendT=1,reflectFade=0,waterFade=0,lastTick=0;
+  const size=192, BLEND_S=.45, FADE_S=.35, WATER_S=.25;
+  const smooth=t=>{const x=Math.max(0,Math.min(1,t));return x*x*(3-2*x);};
+  const nowS=()=>typeof performance!=="undefined"?performance.now()*.001:Date.now()*.001;
+  const pickStaging=()=>{for(let i=0;i<3;i++)if(i!==active&&i!==prevIdx)return i;return 0;};
   function clear(){
     local.rwReflect.value=lake.rwWater.value=0;
-    local.rwSurround.value=lake.rwPlanar.value=null;
+    local.rwBlend.value=1;
+    local.rwSurround.value=local.rwSurroundPrev.value=lake.rwPlanar.value=null;
+    active=prevIdx=-1;staging=0;blendT=1;reflectFade=waterFade=0;lastTick=0;
     flat=calm=settled=false;
     committed=light="";
     face=0;
   }
   function close(){
     clear();mirror?.dispose();mirror=null;
-    targets.splice(0).forEach(t=>t.dispose());
+    for(let i=0;i<targets.length;i++){targets[i]?.dispose();targets[i]=null;}
     basin=source=latest=null;
   }
   function begin(state,pose,ready,water){
@@ -181,31 +198,57 @@ export function surrounding(renderer,scene,camera,uniforms,invalidate){
     // visits, use the viewer's location instead of the off-screen car.
     if(state.shot||state.lens==="orbit")point.copy(camera.position);
     else point.set(pose.x,pose.y,pose.z+.94);
+    const tNow=nowS();
+    const dt=lastTick?Math.max(1/120,Math.min(.1,tNow-lastTick)):1/60;
+    lastTick=tNow;
     if(face>0&&point.distanceToSquared(centre)>14*14)face=0;
-    if(committed&&point.distanceToSquared(local.rwCentre.value)>20*20)committed="";
     if(!ready)settled=calm=false;
     frame.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     if(flat&&(!frame.equals(offline)||!ready))flat=false;
-    local.rwReflect.value=committed?1:0;
-    lake.rwWater.value=Number(!!mirror&&!!basin&&(flat||basin.seen(camera))&&Math.abs(camera.position.z-(latest?.z??1e5))<1.6&&
-      latest?.distanceToSquared(camera.position)<36&&lake.rwPlanar.value!==null);
+    if(committed&&active>=0){
+      if(blendT<1){
+        blendT=Math.min(1,blendT+dt/BLEND_S);
+        if(blendT>=1)prevIdx=-1;
+      }
+      if(reflectFade<1)reflectFade=Math.min(1,reflectFade+dt/FADE_S);
+      const dist=Math.sqrt(point.distanceToSquared(local.rwCentre.value));
+      const distFade=1-smooth((dist-18)/18);
+      local.rwReflect.value=smooth(reflectFade)*distFade;
+      local.rwBlend.value=prevIdx>=0?smooth(blendT):1;
+      local.rwSurround.value=targets[active]?.texture??null;
+      local.rwSurroundPrev.value=prevIdx>=0?(targets[prevIdx]?.texture??local.rwSurround.value):local.rwSurround.value;
+    }else{
+      local.rwReflect.value=0;
+      local.rwBlend.value=1;
+    }
+    const wantWater=Boolean(mirror&&basin&&(flat||basin.seen(camera))&&Math.abs(camera.position.z-(latest?.z??1e5))<1.6&&
+      latest?.distanceToSquared(camera.position)<64&&lake.rwPlanar.value!==null);
+    const wStep=dt/WATER_S;
+    waterFade=wantWater?Math.min(1,waterFade+wStep):Math.max(0,waterFade-wStep);
+    lake.rwWater.value=lake.rwPlanar.value?smooth(waterFade):0;
   }
   function finish(state,ready){
     if(!light)return null;
     const moving=!!state.playing;
-    const close=committed&&local.rwCentre.value.distanceToSquared(point)<(moving?5.4**2:.0225);
+    const close=committed&&active>=0&&local.rwCentre.value.distanceToSquared(point)<(moving?4.0**2:.0225);
+    const fading=(committed&&active>=0&&(blendT<1||reflectFade<1))||(waterFade>0&&waterFade<1);
     const needLocal=face!==0||!close||(ready&&!settled);
     const needWater=!!basin&&(!flat||!mirror)&&basin.seen(camera);
-    const summary={local:!!local.rwReflect.value,water:!!lake.rwWater.value,
-      cycles,pending:false,faces:0};
-    if((!needLocal&&!needWater)||(!ready&&!moving))return summary;
+    const summary={local:local.rwReflect.value>0,water:lake.rwWater.value>0,
+      cycles,pending:fading,faces:0};
+    if((!needLocal&&!needWater)||(!ready&&!moving)){
+      if(summary.pending)invalidate();
+      return summary;
+    }
     const previous=renderer.getRenderTarget();
     const prevFace=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
     const restore=renderer.shadowMap.needsUpdate;
-    // Keep a complete, stable six-face image while rendering its successor.
-    // No dynamic sampler is ever bound to the active colour attachment.
-    const prior=local.rwSurround.value;
+    // Keep both active and prior cubemaps unbound while rendering into the third
+    // staging slot so WebGL2 never sees a feedback loop during cross-fade.
+    const priorCurr=local.rwSurround.value;
+    const priorPrev=local.rwSurroundPrev.value;
     local.rwSurround.value=null;
+    local.rwSurroundPrev.value=null;
     local.rwReflect.value=0;
     lake.rwWater.value=0;
     lake.rwPlanar.value=null;
@@ -226,14 +269,15 @@ export function surrounding(renderer,scene,camera,uniforms,invalidate){
       }
       if(needLocal){
         if(face===0){
+          staging=pickStaging();
           centre.copy(point);
           calm=ready;
           orientation.position.copy(centre);
           orientation.updateMatrixWorld(true);
         }
-        if(!targets[current])targets[current]=new T.WebGLCubeRenderTarget(size,{
+        if(!targets[staging])targets[staging]=new T.WebGLCubeRenderTarget(size,{
           type:T.HalfFloatType,minFilter:T.LinearMipmapLinearFilter});
-        const target=targets[current];
+        const target=targets[staging];
         const count=moving?1:2;
         for(let i=0;i<count&&face<6;i++){
           target.texture.generateMipmaps=face===5;
@@ -244,15 +288,31 @@ export function surrounding(renderer,scene,camera,uniforms,invalidate){
         summary.pending=true;
         if(face===6){
           settled=calm&&ready;
+          const hadActive=committed&&active>=0;
+          if(hadActive){
+            prevIdx=active;
+            local.rwCentrePrev.value.copy(local.rwCentre.value);
+            local.rwSurroundPrev.value=targets[prevIdx].texture;
+            blendT=0;
+            local.rwBlend.value=0;
+          }else{
+            prevIdx=-1;
+            local.rwSurroundPrev.value=target.texture;
+            blendT=1;
+            local.rwBlend.value=1;
+            reflectFade=moving?0:1;
+          }
+          active=staging;
           committed=light;
           local.rwCentre.value.copy(centre);
           local.rwSurround.value=target.texture;
           face=0;cycles++;
-          current^=1;
+          staging=pickStaging();
         }
       }
     }finally{
-      local.rwSurround.value??=prior;
+      local.rwSurround.value??=priorCurr;
+      local.rwSurroundPrev.value??=priorPrev;
       lake.rwPlanar.value=mirror?.texture??null;
       renderer.setRenderTarget(previous,prevFace,mip);
       renderer.shadowMap.needsUpdate=restore;
