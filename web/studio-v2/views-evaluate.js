@@ -34,11 +34,12 @@ function verdictBadge(verdict) {
   return `<span class="te-tag">结论待定</span>`;
 }
 
-const SCENARIO_META = [
-  { id: "straight", label: "直行跟驰", desc: "前车匀速直行，测试跟车与车道保持" },
-  { id: "cutin", label: "旁车切入", desc: "邻道车辆切入本道，测试制动与避让" },
-  { id: "collision", label: "静止障碍", desc: "前方静止目标，测试紧急刹停" },
-];
+import {
+  SCENARIO_CATALOG,
+  SCENARIO_SUITES,
+  openScenarioPicker,
+  renderScenarioSummary,
+} from "./scenario-picker.js";
 
 export function createEvaluateView(ctx) {
   const state = {
@@ -50,7 +51,7 @@ export function createEvaluateView(ctx) {
     selectedModels: new Set(),
     selectedScenarios: new Set(["straight"]),
     defaultsApplied: false,
-    sweepPath: "heading",
+    sweepPath: "route",
     sweepOffsetM: 0.0,
     durationS: 6.0,
     lidarMode: "geometric",
@@ -408,41 +409,20 @@ export function createEvaluateView(ctx) {
       ${matrixReady ? `
         <div class="te-sec">
           <div class="te-kicker">
-            <span>3. 内置测试场景</span>
-            <span class="mono">平台自带</span>
+            <span>3. 测试场景</span>
+            <span class="mono">已选 ${sCount} 个</span>
           </div>
-          <div class="te-check-list">
-            ${SCENARIO_META.map((sc) => `
-              <div class="te-check-item" style="align-items:flex-start">
-                <label style="align-items:flex-start">
-                  <input type="checkbox" style="margin-top:3px" data-pick-scenario="${sc.id}" ${state.selectedScenarios.has(sc.id) ? "checked" : ""}>
-                  <span style="display:flex;flex-direction:column;gap:1px">
-                    <strong>${sc.label}</strong>
-                    <span style="font-size:11px;color:var(--ink-2)">${sc.desc}</span>
-                  </span>
-                </label>
-              </div>
-            `).join("")}
-          </div>
+          ${renderScenarioSummary({ selectedIds: state.selectedScenarios, multiple: true, actionPrefix: "eval-sc" })}
         </div>
       ` : ""}
 
       <div class="te-sec" style="border-bottom:0">
         <details class="te-details">
-          <summary>高级设置（参考线 / 时长 / LiDAR）</summary>
+          <summary>高级设置（时长 / LiDAR）</summary>
           <div class="te-details-body">
-            <div class="te-btn-grid">
-              <div>
-                <div class="te-kicker" style="margin-bottom:4px"><span>行驶参考线</span></div>
-                <select class="te-select" data-action="sweep-path">
-                  <option value="heading" ${state.sweepPath === "heading" ? "selected" : ""}>沿起点航向</option>
-                  <option value="route" ${state.sweepPath === "route" ? "selected" : ""}>沿参考轨迹</option>
-                </select>
-              </div>
-              <div>
-                <div class="te-kicker" style="margin-bottom:4px"><span>单次时长 (s)</span></div>
-                <input class="te-input mono" type="number" step="1" min="2" max="30" data-action="sweep-duration" value="${state.durationS}">
-              </div>
+            <div>
+              <div class="te-kicker" style="margin-bottom:4px"><span>单次时长 (s)</span></div>
+              <input class="te-input mono" type="number" step="1" min="2" max="30" data-action="sweep-duration" value="${state.durationS}">
             </div>
             ${matrixReady ? `
               <div>
@@ -767,15 +747,25 @@ export function createEvaluateView(ctx) {
         render();
       });
     });
-    el.querySelectorAll("[data-pick-scenario]").forEach((chk) => {
-      chk.addEventListener("change", () => {
-        if (chk.checked) state.selectedScenarios.add(chk.dataset.pickScenario);
-        else state.selectedScenarios.delete(chk.dataset.pickScenario);
+    el.querySelector("[data-eval-sc-open]")?.addEventListener("click", () => {
+      openScenarioPicker({
+        title: "选择评测场景",
+        multiple: true,
+        selectedIds: Array.from(state.selectedScenarios),
+        items: SCENARIO_CATALOG.filter((s) => s.evalSupported),
+        suites: SCENARIO_SUITES,
+        onConfirm: (ids) => {
+          state.selectedScenarios = new Set(ids);
+          render();
+        },
+      });
+    });
+    el.querySelectorAll("[data-eval-sc-remove]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedScenarios.delete(btn.dataset.evalScRemove);
         render();
       });
     });
-    const sp = el.querySelector("[data-action='sweep-path']");
-    if (sp) sp.addEventListener("change", () => { state.sweepPath = sp.value; });
     const sd = el.querySelector("[data-action='sweep-duration']");
     if (sd) sd.addEventListener("input", () => { state.durationS = Math.max(2, Math.min(30, Number(sd.value) || 6)); });
     const slm = el.querySelector("[data-action='sweep-lidar-mode']");

@@ -25,12 +25,11 @@ const FPS_OPTIONS = [1, 2, 4, 5, 10, 20];
 const WIDTH_OPTIONS = [640, 1280, 1920, 3840];
 const LIDAR_STEPS_OPTIONS = [30, 60, 120, 360];
 
-const SCENARIO_OPTIONS = [
-  { id: "straight", label: "直行前车" },
-  { id: "cutin", label: "旁车切入" },
-  { id: "solo", label: "单车自由" },
-  { id: "collision", label: "静止障碍" },
-];
+import {
+  SCENARIO_CATALOG,
+  openScenarioPicker,
+  renderScenarioSummary,
+} from "./scenario-picker.js";
 
 const REAL_LABELS = [
   { name: "米制深度（float32）", file: "depth.npy" },
@@ -49,7 +48,11 @@ function formatBytes(bytes) {
 export function createSynthesizeView(ctx) {
   const state = {
     scenario: "straight",
-    path: "heading",
+    egoMode: "route", // route | model | recorded
+    modelId: "",
+    recording: null,
+    recordingName: "",
+    recordingError: null,
     durationS: 5,
     fps: 10,
     cameras: new Set(["front"]),
@@ -116,13 +119,16 @@ export function createSynthesizeView(ctx) {
       dimensions.traffic_speed_mps = [Number(v.actorSpeedMps || 2.0)];
     }
 
-    return {
+    const allModels = (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
+    const pickedModel = state.egoMode === "model" ? allModels.find((m) => m.id === state.modelId) || null : null;
+
+    const recipe = {
       schema: "roadworld.synth-recipe.v1",
       world_id: w?.id || null,
       world_version: w?.version || null,
       split: state.split,
       scenario: state.scenario,
-      path: state.path,
+      path: "route",
       dimensions,
       cameras,
       frames_per_variant: fpc,
@@ -132,6 +138,12 @@ export function createSynthesizeView(ctx) {
       min_support: Number(state.minSupportRatio),
       low_support: state.lowSupport,
     };
+    if (pickedModel) {
+      recipe.model = { id: pickedModel.id, sha256: pickedModel.sha256 };
+    } else if (state.egoMode === "recorded" && state.recording) {
+      recipe.recording = state.recording;
+    }
+    return recipe;
   }
 
   function estimateBytes(recipe, totalFrames) {
@@ -292,6 +304,35 @@ export function createSynthesizeView(ctx) {
     const previewSrc = state.previewUrl || (w?.available ? `/api/road/cover.jpg${worldQuery(w)}` : "");
     const cliCmd = `python -m tools.synthesize_batch --recipe roadworld-synth-${w?.id || "world"}.json --out .artifacts/synth-${w?.id || "run"}`;
 
+    const hasRoute = Boolean(w?.route_length_m);
+    const allModels = (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
+    const realModels = allModels.filter((m) => m.kind === "http_external");
+    const debugModels = allModels.filter((m) => m.kind !== "http_external");
+    if (state.egoMode === "model" && !allModels.some((m) => m.id === state.modelId) && realModels.length) {
+      state.modelId = realModels[0].id;
+    }
+    const routeBlocked = state.egoMode === "route" && !hasRoute;
+    const modelBlocked = state.egoMode === "model" && !allModels.some((m) => m.id === state.modelId);
+    const recBlocked = state.egoMode === "recorded" && !state.recording;
+    const recWorldMismatch =
+      state.egoMode === "recorded" &&
+      state.recording &&
+      (state.recording.world_id !== w?.id || state.recording.world_version !== w?.version);
+    const submitBlocked = overLimit || !w?.available || routeBlocked || modelBlocked || recBlocked || recWorldMismatch;
+    const submitLabel = overLimit
+      ? "超出 10,000 帧上限"
+      : routeBlocked
+        ? "当前地图无参考路线"
+        : modelBlocked
+          ? "请先选择驾驶模型"
+          : recBlocked
+            ? "请先导入录制轨迹"
+            : recWorldMismatch
+              ? "录制与当前地图不匹配"
+              : a1Ready
+                ? "提交后台 GPU 批产"
+                : "导出配方 JSON";
+
     el.innerHTML = `
       <div class="te-split">
         <!-- LEFT RECIPE RAIL -->
@@ -309,21 +350,59 @@ export function createSynthesizeView(ctx) {
               <span>1. Clip 与场景</span>
               <span class="mono" id="synth-fpc">${fpc} 帧 / Clip</span>
             </div>
-            <div class="te-btn-grid">
-              <div>
-                <div class="te-kicker" style="margin-bottom:4px"><span>测试场景</span></div>
-                <select class="te-select" data-synth="scenario">
-                  ${SCENARIO_OPTIONS.map((o) => `<option value="${o.id}" ${state.scenario === o.id ? "selected" : ""}>${o.label}</option>`).join("")}
-                </select>
-              </div>
-              <div>
-                <div class="te-kicker" style="margin-bottom:4px"><span>行驶路线</span></div>
-                <select class="te-select" data-synth="path">
-                  <option value="heading" ${state.path === "heading" ? "selected" : ""}>沿起点航向</option>
-                  <option value="route" ${state.path === "route" ? "selected" : ""}>沿参考轨迹</option>
-                </select>
+            <div>
+              <div class="te-kicker" style="margin-bottom:4px"><span>测试场景</span></div>
+              ${renderScenarioSummary({ selectedIds: [state.scenario], multiple: false, actionPrefix: "synth-sc" })}
+            </div>
+            <div>
+              <div class="te-kicker" style="margin-bottom:4px"><span>主车驾驶方式</span></div>
+              <div class="te-seg" role="tablist" aria-label="主车驾驶方式">
+                ${[
+                  ["route", "沿参考路线"],
+                  ["model", "使用模型"],
+                  ["recorded", "导入录制"],
+                ].map(([k, lbl]) => `<button type="button" class="te-seg-btn ${state.egoMode === k ? "active" : ""}" data-ego-mode="${k}">${lbl}</button>`).join("")}
               </div>
             </div>
+            ${state.egoMode === "route" ? (
+              hasRoute
+                ? `<p class="te-desc" style="font-size:11px">沿当前地图参考路线（${Number(w.route_length_m).toFixed(0)} m）自动行驶，可在下方「高级」叠加横向偏轨。</p>`
+                : `<div class="te-hint-box warn">当前地图无参考路线，无法沿线自动行驶。请切到「使用模型」或「导入录制」。</div>`
+            ) : state.egoMode === "model" ? `
+              <div style="display:flex;gap:6px;align-items:center">
+                <select class="te-select" data-synth="modelId" aria-label="选择采集模型" style="flex:1">
+                  ${!state.modelId ? `<option value="">请选择模型…</option>` : ""}
+                  ${realModels.length ? `
+                    <optgroup label="已挂载驾驶模型">
+                      ${realModels.map((m) => `<option value="${escapeHtml(m.id)}" ${state.modelId === m.id ? "selected" : ""}>${escapeHtml(m.name || m.id)}</option>`).join("")}
+                    </optgroup>
+                  ` : ""}
+                  ${debugModels.length ? `
+                    <optgroup label="内置调试探针">
+                      ${debugModels.map((m) => `<option value="${escapeHtml(m.id)}" ${state.modelId === m.id ? "selected" : ""}>${escapeHtml(m.name || m.id)}</option>`).join("")}
+                    </optgroup>
+                  ` : ""}
+                </select>
+                <button type="button" class="te-btn te-btn-sm" data-action="refresh-models" style="padding:0 8px" title="刷新模型列表">↻</button>
+              </div>
+              <p class="te-desc" style="font-size:11px">由选定模型闭环驾驶并同步输出全套真值，适合失败样本回流（DAgger）。</p>
+            ` : `
+              <input type="file" id="synth-rec-file" accept=".json,application/json" hidden>
+              <div class="te-btn-grid">
+                <button type="button" class="te-btn te-btn-sm" data-action="pick-rec"><span>选择录制 JSON</span><span class="mono">+</span></button>
+                <button type="button" class="te-btn te-btn-sm" data-action="go-record"><span>去闭环驾驶录制</span><span class="mono">→</span></button>
+              </div>
+              ${state.recording ? `
+                <div class="te-hint-box ${recWorldMismatch ? "warn" : ""}" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <span>${escapeHtml(state.recordingName || "recording.json")} · ${state.recording.controls.length} 步（约 ${(state.recording.controls.length * state.recording.tick_ms / 1000).toFixed(1)} s）${recWorldMismatch ? " · 地图不匹配" : ""}</span>
+                  <button type="button" class="te-btn te-btn-sm" style="height:22px;padding:0 6px;font-size:10.5px" data-action="clear-rec">清除</button>
+                </div>
+              ` : state.recordingError ? `
+                <div class="te-hint-box warn">${escapeHtml(state.recordingError)}</div>
+              ` : `
+                <p class="te-desc" style="font-size:11px">先在「Studio · 03 闭环驾驶」流畅开一遍并点「导出手开轨迹」，再导入此处按多视角 / 高帧率离线出真值。</p>
+              `}
+            `}
             <div class="te-btn-grid">
               <div>
                 <div class="te-kicker" style="margin-bottom:4px"><span>Clip 时长 (秒)</span></div>
@@ -440,8 +519,8 @@ export function createSynthesizeView(ctx) {
           </div>
 
           <div class="te-rail-foot">
-            <button class="te-btn te-btn-orange" data-action="submit-batch" ${overLimit || !w?.available ? "disabled" : ""}>
-              <span>${overLimit ? "超出 10,000 帧上限" : a1Ready ? "提交后台 GPU 批产" : "导出配方 JSON"}</span><span class="mono">→</span>
+            <button class="te-btn te-btn-orange" data-action="submit-batch" ${submitBlocked ? "disabled" : ""}>
+              <span>${submitLabel}</span><span class="mono">→</span>
             </button>
             <div class="te-btn-grid">
               <button class="te-btn te-btn-sm" data-action="export-recipe"><span>导出 JSON</span><span class="mono">↓</span></button>
@@ -553,6 +632,66 @@ export function createSynthesizeView(ctx) {
         }
         render();
       });
+    });
+
+    el.querySelector("[data-synth-sc-open]")?.addEventListener("click", () => {
+      openScenarioPicker({
+        title: "选择合成场景",
+        multiple: false,
+        selectedIds: [state.scenario],
+        items: SCENARIO_CATALOG.filter((s) => s.synthSupported),
+        onConfirm: (ids) => {
+          if (ids[0]) state.scenario = ids[0];
+          render();
+        },
+      });
+    });
+
+    el.querySelectorAll("[data-ego-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.egoMode = btn.dataset.egoMode;
+        if (state.egoMode === "model" && !state.modelId && realModels.length) {
+          state.modelId = realModels[0].id;
+        }
+        render();
+      });
+    });
+
+    el.querySelector("[data-action='refresh-models']")?.addEventListener("click", async () => {
+      await ctx.refreshModels?.();
+      ctx.toast("已刷新模型列表");
+    });
+
+    el.querySelector("[data-action='pick-rec']")?.addEventListener("click", () => {
+      el.querySelector("#synth-rec-file")?.click();
+    });
+    el.querySelector("#synth-rec-file")?.addEventListener("change", async (ev) => {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      state.recordingError = null;
+      try {
+        const doc = JSON.parse(await file.text());
+        if (doc?.schema !== "roadworld.controls.v1" || !Array.isArray(doc.controls) || !doc.controls.length) {
+          throw new Error("请导入从「03 闭环驾驶」导出的 roadworld.controls.v1 轨迹 JSON");
+        }
+        state.recording = doc;
+        state.recordingName = file.name;
+        ctx.toast(`已载入 ${doc.controls.length} 步手动控制轨迹`);
+      } catch (e) {
+        state.recording = null;
+        state.recordingName = "";
+        state.recordingError = e.message;
+      }
+      render();
+    });
+    el.querySelector("[data-action='clear-rec']")?.addEventListener("click", () => {
+      state.recording = null;
+      state.recordingName = "";
+      state.recordingError = null;
+      render();
+    });
+    el.querySelector("[data-action='go-record']")?.addEventListener("click", () => {
+      ctx.navigate("studio", "drive");
     });
 
     el.querySelector("[data-action='render-preview']")?.addEventListener("click", renderLivePreview);

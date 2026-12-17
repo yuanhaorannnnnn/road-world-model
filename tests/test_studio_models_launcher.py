@@ -279,7 +279,7 @@ def recipe(**changes):
 
 
 @pytest.mark.parametrize("scenario", ["straight", "solo", "collision", "cutin"])
-@pytest.mark.parametrize("path", ["heading", "route"])
+@pytest.mark.parametrize("path", ["route"])
 @pytest.mark.parametrize("lidar_steps", [8, 60, 720])
 def test_synthesize_ui_grid(scenario, path, lidar_steps):
     fps = [1, 2, 4, 5, 10, 20]
@@ -351,3 +351,33 @@ def test_model_bound_session_controls(plan, monkeypatch):
         assert exc.value.status == 409
     finally:
         app.close()
+
+
+def test_synthesize_rejects_heading_and_validates_drivers():
+    with pytest.raises(RequestError, match="path"):
+        variants(recipe(path="heading"))
+
+    valid_model = dict(id="tfv5", sha256="b" * 64)
+    assert len(variants(recipe(model=valid_model))) == 1
+    with pytest.raises(RequestError, match="model id"):
+        variants(recipe(model=dict(id="human", sha256="b" * 64)))
+    with pytest.raises(RequestError, match="model sha256"):
+        variants(recipe(model=dict(id="tfv5", sha256="not-a-sha")))
+
+    valid_rec = dict(
+        schema="roadworld.controls.v1",
+        world_id="range",
+        world_version="a" * 64,
+        tick_ms=100,
+        controls=[dict(steering_rad=0.0, throttle=0.4, brake=0.0)],
+    )
+    assert len(variants(recipe(recording=valid_rec))) == 1
+    with pytest.raises(RequestError, match="not both"):
+        variants(recipe(model=valid_model, recording=valid_rec))
+    with pytest.raises(RequestError, match="match recipe world") as exc:
+        variants(recipe(recording=dict(valid_rec, world_id="other")))
+    assert exc.value.status == 409
+    with pytest.raises(RequestError, match="tick_ms"):
+        variants(recipe(recording=dict(valid_rec, tick_ms=75)))
+    with pytest.raises(RequestError, match="non-empty"):
+        variants(recipe(recording=dict(valid_rec, controls=[])))

@@ -118,7 +118,7 @@ class Application:
         self.models = ModelHub(model_endpoints)
         from .synthesize_api import Queue
 
-        self.synthesis = Queue(appearance)
+        self.synthesis = Queue(appearance, models=self.models)
         from .eval_matrix_api import Queue as EvaluationQueue
 
         self.evaluation = EvaluationQueue(appearance)

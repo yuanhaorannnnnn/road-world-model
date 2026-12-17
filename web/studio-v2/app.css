@@ -976,6 +976,104 @@ body {
   gap: 8px;
 }
 
+/* ==================== SCENARIO PICKER MODAL (100+ SCENARIOS) ==================== */
+.te-sc-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.te-sc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-pure);
+  min-height: 36px;
+  align-items: center;
+}
+
+.te-sc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.te-sc-chip button {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 1px;
+}
+
+.te-sc-chip button:hover { color: var(--orange); }
+
+.te-picker {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--surface);
+}
+
+.te-picker-bar {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.te-picker-bar .te-input { flex: 1; min-width: 220px; }
+
+.te-picker-tags {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line-dark);
+  background: var(--chassis);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.te-picker-list {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  background: var(--surface-pure);
+}
+
+.te-picker-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  cursor: pointer;
+}
+
+.te-picker-row:hover { background: var(--surface-hover); }
+.te-picker-row.active { background: #fff6f2; }
+.te-picker-row input { margin-top: 3px; accent-color: var(--orange); flex: none; }
+
+.te-picker-foot {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line-dark);
+  background: var(--surface);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
 @media (max-width: 1100px) {
   .te-split { grid-template-columns: 1fr; }
   .te-deck { grid-template-columns: 1fr; height: auto; }

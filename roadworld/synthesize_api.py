@@ -58,7 +58,7 @@ class Job:
         with self.lock:
             self.state.update(update)
 
-    def run(self, recipe, catalog, appearance):
+    def run(self, recipe, catalog, appearance, models=None):
         try:
             with self.lock:
                 if self.cancel.is_set():
@@ -69,6 +69,7 @@ class Job:
                 catalog,
                 self.root,
                 appearance=appearance,
+                models=models,
                 progress=self.progress,
                 cancel=self.cancel.is_set,
             )
@@ -110,14 +111,24 @@ class Job:
 
 
 class Queue:
-    def __init__(self, appearance):
+    def __init__(self, appearance, models=None):
         self.appearance = appearance
+        self.models = models
         self.jobs = {}
         self.lock = Lock()
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="synthesize")
 
     def submit(self, recipe, catalog):
         grid = bindings(recipe, catalog)
+        if "model" in recipe:
+            if self.models is None:
+                raise RequestError("model hub unavailable", 503)
+            m = recipe["model"]
+            entry = next((item for item in self.models.list() if item["id"] == m["id"]), None)
+            if not entry:
+                raise RequestError("unknown model", 404)
+            if entry["sha256"] != m["sha256"]:
+                raise RequestError("model version mismatch", 409)
         total = len(grid) * recipe["frames_per_variant"]
         # Bound the HTTP spool separately from operator-run CLI jobs.
         pixels = (
@@ -143,7 +154,7 @@ class Queue:
             job = Job(total)
             job.state["lidar_mode"] = recipe.get("lidar_mode", "geometric")
             self.jobs[job.id] = job
-            self.worker.submit(job.run, recipe, catalog, self.appearance)
+            self.worker.submit(job.run, recipe, catalog, self.appearance, self.models)
             return job.describe()
 
     def close(self):

@@ -32,6 +32,8 @@ export function createStudioView(ctx) {
     gear: "forward",
     loopTimer: null,
     advancing: false,
+    recordedControls: [],
+    recordedTickMs: 100,
     variation: {
       lateralOffsets: "0.0",
       cutinLeadTime: "0.0",
@@ -64,6 +66,7 @@ export function createStudioView(ctx) {
     state.frameUrl = null;
     state.telemetry = null;
     state.driveErr = null;
+    state.recordedControls = [];
     if (state.sessionId) {
       const id = state.sessionId;
       state.sessionId = null;
@@ -92,6 +95,8 @@ export function createStudioView(ctx) {
       state.runId = s.run_id;
       state.tick = s.tick || 0;
       state.telemetry = s;
+      state.recordedControls = [];
+      state.recordedTickMs = Math.round((s.fixed_delta_seconds || 0.1) * 1000);
       const step0 = await advanceDriveSession(state.sessionId, {
         run_id: state.runId,
         expected_tick: state.tick,
@@ -140,10 +145,14 @@ export function createStudioView(ctx) {
         expected_tick: state.tick,
       };
       // Backend returns HTTP 409 if manual control is sent to a model-bound session.
-      if (!selectedModel()) {
+      const manual = !selectedModel();
+      if (manual) {
         payload.control = currentControl();
       }
       const res = await advanceDriveSession(state.sessionId, payload);
+      if (manual && state.recordedControls.length < 2000) {
+        state.recordedControls.push({ ...payload.control });
+      }
       applyStep(res);
       if (res.terminated || res.terminal) {
         stopDriveLoop();
@@ -191,6 +200,11 @@ export function createStudioView(ctx) {
     }
     const playBtn = el.querySelector("[data-action='toggle-play']");
     if (playBtn) playBtn.textContent = state.paused ? "继续 (Space)" : "暂停 (Space)";
+    const recBtn = el.querySelector("[data-action='export-controls']");
+    if (recBtn) {
+      recBtn.disabled = state.recordedControls.length === 0;
+      recBtn.textContent = state.recordedControls.length ? `导出轨迹 (${state.recordedControls.length})` : "导出轨迹";
+    }
   }
 
   window.addEventListener("keydown", (ev) => {
@@ -370,6 +384,7 @@ export function createStudioView(ctx) {
                   <button class="te-btn te-btn-sm te-btn-orange" data-action="start-drive">${state.sessionId ? "重置" : "启动"}</button>
                   <button class="te-btn te-btn-sm" data-action="toggle-play" ${!state.sessionId ? "disabled" : ""}>${state.paused ? "继续 (Space)" : "暂停 (Space)"}</button>
                   <button class="te-btn te-btn-sm" data-action="step-once" ${!state.sessionId ? "disabled" : ""}>+100ms</button>
+                  ${!activeModel ? `<button class="te-btn te-btn-sm" data-action="export-controls" ${state.recordedControls.length === 0 ? "disabled" : ""} title="导出 roadworld.controls.v1 供「合成数据」导入重渲染">${state.recordedControls.length ? `导出轨迹 (${state.recordedControls.length})` : "导出轨迹"}</button>` : ""}
                 </div>
               </div>
               <div class="te-deck-cell">
@@ -432,6 +447,26 @@ export function createStudioView(ctx) {
     }
     const stepBtn = el.querySelector("[data-action='step-once']");
     if (stepBtn) stepBtn.addEventListener("click", () => stepOnce());
+    const recBtn = el.querySelector("[data-action='export-controls']");
+    if (recBtn) {
+      recBtn.addEventListener("click", () => {
+        if (!state.recordedControls.length || !w) return;
+        const doc = {
+          schema: "roadworld.controls.v1",
+          world_id: w.id,
+          world_version: w.version,
+          tick_ms: state.recordedTickMs === 50 ? 50 : 100,
+          controls: state.recordedControls,
+        };
+        const blob = new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `roadworld-controls-${w.id}-${doc.controls.length}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+        ctx.toast("已导出手开轨迹 JSON，可在「04 合成数据 → 导入录制」中使用");
+      });
+    }
 
     const modelSel = el.querySelector("[data-action='drive-model']");
     if (modelSel) {

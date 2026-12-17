@@ -20,7 +20,7 @@ from .novel_view import classify
 from .path_driver import PathDriver
 from .physics import CHASSIS_CENTER, CHASSIS_HALF_EXTENTS, library_path
 from .policy_check import digest, encode, policy_sources
-from .protocol import RequestError, choice, fields, number
+from .protocol import RequestError, choice, control_request, fields, number
 from .runtime import EGO_VEHICLE_ID, Session, pose_matrix
 from .scene import file_sha256
 from .scenarios import FRONT_VEHICLE_ID, FRONT_HALF_EXTENTS
@@ -59,6 +59,25 @@ def _pin(item):
         raise RequestError("expected world_id and lowercase world_version SHA-256")
 
 
+def _validate_recording(rec, world_id, world_version):
+    if not isinstance(rec, dict):
+        raise RequestError("invalid recording payload")
+    fields(rec, ("schema", "world_id", "world_version", "tick_ms", "controls"))
+    if rec.get("schema") != "roadworld.controls.v1":
+        raise RequestError("expected roadworld.controls.v1 recording")
+    if rec.get("world_id") != world_id or rec.get("world_version") != world_version:
+        raise RequestError("recording does not match recipe world", 409)
+    if rec.get("tick_ms") not in (50, 100):
+        raise RequestError("recording tick_ms must be 50 or 100")
+    controls = rec.get("controls")
+    if not isinstance(controls, list) or not controls or len(controls) > 2000:
+        raise RequestError("recording controls must be a non-empty list (max 2000)")
+    for item in controls:
+        if not isinstance(item, dict):
+            raise RequestError("invalid recording control entry")
+        control_request(item)
+
+
 def variants(recipe):
     fields(
         recipe,
@@ -69,6 +88,8 @@ def variants(recipe):
             "split",
             "scenario",
             "path",
+            "model",
+            "recording",
             "maneuver",
             "traffic",
             "dimensions",
@@ -81,6 +102,20 @@ def variants(recipe):
             "lidar_mode",
         ),
     )
+    if "model" in recipe and "recording" in recipe:
+        raise RequestError("choose either model or recording, not both")
+    if "model" in recipe:
+        m = recipe["model"]
+        if not isinstance(m, dict):
+            raise RequestError("invalid model selector")
+        fields(m, ("id", "sha256"))
+        mid, msha = m.get("id"), m.get("sha256")
+        if not isinstance(mid, str) or not mid or mid == "human" or not re.fullmatch("[A-Za-z0-9_-]{1,64}", mid):
+            raise RequestError("invalid model id")
+        if not isinstance(msha, str) or not re.fullmatch("[0-9a-f]{64}", msha):
+            raise RequestError("invalid model sha256")
+    if "recording" in recipe:
+        _validate_recording(recipe["recording"], recipe.get("world_id"), recipe.get("world_version"))
     choice(recipe.get("lidar_mode", "geometric"), "lidar_mode", ("geometric", "physical"))
     if recipe.get("schema") != RECIPE:
         raise RequestError("expected " + RECIPE)
@@ -91,7 +126,7 @@ def variants(recipe):
         "scenario",
         ("straight", "solo", "collision", "cutin", "traffic"),
     )
-    choice(recipe.get("path", "heading"), "path", ("heading", "route"))
+    choice(recipe.get("path", "route"), "path", ("route",))
     duration = 31.0
     if mode == "traffic":
         doc = traffic.document(recipe.get("traffic"))
@@ -191,10 +226,12 @@ def _open(world, width, steps, appearance, lidar_mode="geometric"):
     return engine
 
 
-def _session(engine, recipe, v):
+def _session(engine, recipe, v, *, models=None):
     mode = recipe.get("scenario", "straight")
-    path = recipe.get("path", "heading")
-    if path == "route" and engine.route is None:
+    path = recipe.get("path", "route")
+    has_model = "model" in recipe
+    has_recording = "recording" in recipe
+    if (not has_model and not has_recording or mode == "cutin") and engine.route is None:
         raise ValueError("missing reference route")
     doc = traffic.document(recipe["traffic"]) if mode == "traffic" else None
     x, y, _ = engine.spawn
@@ -214,7 +251,16 @@ def _session(engine, recipe, v):
     def physics(actors, *, ego_pose=None):
         return engine.physics_factory(actors, ego_pose=ego_pose or initial)
 
-    active = replace(engine, physics_factory=physics, controller="external", controller_factory=None)
+    if has_model:
+        if models is None:
+            raise ValueError("model hub unavailable for model-driven synthesis")
+        m = recipe["model"]
+        bound = models.bind(engine, m["id"], m["sha256"])
+        active = replace(bound, physics_factory=physics)
+        use_sensors = True
+    else:
+        active = replace(engine, physics_factory=physics, controller="external", controller_factory=None)
+        use_sensors = False
     maneuver = None
     if mode == "cutin":
         data = dict(recipe.get("maneuver", {}), path=path)
@@ -222,7 +268,7 @@ def _session(engine, recipe, v):
             if v[dim] is not None:
                 data[key] = v[dim]
         maneuver = maneuver_document(data)
-    return Session(active, mode, "cockpit", sensors=False, maneuver=maneuver, traffic=doc)
+    return Session(active, mode, "cockpit", sensors=use_sensors, maneuver=maneuver, traffic=doc)
 
 
 class Readout:
@@ -387,7 +433,7 @@ def _trajectory(samples):
     ]
 
 
-def generate(recipe, catalog, out, *, appearance=None, progress=lambda *_: None, cancel=lambda: False):
+def generate(recipe, catalog, out, *, appearance=None, models=None, progress=lambda *_: None, cancel=lambda: False):
     start = perf_counter()
     grid = bindings(recipe, catalog)
     out = Path(out)
@@ -428,8 +474,10 @@ def generate(recipe, catalog, out, *, appearance=None, progress=lambda *_: None,
         manifest["variants"].append(dict(parameters=v, build_sha256=build_id))
         if engine.status["camera"]["width"] != v["width"]:
             raise ValueError("renderer ignored the requested width")
-        driver = PathDriver(engine.route) if recipe.get("path") == "route" else None
-        session = _session(engine, recipe, v)
+        has_model = "model" in recipe
+        recording = recipe.get("recording")
+        driver = None if (has_model or recording) else PathDriver(engine.route)
+        session = _session(engine, recipe, v, models=models)
         samples = []
         pending = []
         try:
@@ -437,8 +485,19 @@ def generate(recipe, catalog, out, *, appearance=None, progress=lambda *_: None,
                 target = 100 + j * (1000 // v["fps"])
                 while session.elapsed_ms < target:
                     check()
-                    control = driver.drive(session.vehicle) if driver else {"throttle": 0.5}
-                    request = dict(control=control)
+                    request = {}
+                    if has_model:
+                        pass  # Session._tick invokes the bound controller.
+                    elif recording:
+                        controls = recording["controls"]
+                        idx = session.elapsed_ms // recording["tick_ms"]
+                        request["control"] = (
+                            controls[idx]
+                            if idx < len(controls)
+                            else {"steering_rad": 0.0, "throttle": 0.0, "brake": 1.0}
+                        )
+                    else:
+                        request["control"] = driver.drive(session.vehicle)
                     if v["traffic_speed_mps"] is not None and session.scenario == "straight":
                         request["actor"] = {"speed_mps": v["traffic_speed_mps"]}
                     session.advance(request)
