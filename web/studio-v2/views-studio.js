@@ -485,8 +485,7 @@ export function createStudioView(ctx) {
 
     const models = allModels();
     const realModels = models.filter((m) => m.kind === "http_external");
-    const debugModels = models.filter((m) => m.kind !== "http_external" && m.id !== "human");
-    if (state.modelId !== "human" && !models.some((m) => m.id === state.modelId)) {
+    if (state.modelId !== "human" && !realModels.some((m) => m.id === state.modelId)) {
       state.modelId = "human";
     }
     const activeModel = selectedModel();
@@ -521,16 +520,7 @@ export function createStudioView(ctx) {
           ${state.mode === "drive" ? `
             <select class="te-select" data-action="drive-model" aria-label="选择控制源" style="width:196px;height:29px;font-size:11.5px">
               <option value="human" ${state.modelId === "human" ? "selected" : ""}>控制源：人工 WASD</option>
-              ${realModels.length ? `
-                <optgroup label="已挂载驾驶模型">
-                  ${realModels.map((m) => `<option value="${escapeHtml(m.id)}" ${state.modelId === m.id ? "selected" : ""}>模型：${escapeHtml(m.name || m.id)}</option>`).join("")}
-                </optgroup>
-              ` : ""}
-              ${debugModels.length ? `
-                <optgroup label="内置调试探针（非训练模型）">
-                  ${debugModels.map((m) => `<option value="${escapeHtml(m.id)}" ${state.modelId === m.id ? "selected" : ""}>探针：${escapeHtml(m.name || m.id)}</option>`).join("")}
-                </optgroup>
-              ` : ""}
+              ${realModels.map((m) => `<option value="${escapeHtml(m.id)}" ${state.modelId === m.id ? "selected" : ""}>模型：${escapeHtml(m.name || m.id)}</option>`).join("")}
             </select>
             <button class="te-btn te-btn-sm" data-action="refresh-models" title="刷新已挂载模型列表" style="padding:0 8px">↻</button>
             <select class="te-select" data-action="drive-camera" style="width:128px;height:29px;font-size:11.5px">
@@ -546,7 +536,6 @@ export function createStudioView(ctx) {
               <option value="geometric" ${(state.lidarMode || ctx.state.status?.lidar?.mode || "geometric") === "geometric" ? "selected" : ""}>LiDAR: 几何</option>
               <option value="physical" ${(state.lidarMode || ctx.state.status?.lidar?.mode || "geometric") === "physical" ? "selected" : ""}>LiDAR: 物理+Raydrop</option>
             </select>
-            <button class="te-btn te-btn-sm" data-modal-title="反事实时间分支 · ${escapeHtml(w?.title || "")}" data-modal-url="/futures.html${qs}">Fork 分叉</button>
           ` : ""}
         </div>
       </div>

@@ -540,7 +540,7 @@ async function start(){
       e.preventDefault();
       actions[k]();
     }
-  },{signal});
+  },{capture:true,signal});
   $("workspace").hidden=false;
   modes();
   invalidate();

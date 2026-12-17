@@ -294,6 +294,7 @@ export function takeover(world,doc,track,actions,signal){
       return !["r","f","h","1","2","3"].includes(mapped);
     e.preventDefault();
     e.stopPropagation();
+    e.stopImmediatePropagation();
     if(e.repeat)return true;
     if(mapped==="escape"){
       if(root.classList.contains("clean"))$("reveal").click();

@@ -125,7 +125,7 @@ export function createSynthesizeView(ctx) {
       dimensions.traffic_speed_mps = [Number(v.actorSpeedMps || 2.0)];
     }
 
-    const allModels = (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
+    const allModels = (ctx.state.a1Caps?.models || []).filter((m) => m.kind === "http_external");
     const pickedModel = state.egoMode === "model" ? allModels.find((m) => m.id === state.modelId) || null : null;
 
     const recipe = {
@@ -322,14 +322,12 @@ export function createSynthesizeView(ctx) {
     const cliCmd = `python -m tools.synthesize_batch --recipe roadworld-synth-${w?.id || "world"}.json --out .artifacts/synth-${w?.id || "run"}`;
 
     const hasRoute = Boolean(w?.route_length_m);
-    const allModels = (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
-    const realModels = allModels.filter((m) => m.kind === "http_external");
-    const debugModels = allModels.filter((m) => m.kind !== "http_external");
-    if (state.egoMode === "model" && !allModels.some((m) => m.id === state.modelId) && realModels.length) {
+    const realModels = (ctx.state.a1Caps?.models || []).filter((m) => m.kind === "http_external");
+    if (state.egoMode === "model" && !realModels.some((m) => m.id === state.modelId) && realModels.length) {
       state.modelId = realModels[0].id;
     }
     const routeBlocked = state.egoMode === "route" && !hasRoute;
-    const modelBlocked = state.egoMode === "model" && !allModels.some((m) => m.id === state.modelId);
+    const modelBlocked = state.egoMode === "model" && !realModels.some((m) => m.id === state.modelId);
     const recBlocked = state.egoMode === "recorded" && !state.recording;
     const isSavedSc = String(state.scenario || "").startsWith("sc_");
     const savedScMeta = isSavedSc ? (ctx.state.savedScenarios || []).find((s) => s.id === state.scenario) || null : null;
@@ -409,17 +407,8 @@ export function createSynthesizeView(ctx) {
             ) : state.egoMode === "model" ? `
               <div style="display:flex;gap:6px;align-items:center">
                 <select class="te-select" data-synth="modelId" aria-label="选择采集模型" style="flex:1">
-                  ${!state.modelId ? `<option value="">请选择模型…</option>` : ""}
-                  ${realModels.length ? `
-                    <optgroup label="已挂载驾驶模型">
-                      ${realModels.map((m) => `<option value="${escapeHtml(m.id)}" ${state.modelId === m.id ? "selected" : ""}>${escapeHtml(m.name || m.id)}</option>`).join("")}
-                    </optgroup>
-                  ` : ""}
-                  ${debugModels.length ? `
-                    <optgroup label="内置调试探针">
-                      ${debugModels.map((m) => `<option value="${escapeHtml(m.id)}" ${state.modelId === m.id ? "selected" : ""}>${escapeHtml(m.name || m.id)}</option>`).join("")}
-                    </optgroup>
-                  ` : ""}
+                  ${!state.modelId ? `<option value="">${realModels.length ? "请选择模型…" : "尚未挂载模型"}</option>` : ""}
+                  ${realModels.map((m) => `<option value="${escapeHtml(m.id)}" ${state.modelId === m.id ? "selected" : ""}>${escapeHtml(m.name || m.id)}</option>`).join("")}
                 </select>
                 <button type="button" class="te-btn te-btn-sm" data-action="refresh-models" style="padding:0 8px" title="刷新模型列表">↻</button>
               </div>

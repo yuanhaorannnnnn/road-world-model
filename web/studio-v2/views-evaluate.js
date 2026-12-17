@@ -7,12 +7,10 @@ import {
   deleteScenario,
   getEvaluateJob,
   getScenario,
-  listComparisons,
   listEvaluateJobs,
   probeModel,
   runTransferSweep,
   submitEvaluateJob,
-  worldQuery,
 } from "./api.js";
 
 function escapeHtml(s) {
@@ -63,20 +61,11 @@ export function createEvaluateView(ctx) {
     activeMatrixJob: null,
     matrixPollTimer: null,
     matrixJobs: [],
-    comparisons: [],
     historyLoaded: false,
   };
 
-  function allModels() {
-    return (ctx.state.a1Caps?.models || []).filter((m) => m.id !== "human");
-  }
-
-  function splitModels() {
-    const models = allModels();
-    return {
-      real: models.filter((m) => m.kind === "http_external"),
-      debug: models.filter((m) => m.kind !== "http_external"),
-    };
+  function realModels() {
+    return (ctx.state.a1Caps?.models || []).filter((m) => m.kind === "http_external");
   }
 
   function ensureDefaults() {
@@ -87,27 +76,18 @@ export function createEvaluateView(ctx) {
       const first = ctx.state.worlds.find((x) => !x.visual_parent && x.available);
       if (first) state.selectedWorlds.add(first.id);
     }
-    const { real } = splitModels();
-    if (!state.defaultsApplied) {
-      if (real.length) {
-        state.selectedModels.add(real[0].id);
-        state.defaultsApplied = true;
-      }
+    const real = realModels();
+    if (!state.defaultsApplied && real.length) {
+      state.selectedModels.add(real[0].id);
+      state.defaultsApplied = true;
     }
-    // Prune any model that is no longer mounted.
-    const validIds = new Set(allModels().map((m) => m.id));
+    const validIds = new Set(real.map((m) => m.id));
     for (const id of Array.from(state.selectedModels)) {
       if (!validIds.has(id)) state.selectedModels.delete(id);
     }
   }
 
   async function refreshHistory() {
-    try {
-      const data = await listComparisons();
-      state.comparisons = Array.isArray(data) ? data : (data?.comparisons || data?.recent || []);
-    } catch {
-      state.comparisons = ctx.state.catalog?.recent || [];
-    }
     if (ctx.state.a1Caps?.evalMatrix) {
       try {
         const ej = await listEvaluateJobs();
@@ -126,7 +106,7 @@ export function createEvaluateView(ctx) {
   async function runModelProbe(modelId) {
     const w = ctx.currentWorld();
     if (!w?.available || state.runningProbeId) return;
-    const target = allModels().find((m) => m.id === modelId);
+    const target = realModels().find((m) => m.id === modelId);
     if (!target) return;
     state.runningProbeId = modelId;
     state.probeError = null;
@@ -200,7 +180,7 @@ export function createEvaluateView(ctx) {
     try {
       if (ctx.state.a1Caps?.evalMatrix) {
         const allWorlds = ctx.state.worlds || [];
-        const models = allModels();
+        const models = realModels();
         const worlds = worldIds
           .map((id) => allWorlds.find((w) => w.id === id))
           .filter(Boolean)
@@ -356,7 +336,6 @@ export function createEvaluateView(ctx) {
   function renderRunLeft() {
     ensureDefaults();
     const w = ctx.currentWorld();
-    const qs = worldQuery(w);
     const matrixReady = Boolean(ctx.state.a1Caps?.evalMatrix);
     const curId = w?.visual_parent || w?.id;
     const worlds = (ctx.state.worlds || [])
@@ -367,7 +346,7 @@ export function createEvaluateView(ctx) {
         if (b.id === curId) return 1;
         return 0;
       });
-    const { real, debug } = splitModels();
+    const real = realModels();
     const mCount = matrixReady ? state.selectedModels.size : 1;
     const wCount = state.selectedWorlds.size;
     const sCount = matrixReady ? state.selectedScenarios.size : 1;
@@ -397,17 +376,9 @@ export function createEvaluateView(ctx) {
             <div class="te-check-list">${real.map(modelRow).join("")}</div>
           ` : `
             <div class="te-hint-box warn">
-              尚未挂载真实驾驶模型。请用 <code>./studio.sh --with-models --port 8930</code> 启动，或在「模型库」点击刷新。
+              尚未挂载驾驶模型。请用 <code>./studio.sh --with-models --port 8930</code> 启动，或在「模型库」点击刷新。
             </div>
           `}
-          ${debug.length ? `
-            <details class="te-details" ${!real.length ? "" : ""}>
-              <summary>内置调试探针（非训练模型 · ${debug.length}）</summary>
-              <div class="te-details-body" style="padding:0">
-                <div class="te-check-list" style="border:0">${debug.map(modelRow).join("")}</div>
-              </div>
-            </details>
-          ` : ""}
           <p class="te-desc" style="font-size:11px">传感器观测由模型自行声明（只读标签），无需手动重复配置。</p>
         </div>
       ` : ""}
@@ -461,9 +432,6 @@ export function createEvaluateView(ctx) {
                 </select>
               </div>
             ` : ""}
-            <button class="te-btn te-btn-sm" data-modal-title="高级跨世界评测队列" data-modal-url="/benchmark.html${qs}">
-              <span>打开高级评测队列</span><span class="mono">↗</span>
-            </button>
           </div>
         </details>
       </div>
@@ -596,41 +564,17 @@ export function createEvaluateView(ctx) {
           </div>
         </section>
       ` : ""}
-
-      ${state.comparisons.length ? `
-        <details class="te-details">
-          <summary>历史对照回放记录（${state.comparisons.length}）</summary>
-          <div style="overflow-x:auto">
-            <table class="te-table">
-              <thead><tr><th>编号</th><th>地图</th><th>类型</th><th>操作</th></tr></thead>
-              <tbody>
-                ${state.comparisons.map((c) => `
-                  <tr>
-                    <td class="mono">${escapeHtml(c.id || "—")}</td>
-                    <td><strong>${escapeHtml(c.world_title || c.world || "—")}</strong></td>
-                    <td><span class="te-tag">${escapeHtml(c.kind || "comparison")}</span></td>
-                    <td style="display:flex;gap:6px">
-                      <button class="te-btn te-btn-sm te-btn-dark" data-modal-title="回放 · ${escapeHtml(c.id)}" data-modal-url="/replay.html?comparison=${encodeURIComponent(c.id)}">回放</button>
-                      <a class="te-btn te-btn-sm" href="/api/comparisons/${encodeURIComponent(c.id)}/review.html" target="_blank">HTML</a>
-                    </td>
-                  </tr>
-                `).join("")}
-              </tbody>
-            </table>
-          </div>
-        </details>
-      ` : ""}
     `;
   }
 
   function renderModelsLeft() {
     const w = ctx.currentWorld();
-    const { real, debug } = splitModels();
+    const real = realModels();
     return `
       <div class="te-sec">
-        <div class="te-kicker"><span>模型库状态</span><span class="mono">${real.length} 真实 / ${debug.length} 探针</span></div>
+        <div class="te-kicker"><span>模型库状态</span><span class="mono">${real.length} 个已挂载</span></div>
         <p class="te-desc">
-          右侧列出当前已注册的模型与调试探针。点击任意模型的 <strong>「通路体检」</strong>，会在当前地图（<strong>${escapeHtml(w?.title || "—")}</strong>）执行 5 条件传感器干预，确认模型真的在看相机 / LiDAR。
+          右侧列出当前已挂载的驾驶模型。点击任意模型的 <strong>「通路体检」</strong>，会在当前地图（<strong>${escapeHtml(w?.title || "—")}</strong>）执行 5 条件传感器干预，确认模型真的在看相机 / LiDAR。
         </p>
         <button class="te-btn" data-action="refresh-models"><span>刷新模型列表</span><span class="mono">↻</span></button>
         ${state.probeError ? `<div class="te-hint-box warn">${escapeHtml(state.probeError)}</div>` : ""}
@@ -645,7 +589,7 @@ export function createEvaluateView(ctx) {
 
   function renderModelsRight() {
     const w = ctx.currentWorld();
-    const { real, debug } = splitModels();
+    const real = realModels();
     const tableRow = (m) => `
       <tr>
         <td>
@@ -685,16 +629,6 @@ export function createEvaluateView(ctx) {
           </div>
         `}
       </section>
-
-      <details class="te-details" ${!real.length ? "open" : ""}>
-        <summary>内置调试探针（仅用于链路验证，非训练模型 · ${debug.length}）</summary>
-        <div style="overflow-x:auto">
-          <table class="te-table">
-            <thead><tr><th>探针</th><th>声明传感器</th><th>上次体检</th><th>摘要</th><th>操作</th></tr></thead>
-            <tbody>${debug.map(tableRow).join("")}</tbody>
-          </table>
-        </div>
-      </details>
 
       ${state.probeResult ? `
         <section class="te-sheet">
@@ -754,7 +688,7 @@ export function createEvaluateView(ctx) {
     });
     el.querySelectorAll("[data-view-probe]").forEach((b) => {
       b.addEventListener("click", () => {
-        const m = allModels().find((x) => x.id === b.dataset.viewProbe);
+        const m = realModels().find((x) => x.id === b.dataset.viewProbe);
         if (m?.last_probe) {
           state.probeResult = { model: m.name || m.id, world: m.last_probe.world, data: m.last_probe };
           render();

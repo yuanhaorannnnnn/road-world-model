@@ -49,12 +49,12 @@
     </div>
     <nav aria-label="工作区" class="switch" id="modes">
       <button id="tour" aria-pressed="true" data-icon="path">全线回放</button>
-      <button id="pair" aria-pressed="false" data-icon="switch">切入对照</button>
+      <button id="pair" aria-pressed="false" data-icon="switch" hidden style="display:none">切入对照</button>
       <button id="book" data-icon="camera" aria-haspopup="dialog">取景册</button>
     </nav>
     <div id="take-label"><i></i>闭环接管 <span id="take-start"></span></div>
     <div class="header-actions">
-      <button id="proof" data-icon="measure" title="验证依据" aria-haspopup="dialog">依据</button>
+      <button id="proof" data-icon="measure" title="验证依据" aria-haspopup="dialog" hidden style="display:none">依据</button>
       <a id="arrange" data-icon="sliders">编排</a>
       <a id="drive" class="solid" data-icon="car">进入驾驶</a>
       <button id="take-save" data-icon="export" title="下载起点、输入与仿真结果">导出本次</button>
@@ -677,7 +677,7 @@
     <p>拖动画面转向。环视下按住 Shift 拖动来平移。滚轮或双指捏合缩放。</p>
     <dl>
       <dt>空格</dt><dd>开始或暂停回放</dd>
-      <dt>←　→</dt><dd>前后跳转。切入对照中每次 0.1 s</dd>
+      <dt>←　→</dt><dd>回放时前后跳转 3 s；接管时左右转向</dd>
       <dt>1　2　3</dt><dd>跟车、前视、环视</dd>
       <dt id="key-take" hidden>T</dt><dd id="hint-take" hidden>从全线回放进入手动接管并立即运行。W/A/S/D 或方向键驾驶（兼容中文输入法），空格暂停/继续，B 试刹 1 秒，Esc 暂停或返回回放。</dd>
       <dt>M</dt><dd>选择路段</dd>
