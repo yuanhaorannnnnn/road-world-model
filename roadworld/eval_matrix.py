@@ -1,5 +1,6 @@
 """Deterministic closed-loop trials and first differences on the simulator clock."""
 from base64 import b64encode
+from copy import deepcopy
 from dataclasses import replace
 from io import BytesIO
 from itertools import combinations, product
@@ -13,8 +14,8 @@ from PIL import Image
 from . import traffic
 from .maneuver import maneuver_document
 from .policy_check import encode, digest, supply
-from .protocol import RequestError, choice, fields, number
-from .runtime import ACTUATOR_DELAY_MS, CAMERA_PERIOD_MS, CONTROL_MS, PHYSICS_MS, Session
+from .protocol import MAX_SCENARIO_DURATION_S, RequestError, choice, fields, normalize_navigation, number
+from .runtime import ACTUATOR_DELAY_MS, CAMERA_PERIOD_MS, CONTROL_MS, PHYSICS_MS, TRACE_WINDOW_S, Session
 from .scenarios import SCENARIOS
 from .scene import file_sha256
 from .synthesize import _open
@@ -71,7 +72,8 @@ def grid(spec):
                 row,
                 ("id", pin)
                 if pin
-                else ("id", "scenario", "path", "offset_m", "maneuver", "traffic", "world_id", "world_version", "duration_s"),
+                else ("id", "scenario", "path", "offset_m", "maneuver", "traffic", "world_id", "world_version",
+                      "duration_s", "initial_speed_mps", "navigation"),
             )
             key = row.get("id")
             if not isinstance(key, str) or not re.fullmatch(r"[\w.-]{1,96}", key) or key in seen:
@@ -90,7 +92,9 @@ def grid(spec):
                 raise RequestError("traffic requires scenario=traffic")
             choice(row.get("path", "heading"), "path", ("route", "heading"))
             number(row.get("offset_m", 0), "offset_m", -12, 12)
-            t = number(row.get("duration_s"), "duration_s", 0.1, 30)
+            number(row.get("initial_speed_mps", 0), "initial_speed_mps", 0, 40)
+            normalize_navigation(row.get("navigation"))
+            t = number(row.get("duration_s"), "duration_s", 0.1, MAX_SCENARIO_DURATION_S)
             if abs(t * 1000 - round(t * 1000 / CONTROL_MS) * CONTROL_MS) > 1e-7:
                 raise RequestError("duration must be a multiple of 50 ms")
             maneuver(row)
@@ -127,6 +131,7 @@ def _receipt(packet):
         lidar_start_s=scan["sample_start_s"] if scan else None,
         lidar_delivery_s=scan["delivery_time_s"] if scan else None,
         bus=packet["vehicle"]["bus"],
+        **{k: deepcopy(packet[k]) for k in ("navigation", "signals") if k in packet},
         jpeg_base64=b64encode(out.getvalue()).decode(),
     )
 
@@ -141,6 +146,12 @@ def _sample(session):
         speed_mps=ego["bus"]["speed_mps"],
         actor_m=session.actor["position"] if session.actor else None,
     )
+
+
+def _horizon(s):
+    if s["scenario"] == "traffic":
+        return min(s["duration_s"], s["traffic"]["duration_s"])
+    return s["duration_s"]
 
 
 def trial(engine, s, cancel):
@@ -181,6 +192,7 @@ def trial(engine, s, cancel):
 
     doc, trigger = maneuver(s)
     active = replace(engine, physics_factory=physics, controller_factory=factory)
+    horizon_s = _horizon(s)
     session = Session(
         active,
         s["scenario"],
@@ -188,9 +200,11 @@ def trial(engine, s, cancel):
         maneuver=doc,
         traffic=traffic_doc,
         cutin_trigger_ms=trigger,
+        initial_speed_mps=s.get("initial_speed_mps", 0.0),
+        navigation=s.get("navigation"),
+        trace_window_s=min(MAX_SCENARIO_DURATION_S + 5, max(TRACE_WINDOW_S, math.ceil(horizon_s) + 1)),
         on_physics_sample=lambda obj: samples.append(_sample(obj)),
     )
-    horizon_s = min(s["duration_s"], traffic_doc["duration_s"]) if traffic_doc is not None else s["duration_s"]
     try:
         while session.elapsed_ms < round(horizon_s * 1000) and not session.terminal:
             if cancel():
@@ -272,7 +286,7 @@ def summarize(i, row, record):
     ok = (
         same
         and terminal in ("horizon", "scenario_complete")
-        and end["time_s"] == s["duration_s"]
+        and abs(end["time_s"] - _horizon(s)) < 1e-6
         and bool(first["commands"])
     )
     events = first["events"]
@@ -344,7 +358,8 @@ def divergence(a, b, left, right):
             (t for t, x, y in frames if x[channel] != y[channel]), None
         )
     for t, x, y in frames:
-        changed = [key for key in ("camera", "stamp", "lidar", "bus") if x[key] != y[key]]
+        changed = [key for key in ("camera", "stamp", "lidar", "bus", "navigation", "signals")
+                   if x.get(key) != y.get(key)]
         if changed:
             result.update(first_input_diff_s=t, input_channels=changed)
             break

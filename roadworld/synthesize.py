@@ -20,8 +20,8 @@ from .novel_view import classify
 from .path_driver import PathDriver
 from .physics import CHASSIS_CENTER, CHASSIS_HALF_EXTENTS, library_path
 from .policy_check import digest, encode, policy_sources
-from .protocol import RequestError, choice, control_request, fields, number
-from .runtime import EGO_VEHICLE_ID, Session, pose_matrix
+from .protocol import MAX_SCENARIO_DURATION_S, RequestError, choice, control_request, fields, number
+from .runtime import EGO_VEHICLE_ID, TRACE_WINDOW_S, Session, pose_matrix
 from .scene import file_sha256
 from .scenarios import FRONT_VEHICLE_ID, FRONT_HALF_EXTENTS
 from .visual_layers import parent_key
@@ -94,6 +94,7 @@ def variants(recipe):
             "traffic",
             "dimensions",
             "cameras",
+            "initial_speed_mps",
             "frames_per_variant",
             "max_samples",
             "min_support",
@@ -127,7 +128,8 @@ def variants(recipe):
         ("straight", "solo", "collision", "cutin", "traffic"),
     )
     choice(recipe.get("path", "route"), "path", ("route",))
-    duration = 31.0
+    number(recipe.get("initial_speed_mps", 0), "initial_speed_mps", 0, 40)
+    duration = math.inf  # Only traffic and cut-in have an independent stop time.
     if mode == "traffic":
         doc = traffic.document(recipe.get("traffic"))
         duration = doc["duration_s"]
@@ -153,7 +155,7 @@ def variants(recipe):
         or len(set(views)) != len(views)
     ):
         raise RequestError("expected distinct camera names")
-    for k, lo, hi in (("max_samples", 1, 10000), ("frames_per_variant", 1, 600), ("lidar_steps", 8, 720)):
+    for k, lo, hi in (("max_samples", 1, 10000), ("frames_per_variant", 1, 6000), ("lidar_steps", 8, 720)):
         v = recipe.get(k, 60 if k == "lidar_steps" else None)
         if type(v) is not int or not lo <= v <= hi:
             raise RequestError("invalid " + k)
@@ -176,9 +178,9 @@ def variants(recipe):
                 if (
                     type(v) is not int
                     or v not in (1, 2, 4, 5, 10, 20)
-                    or (recipe["frames_per_variant"] - 1) / v > 30
+                    or (recipe["frames_per_variant"] - 1) / v > MAX_SCENARIO_DURATION_S
                 ):
-                    raise RequestError("use 1/2/4/5/10/20 fps for at most 30 seconds")
+                    raise RequestError(f"use 1/2/4/5/10/20 fps for at most {MAX_SCENARIO_DURATION_S:g} seconds")
                 if 0.1 + (recipe["frames_per_variant"] - 1) / v > duration + 1e-8:
                     raise RequestError("samples exceed scenario duration")
             elif k == "cutin_offset_m":
@@ -268,7 +270,11 @@ def _session(engine, recipe, v, *, models=None):
             if v[dim] is not None:
                 data[key] = v[dim]
         maneuver = maneuver_document(data)
-    return Session(active, mode, "cockpit", sensors=use_sensors, maneuver=maneuver, traffic=doc)
+    # The first capture is at 100 ms. Dataset verification replays every 10 ms from zero.
+    last_frame_s = .1 + (recipe["frames_per_variant"] - 1) / v["fps"]
+    return Session(active, mode, "cockpit", sensors=use_sensors, maneuver=maneuver, traffic=doc,
+                   initial_speed_mps=recipe.get("initial_speed_mps", 0.0),
+                   trace_window_s=max(TRACE_WINDOW_S, math.ceil(last_frame_s)))
 
 
 class Readout:

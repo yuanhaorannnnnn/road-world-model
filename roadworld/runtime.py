@@ -14,9 +14,10 @@ import zlib
 
 import numpy as np
 
-from .protocol import (NEUTRAL, ROAD_AXES, RequestError, VehicleControl,
-                       choice, control_request, fields, number, sensor_header, simulation_header)
+from .protocol import (MAX_SCENARIO_DURATION_S, NEUTRAL, ROAD_AXES, RequestError, VehicleControl,
+                       choice, control_request, fields, normalize_navigation, number, sensor_header, simulation_header)
 from .recording import CameraRecording
+from .signals import SignalController
 from .maneuver import DEFAULTS, lane_change, longitudinal, next_target, start_actor
 from .scenarios import SCENARIOS, scenario_actors
 from .scenario_editor import covered_height, lead_actor
@@ -181,7 +182,8 @@ class Engines:
 class Session:
     def __init__(self, engines, scenario="straight", view="chase", *, synchronous_mode=False, asynchronous_mode=False,
                  recording_root=None, editor=None, maneuver=None, sensors=True, on_physics_sample=None,
-                 traffic=None,appearances=None,cutin_trigger_ms=None):
+                 traffic=None, appearances=None, cutin_trigger_ms=None, initial_speed_mps=0.0,
+                 navigation=None, signals: SignalController | None = None, trace_window_s=None):
         self.engines = engines
         self.synchronous_mode = synchronous_mode
         self.asynchronous_mode = asynchronous_mode
@@ -200,9 +202,17 @@ class Session:
         self.cutin_trigger_ms = cutin_trigger_ms
         self.sensors = sensors
         self.on_physics_sample = on_physics_sample
+        self.initial_speed_mps = number(initial_speed_mps, "initial_speed_mps", 0, 40)
+        self.navigation = navigation if callable(navigation) else normalize_navigation(navigation)
+        if signals is not None and not isinstance(signals, SignalController):
+            raise RequestError("expected a SignalController")
+        self.signals = signals
+        self.trace_window_s = TRACE_WINDOW_S if trace_window_s is None else math.ceil(
+            number(trace_window_s, "trace_window_s", 1, MAX_SCENARIO_DURATION_S + 5)
+        )
         self.physics, actors = self._new_physics(scenario)
         try:
-            state = self._scenario_state(self.physics.state(), actors)
+            state = self._initial_state(self.physics, actors)
             self._prepare_view(state, view)
             self._start(scenario, view, state, actors, controller=self._new_controller())
         except Exception:
@@ -213,6 +223,25 @@ class Session:
         if asynchronous_mode:
             self._worker = Thread(target=self._run_background, name=f"roadworld-{self.session_id}", daemon=True)
             self._worker.start()
+
+    def _initial_state(self, physics, actors):
+        v = self.initial_speed_mps
+        if v > 0:
+            from .physics import WHEEL_RADIUS, has_set_state
+            from .physx_adapter import PhysXSimulator
+
+            supported = getattr(physics, "has_set_state", None)
+            if supported is None and isinstance(physics, PhysXSimulator):
+                supported = has_set_state
+            if not callable(getattr(physics, "set_state", None)) or (supported is not None and not supported()):
+                raise RequestError("active simulator does not support initial_speed_mps")
+            vehicle = physics.state().vehicle
+            x, y, z, w = vehicle["orientation"]
+            yaw = math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+            velocity = (v * math.cos(yaw), v * math.sin(yaw), 0.0)
+            physics.set_state(vehicle["position"], vehicle["orientation"], velocity, (0.0, 0.0, 0.0),
+                              (v / WHEEL_RADIUS,) * 4, steer=0.0, tick=0)
+        return self._scenario_state(physics.state(), actors)
 
     def _prepare_view(self, state, view):
         prepare = self.engines.prepare_camera
@@ -323,12 +352,12 @@ class Session:
         self._camera_times = deque(maxlen=31)
         self.sequence = dict.fromkeys(SENSOR_TIMING_MS, 0)
         self.delivered = {kind: deque(maxlen=8) for kind in SENSOR_TIMING_MS}
-        frame_limit = 1000 * TRACE_WINDOW_S // self.tick_ms
-        sample_limit = 1000 * TRACE_WINDOW_S // PHYSICS_MS + 1
+        frame_limit = 1000 * self.trace_window_s // self.tick_ms
+        sample_limit = 1000 * self.trace_window_s // PHYSICS_MS + 1
         self.active_contacts = set()
         self.journal = {key: Retained(limit) for key, limit in (
             ("commands", frame_limit), ("actuation", frame_limit + 3), ("frames", frame_limit),
-            ("observations", 1000 * TRACE_WINDOW_S // CAMERA_PERIOD_MS * 2 + 2), ("physics_samples", sample_limit),
+            ("observations", 1000 * self.trace_window_s // CAMERA_PERIOD_MS * 2 + 2), ("physics_samples", sample_limit),
             ("skipped_observations", frame_limit), ("events", 256),
         )}
         self.wheel_stamps = deque(maxlen=POSE_WINDOW_STEPS)
@@ -392,7 +421,7 @@ class Session:
             archive = zlib.compress(json.dumps(previous, allow_nan=False, separators=(",", ":")).encode(), level=1)
             replacement, actors = self._new_physics(scenario)
             try:
-                state = self._scenario_state(replacement.state(), actors)
+                state = self._initial_state(replacement, actors)
                 self._prepare_view(state, view)
                 controller = self._new_controller()
             except Exception:
@@ -866,12 +895,18 @@ class Session:
         lidar = self.delivered["lidar"]
         tick_s = self.elapsed_ms / 1000
         try:
-            decision = self.controller({
+            packet = {
                 **simulation_header(self.session_id, self.run_id), "tick": self.tick, "time_s": tick_s,
                 "vehicle": deepcopy(self.vehicle),
                 "camera": {"stamp": deepcopy(camera_stamp), "jpeg": jpeg},
                 "lidar": _lidar_sample(lidar[-1]) if lidar else None,
-            })
+            }
+            navigation = self.navigation(self) if callable(self.navigation) else self.navigation
+            if navigation is not None:
+                packet["navigation"] = normalize_navigation(navigation)
+            if self.signals is not None:
+                packet["signals"] = self.signals.snapshot(tick_s)
+            decision = self.controller(packet)
             control = control_request(decision.as_dict() if isinstance(decision, VehicleControl) else decision)
             if control.gear == "reverse" and not getattr(self.physics, "supports_reverse", False):
                 raise ValueError("the active simulator does not support reverse")
@@ -1037,7 +1072,7 @@ class Session:
         dropped = {key: entries.dropped for key, entries in self.journal.items()}
         commands = self.journal["commands"]
         return {
-            "window_s": TRACE_WINDOW_S,
+            "window_s": self.trace_window_s,
             "complete": not any(dropped.values()), "replay_complete": not dropped["commands"],
             "earliest_retained_tick": self.journal["frames"][0]["tick"] if dropped["frames"] else 0,
             "earliest_command_tick": commands[0]["tick"] if commands else 0,

@@ -300,11 +300,11 @@ def test_invalid_fps(fps):
 
 @pytest.mark.parametrize("fps", [1, 2, 4, 5, 10])
 def test_duration_limit(fps):
-    # At 20 fps, 30 seconds already exceeds the independent 600-frame cap.
-    boundary = recipe(frames_per_variant=30 * fps + 1, dimensions=dict(fps=[fps]))
+    # At 20 fps, 300 seconds already exceeds the independent 6000-frame cap.
+    boundary = recipe(max_samples=10000, frames_per_variant=300 * fps + 1, dimensions=dict(fps=[fps]))
     assert len(variants(boundary)) == 1
-    with pytest.raises(RequestError, match="30 seconds"):
-        variants(dict(boundary, frames_per_variant=30 * fps + 2))
+    with pytest.raises(RequestError, match="300 seconds"):
+        variants(dict(boundary, frames_per_variant=300 * fps + 2))
 
 
 def post(app, path, payload):

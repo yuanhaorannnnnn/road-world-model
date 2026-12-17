@@ -5,7 +5,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
-import timm
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -14,6 +13,19 @@ if __package__:
     from .common import rgb, serve, speed, track
 else:
     from common import rgb, serve, speed, track
+
+
+def command_onehot(navigation) -> list[float]:
+    commands = ("LEFT", "RIGHT", "STRAIGHT", "LANEFOLLOW", "CHANGELANELEFT", "CHANGELANERIGHT")
+    command = (navigation or {}).get("command", "LANEFOLLOW")
+    return [float(command == name) for name in commands]
+
+
+def target_point_carla(navigation, default_x) -> list[float]:
+    target = (navigation or {}).get("target_point_m")
+    if target is None:
+        return [float(default_x), 0.0]
+    return [float(target[0]), -float(target[1])]
 
 
 def histogram(scan, c):
@@ -53,6 +65,8 @@ class Planner(nn.Module):
     """Single-frame RegNet variant of carla_garage/team_code/{transfuser,model}.py."""
 
     def __init__(self, c, state):
+        import timm
+
         super().__init__()
         self.c = c
         self.image_shape = (c.img_vert_anchors, c.img_horz_anchors)
@@ -152,7 +166,7 @@ class Planner(nn.Module):
             residual(scan, conv(y[:, :, n:].reshape_as(b).contiguous(), "img_channel_to_lidar")),
         )
 
-    def forward(self, image, scan, v):
+    def forward(self, image, scan, v, command=None, target_point=None):
         mean = image.new_tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
         std = image.new_tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
         image = self.image.stem((image / 255 - mean) / std)
@@ -162,14 +176,14 @@ class Planner(nn.Module):
             image, scan = self.fuse(i, self.image[stage](image), self.scan[stage](scan))
         x = self.change(scan)
         features = (x + position(x)).flatten(2)
-        # No route at the signal boundary. Constant LANEFOLLOW and 25 m straight target.
-        extra = (
-            self.extra(torch.cat((self.velocity(v), v.new_tensor([[0, 0, 0, 1, 0, 0]])), 1))
-            + self.extra_pos
-        )
+        if command is None:
+            command = command_onehot(None)
+        if target_point is None:
+            target_point = target_point_carla(None, self.c.tf_first_checkpoint_distance)
+        extra = self.extra(torch.cat((self.velocity(v), v.new_tensor([command])), 1)) + self.extra_pos
         memory = torch.cat((features, extra.unsqueeze(-1)), 2).transpose(1, 2)
         tokens = self.join(self.queries, memory)
-        initial = self.origin(v.new_tensor([[self.c.tf_first_checkpoint_distance, 0]])).unsqueeze(0)
+        initial = self.origin(v.new_tensor([target_point])).unsqueeze(0)
         points, _ = self.gru(tokens[:, :-1], initial)
         return self.delta(points).cumsum(1), self.speed(tokens[:, -1])
 
@@ -190,12 +204,15 @@ class TFv5Policy:
         left = (c.camera_width - c.cropped_width) // 2
         image = np.array(frame.crop((left, 0, left + c.cropped_width, c.cropped_height)))
         bev = histogram(observation["lidar"], c)
+        navigation = observation.get("navigation")
         points, logits = self.net(
             torch.as_tensor(image, device=self.device, dtype=torch.float32)
             .permute(2, 0, 1)[None]
             .contiguous(),
             torch.as_tensor(bev if c.use_ground_plane else bev[1:], device=self.device)[None],
             torch.tensor([[v]], device=self.device),
+            command=command_onehot(navigation),
+            target_point=target_point_carla(navigation, c.tf_first_checkpoint_distance),
         )
         self.checkpoints = points[0].cpu().numpy()
         self.target_speed = float(logits[0].softmax(0).cpu().numpy() @ np.array(c.target_speeds))

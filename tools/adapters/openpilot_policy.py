@@ -6,14 +6,22 @@ from io import BytesIO
 from pathlib import Path
 import pickle
 
-import cv2
 import numpy as np
-import onnxruntime as ort
 
 if __package__:
     from .common import rgb, serve, speed, track
 else:
     from common import rgb, serve, speed, track
+
+
+def desire_vector(navigation) -> np.ndarray:
+    vector = np.zeros(8, np.float32)
+    index = {"LEFT": 1, "RIGHT": 2, "CHANGELANELEFT": 3, "CHANGELANERIGHT": 4}.get(
+        (navigation or {}).get("command")
+    )
+    if index is not None:
+        vector[index] = 1.0
+    return vector
 
 
 class _Slices(pickle.Unpickler):
@@ -27,6 +35,8 @@ _CUDA_PRELOADED = False
 
 
 def _preload_cuda():
+    import onnxruntime as ort
+
     global _CUDA_PRELOADED
     if _CUDA_PRELOADED:
         return
@@ -53,6 +63,8 @@ def _preload_cuda():
 
 
 def _load(path, device):
+    import onnxruntime as ort
+
     providers = ["CPUExecutionProvider"]
     if device == "cuda":
         _preload_cuda()
@@ -70,6 +82,8 @@ def _load(path, device):
 
 
 def yuv420(image):
+    import cv2
+
     # loadyuv.cl orders the four luma phases by column, then U and V.
     data = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2YUV_I420)
     y = data[:256]
@@ -113,9 +127,9 @@ class OpenPilotPolicy:
         previous = self.streams.pop(key, None)
         history = previous[1] if previous and ms > previous[0] else {}
         if self.recurrent:
-            values, state = self._supercombo(frame, history)
+            values, state = self._supercombo(frame, history, observation.get("navigation"))
         else:
-            values, state = self._paired(frame, history, ms)
+            values, state = self._paired(frame, history, ms, observation.get("navigation"))
         # Keep one tracker for comparisons. Preserve the raw action head without
         # assuming its four values are Roadworld wheel and pedal commands.
         if "action" in self.ps:
@@ -136,7 +150,7 @@ class OpenPilotPolicy:
             self.streams.popitem(last=False)
         return command
 
-    def _supercombo(self, frame, history):
+    def _supercombo(self, frame, history, navigation=None):
         if not history:
             history = {
                 name: np.zeros(x.shape, np.uint8 if x.type == "tensor(uint8)" else np.float32)
@@ -145,7 +159,7 @@ class OpenPilotPolicy:
         inputs = dict(
             history,
             new_img=np.stack((frame, frame)),
-            desire=np.zeros(8, np.float32),
+            desire=desire_vector(navigation),
             traffic_convention=np.array([[1, 0]], np.float32),
             action_t=np.full((1, 2), 0.625, np.float32),
         )
@@ -153,7 +167,7 @@ class OpenPilotPolicy:
         values, *states = self.policy.run(outputs, inputs)
         return values[0], dict(zip(self.queues, states, strict=True))
 
-    def _paired(self, frame, history, ms):
+    def _paired(self, frame, history, ms, navigation=None):
         # At 10 Hz the 5 Hz context has two phases. Select by clock, not call count.
         old = history.get(ms - 200)
         pair = np.concatenate((old[0] if old else np.zeros_like(frame), frame))[None]
@@ -167,8 +181,13 @@ class OpenPilotPolicy:
             sample = history.get(ms - 200 * i)
             if sample:
                 self.features_buffer[0, 24 - i] = sample[1][0]
+        desire = np.zeros((1, 25, 8), np.float16)
+        if self.desire == "desire_pulse":
+            desire[:, -1, :] = desire_vector(navigation)
+        else:
+            desire[:, :, :] = desire_vector(navigation)
         inputs = {
-            self.desire: np.zeros((1, 25, 8), np.float16),
+            self.desire: desire,
             "traffic_convention": np.array([[1, 0]], np.float16),
             "features_buffer": self.features_buffer,
         }

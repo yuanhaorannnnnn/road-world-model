@@ -9,7 +9,7 @@ from itertools import combinations
 from math import cos, hypot, pi, remainder, sin, tau
 import re
 
-from .protocol import RequestError, choice, fields, number
+from .protocol import MAX_SCENARIO_DURATION_S, RequestError, choice, fields, number
 from .maneuver import longitudinal, next_target
 from .scenarios import ScenarioActor
 from . import traffic_events, traffic_motion
@@ -136,7 +136,7 @@ def entry(d, duration):
         raise RequestError("轨迹至少需要起点和终点。")
     for frame in keys:
         fields(frame, (*POSE, "time_s"))
-        t = number(frame.get("time_s"), "time_s", 0, 60)
+        t = number(frame.get("time_s"), "time_s", 0, MAX_SCENARIO_DURATION_S)
         sample = dict(time_s=t, **pose({k: frame.get(k) for k in POSE}))
         if not item["keys"]:
             if t != 0 or any(sample[k] != item["pose"][k] for k in POSE):
@@ -201,7 +201,7 @@ def document(raw):
     fields(raw, ("schema", "name", "duration_s", "ego", "actors", "variants"))
     if raw.get("schema") != SCHEMA:
         raise RequestError("请使用当前交通场景格式。")
-    duration = number(raw.get("duration_s"), "duration_s", 0.1, 30)
+    duration = number(raw.get("duration_s"), "duration_s", 0.1, MAX_SCENARIO_DURATION_S)
     if abs(duration * 100 - round(duration * 100)) > 1.0e-6:
         raise RequestError("场景时长需要落在 10 ms 物理采样点上。")
     actors = raw.get("actors")

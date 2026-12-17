@@ -9,6 +9,8 @@ import numpy as np
 
 
 PROTOCOL_VERSION = 1
+MAX_SCENARIO_DURATION_S = 300.0
+NAV_COMMANDS = ("LEFT", "RIGHT", "STRAIGHT", "LANEFOLLOW", "CHANGELANELEFT", "CHANGELANERIGHT")
 WORLD_FRAME_ID = "road_world"
 ROAD_AXES = "+X forward, +Y left, +Z up"
 CAMERA_AXES = "+X right, +Y down, +Z forward"
@@ -119,6 +121,34 @@ def fields(payload, allowed):
     extra = payload.keys() - set(allowed)
     if extra:
         raise RequestError(f"unknown field: {min(extra)}")
+
+
+def finite_number(value, name):
+    if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, bool):
+        try:
+            result = float(value)
+            if math.isfinite(result):
+                return result
+        except OverflowError:
+            pass
+    raise RequestError(f"{name} must be a finite number")
+
+
+def normalize_navigation(navigation):
+    """Return only the command and optional ego-frame target (+x forward, +y left)."""
+    if navigation is None:
+        return None
+    fields(navigation, ("command", "target_point_m"))
+    command = navigation.get("command")
+    if not isinstance(command, str):
+        raise RequestError("expected a navigation command")
+    result = {"command": choice(command.strip().upper(), "command", NAV_COMMANDS)}
+    if "target_point_m" in navigation:
+        target = navigation["target_point_m"]
+        if not isinstance(target, (list, tuple)) or len(target) != 2:
+            raise RequestError("expected target_point_m [x, y]")
+        result["target_point_m"] = [finite_number(v, "target_point_m") for v in target]
+    return result
 
 
 def control_request(payload):

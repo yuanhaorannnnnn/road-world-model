@@ -2,7 +2,7 @@
 
 import math
 
-from .protocol import RequestError, fields, number, choice
+from .protocol import MAX_SCENARIO_DURATION_S, RequestError, fields, number, choice
 from .scenarios import FRONT_HALF_EXTENTS, FRONT_VEHICLE_ID, ScenarioActor
 
 DEFAULTS = {
@@ -25,8 +25,8 @@ def maneuver_document(payload):
         ("speed_mps", 1, 15),
         ("trigger_m", 2, 60),
         ("change_s", 1, 10),
-        ("duration_s", 2, 30),
-        ("early_brake_s", 0, 25),
+        ("duration_s", 2, MAX_SCENARIO_DURATION_S),
+        ("early_brake_s", 0, MAX_SCENARIO_DURATION_S),
     ):
         doc[key] = number(doc[key], key, lo, hi)
     if abs(doc["offset_m"]) < 2:

@@ -15,6 +15,8 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from PIL import Image
 
+from .protocol import RequestError, choice, finite_number, normalize_navigation
+from .signals import STATES
 from .runtime import Session, PHYSICS_MS, CONTROL_MS, ACTUATOR_DELAY_MS, CAMERA_PERIOD_MS
 from .review import MAX_ARCHIVE, standalone
 from .scene import file_sha256
@@ -205,12 +207,28 @@ def supply(source, case, black, *, signals_only=False, recorded=False):
     scan = None if case in ("withheld", "both") else source["lidar"]
     if not signals_only:
         return {**source, "camera": {**camera, key: jpeg}, "lidar": scan}
-    return {
+    packet = {
         **subset(source, ("protocol_version", "time_s", "tick")),
         "vehicle": {"bus": subset(source["vehicle"]["bus"], BUS)},
         "camera": {"stamp": subset(camera["stamp"], CAMERA), key: jpeg},
         "lidar": None if scan is None else subset(scan, SCAN),
     }
+    if source.get("navigation") is not None:
+        if not isinstance(source["navigation"], dict):
+            raise RequestError("invalid navigation")
+        packet["navigation"] = normalize_navigation(subset(source["navigation"], ("command", "target_point_m")))
+    if source.get("signals") is not None:
+        if not isinstance(source["signals"], dict):
+            raise RequestError("invalid signal snapshot")
+        packet["signals"] = {}
+        for group, phase in source["signals"].items():
+            if not isinstance(phase, dict) or "state" not in phase or "remaining_s" not in phase:
+                continue
+            remaining = finite_number(phase["remaining_s"], "remaining_s")
+            if remaining < 0 or not isinstance(group, str):
+                raise RequestError("invalid signal snapshot")
+            packet["signals"][group] = dict(state=choice(phase["state"], "state", STATES), remaining_s=remaining)
+    return packet
 
 
 def observation_record(packet, black, case, signals_only=False):
