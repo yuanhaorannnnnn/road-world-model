@@ -65,6 +65,7 @@ Roadworld 围绕两大核心需求演进：第一核心是**自动驾驶算法�
 
 | 日期 | 进展 | 下一项证据 |
 | --- | --- | --- |
+| 2026-12-17 | 合入 `B2-1`（`lane-graph.v1` 弧长/高程分层拓扑、红绿灯状态机、OpenX `.xodr` 往返、复用 `rw_set_state` 初速注入、导航指令注入与 300 s 上限）、`B2-2`（弧长 IDM/MOBIL、红灯让行、横向加速度护栏与 VRU，20 车×60 s 耗时 `1.32 s` 逐字节一致）、`B1`（`0/3` 严格来源掩码锁死生成修复管线与 `nvidia/difix_ref` 适配，RTX 4090 `arc-bay` aligned MAE `16.540` / ~15.5 FPS、锁定像素零改动、默认关闭；[文档](docs/b1-generative-repair.md)），以及通用 3 城街区编译器（`tools/build_city_district.py` + Blender 4.3 `bake_city_asset.py` + 香港/纽约/旧金山 5–7 km 全走廊计划，香港首块真实样板瓦片通过 `verify_district`；[文档](docs/city-expansion.md)）。联合 RTX 4090 回归 `179 passed`。 | 完成香港/纽约/旧金山三城全量 5–7 km 实景建模与物理/视觉验收（Phase 3 前再排 OpenGL 4.5 光照/反射拉齐）。 |
 | 2026-12-16 | 合入 B3（阶段 2.3）：PhysX 复合多盒碰撞体将 RTX 4090 近距交通车轮廓 P95 从 `29.0 px` 降至 `6.71 px`（IoU `0.684 → 0.907`）、自车 `16.0 → 10.0 px` 并消除车头/车尾空角误撞；新增跨世界物理 LiDAR 材质反射与确定性 Raydrop（`POST /api/lidar/mode` + Studio v2 控件），Waymo `lidar-031` 实测 `TFv5 CUDA` 几何 vs 物理闭环敏感分叉。 | B2 世界无关车道拓扑、交通信号、长程初始速度/导航目标注入与反应式交通流 + VRU。 |
 | 2026-12-16 | 合入并推送 `7f0b2d8`（阶段 1.3）：`N×M×K` 批量评测归因矩阵、离线 HTML/ZIP 证据包，并接入 4 套真实开源模型（`openpilot v0.10.0 / v0.11.0 / v1.0-big` + `TransFuser++ TFv5`，RTX 4090 全 GPU 推理）。 | B3 复合碰撞体与物理 LiDAR 层深化。 |
 | 2026-12-16 | 合入并推送 `cd1e1c0`：四工作区 Teenage Engineering 一体化工作台、Model Hub（`/api/models/*` 与 5 条件自检）、Synthesize 批产内核与独立校验（`/api/synthesize/jobs` + CLI）、6-DoF 刚性外参与 RTX 4090 轮廓审计。 | 1.3 批量评测归因矩阵 + 接入开源已训练驾驶模型（`openpilot` 双版 + `TransFuser++` 双模态）并产出真实对比证据。 |
