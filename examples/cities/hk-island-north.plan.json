@@ -1,0 +1,175 @@
+{
+  "schema": "roadworld.city-plan.v1",
+  "profile": "full",
+  "id": "hk-island-north",
+  "title": "Hong Kong Island North",
+  "credit": "HKSAR Government · Planning Department / Lands Department / CEDD",
+  "license": "DATA.GOV.HK terms and individual PlanD, LandsD and CEDD notices",
+  "crs": "EPSG:2326",
+  "origin_xy_m": [
+    835500,
+    815900
+  ],
+  "handedness": "right",
+  "traffic_convention": "LHT",
+  "chapters": [
+    "Central",
+    "Admiralty",
+    "Wan Chai",
+    "Causeway Bay"
+  ],
+  "corridor": {
+    "bbox_crs": "EPSG:2326",
+    "bbox": [
+      834000,
+      815400,
+      837500,
+      816600
+    ],
+    "target_length_m": 6000
+  },
+  "spacing_m": 0.3125,
+  "chunk_m": 256,
+  "voxel_m": 0.25,
+  "lidar_radius_m": 100,
+  "inputs": {
+    "frame": "projected",
+    "centerline_json": "prepared/centerline.json",
+    "obj_tiles": [
+      "raw/tile_19_25_OBJ.zip",
+      "raw/tile_20_25_OBJ.zip",
+      "raw/tile_21_25_OBJ.zip",
+      "raw/tile_22_25_OBJ.zip",
+      "raw/tile_23_25_OBJ.zip",
+      "raw/tile_24_25_OBJ.zip",
+      "raw/tile_25_25_OBJ.zip",
+      "raw/tile_26_25_OBJ.zip",
+      "raw/tile_27_25_OBJ.zip",
+      "raw/tile_19_26_OBJ.zip",
+      "raw/tile_20_26_OBJ.zip",
+      "raw/tile_21_26_OBJ.zip",
+      "raw/tile_22_26_OBJ.zip",
+      "raw/tile_23_26_OBJ.zip",
+      "raw/tile_24_26_OBJ.zip",
+      "raw/tile_25_26_OBJ.zip",
+      "raw/tile_26_26_OBJ.zip",
+      "raw/tile_27_26_OBJ.zip",
+      "raw/tile_19_27_OBJ.zip",
+      "raw/tile_20_27_OBJ.zip",
+      "raw/tile_21_27_OBJ.zip",
+      "raw/tile_22_27_OBJ.zip",
+      "raw/tile_23_27_OBJ.zip",
+      "raw/tile_24_27_OBJ.zip",
+      "raw/tile_25_27_OBJ.zip",
+      "raw/tile_26_27_OBJ.zip",
+      "raw/tile_27_27_OBJ.zip",
+      "raw/tile_19_28_OBJ.zip",
+      "raw/tile_20_28_OBJ.zip",
+      "raw/tile_21_28_OBJ.zip",
+      "raw/tile_22_28_OBJ.zip",
+      "raw/tile_23_28_OBJ.zip",
+      "raw/tile_24_28_OBJ.zip",
+      "raw/tile_25_28_OBJ.zip",
+      "raw/tile_26_28_OBJ.zip",
+      "raw/tile_27_28_OBJ.zip",
+      "raw/tile_19_29_OBJ.zip",
+      "raw/tile_20_29_OBJ.zip",
+      "raw/tile_21_29_OBJ.zip",
+      "raw/tile_22_29_OBJ.zip",
+      "raw/tile_19_30_OBJ.zip",
+      "raw/tile_20_30_OBJ.zip",
+      "raw/tile_21_30_OBJ.zip",
+      "raw/tile_28_25_OBJ.zip",
+      "raw/tile_29_25_OBJ.zip",
+      "raw/tile_30_25_OBJ.zip",
+      "raw/tile_31_25_OBJ.zip",
+      "raw/tile_32_25_OBJ.zip",
+      "raw/tile_28_26_OBJ.zip",
+      "raw/tile_29_26_OBJ.zip",
+      "raw/tile_30_26_OBJ.zip",
+      "raw/tile_31_26_OBJ.zip",
+      "raw/tile_32_26_OBJ.zip",
+      "raw/tile_28_27_OBJ.zip",
+      "raw/tile_29_27_OBJ.zip",
+      "raw/tile_30_27_OBJ.zip",
+      "raw/tile_31_27_OBJ.zip",
+      "raw/tile_32_27_OBJ.zip",
+      "raw/tile_28_28_OBJ.zip",
+      "raw/tile_29_28_OBJ.zip",
+      "raw/tile_30_28_OBJ.zip",
+      "raw/tile_31_28_OBJ.zip",
+      "raw/tile_32_28_OBJ.zip",
+      "raw/tile_30_29_OBJ.zip",
+      "raw/tile_31_29_OBJ.zip",
+      "raw/tile_32_29_OBJ.zip"
+    ],
+    "planimetrics_geojson": "prepared/planimetrics.geojson",
+    "lidar_npz_or_las": [
+      "prepared/lidar/*"
+    ],
+    "ortho": {
+      "path": "prepared/ortho.tif"
+    },
+    "sources_meta": "sources.meta.json",
+    "tramways_geojson": "prepared/tramways.geojson"
+  },
+  "asset_catalog": {
+    "streetlight": {
+      "lods": [
+        "props/streetlight-0.npz",
+        "props/streetlight-1.npz",
+        "props/streetlight-2.npz"
+      ]
+    },
+    "tree": {
+      "lods": [
+        "props/tree-0.npz",
+        "props/tree-1.npz",
+        "props/tree-2.npz"
+      ]
+    },
+    "signal": {
+      "lods": [
+        "props/signal-0.npz",
+        "props/signal-1.npz",
+        "props/signal-2.npz"
+      ]
+    },
+    "bench": {
+      "lods": [
+        "props/bench-0.npz",
+        "props/bench-1.npz",
+        "props/bench-2.npz"
+      ]
+    },
+    "tram-pole": {
+      "lods": [
+        "props/tram-pole-0.npz",
+        "props/tram-pole-1.npz",
+        "props/tram-pole-2.npz"
+      ]
+    }
+  },
+  "placements": [
+    {
+      "asset": "streetlight",
+      "points_geojson": "prepared/streetlight.geojson"
+    },
+    {
+      "asset": "tree",
+      "points_geojson": "prepared/tree.geojson"
+    },
+    {
+      "asset": "signal",
+      "points_geojson": "prepared/signal.geojson"
+    },
+    {
+      "asset": "bench",
+      "points_geojson": "prepared/bench.geojson"
+    },
+    {
+      "asset": "tram-pole",
+      "points_geojson": "prepared/tram-pole.geojson"
+    }
+  ]
+}

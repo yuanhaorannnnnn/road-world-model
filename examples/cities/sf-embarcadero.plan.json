@@ -1,0 +1,111 @@
+{
+  "schema": "roadworld.city-plan.v1",
+  "profile": "full",
+  "id": "sf-embarcadero",
+  "title": "San Francisco Embarcadero",
+  "credit": "City and County of San Francisco · DataSF / SFMTA · NOAA / OpenTopography",
+  "license": "DataSF dataset terms, 2025 Bay-Delta QL1 LiDAR CC0, imagery terms separately",
+  "crs": "EPSG:2227",
+  "origin_xy_m": [
+    1832000,
+    643000
+  ],
+  "handedness": "right",
+  "traffic_convention": "RHT",
+  "chapters": [
+    "Mission Bay",
+    "South Beach",
+    "Ferry Building",
+    "Pier 39",
+    "Fisherman’s Wharf"
+  ],
+  "corridor": {
+    "bbox_crs": "EPSG:4326",
+    "bbox": [
+      -122.428,
+      37.769,
+      -122.381,
+      37.813
+    ],
+    "target_length_m": 6000
+  },
+  "spacing_m": 0.5,
+  "chunk_m": 128,
+  "voxel_m": 0.25,
+  "lidar_radius_m": 100,
+  "inputs": {
+    "frame": "projected",
+    "centerline_json": "prepared/centerline.json",
+    "obj_tiles": [],
+    "planimetrics_geojson": "prepared/planimetrics.geojson",
+    "lidar_npz_or_las": [
+      "prepared/lidar/*"
+    ],
+    "ortho": {
+      "path": "prepared/ortho.tif"
+    },
+    "sources_meta": "sources.meta.json",
+    "footprints_geojson": "prepared/footprints.geojson",
+    "heights": "height_m",
+    "tramways_geojson": "prepared/f-market.geojson"
+  },
+  "asset_catalog": {
+    "streetlight": {
+      "lods": [
+        "props/streetlight-0.npz",
+        "props/streetlight-1.npz",
+        "props/streetlight-2.npz"
+      ]
+    },
+    "tree": {
+      "lods": [
+        "props/tree-0.npz",
+        "props/tree-1.npz",
+        "props/tree-2.npz"
+      ]
+    },
+    "signal": {
+      "lods": [
+        "props/signal-0.npz",
+        "props/signal-1.npz",
+        "props/signal-2.npz"
+      ]
+    },
+    "bench": {
+      "lods": [
+        "props/bench-0.npz",
+        "props/bench-1.npz",
+        "props/bench-2.npz"
+      ]
+    },
+    "tram-pole": {
+      "lods": [
+        "props/tram-pole-0.npz",
+        "props/tram-pole-1.npz",
+        "props/tram-pole-2.npz"
+      ]
+    }
+  },
+  "placements": [
+    {
+      "asset": "streetlight",
+      "points_geojson": "prepared/streetlight.geojson"
+    },
+    {
+      "asset": "tree",
+      "points_geojson": "prepared/tree.geojson"
+    },
+    {
+      "asset": "signal",
+      "points_geojson": "prepared/signal.geojson"
+    },
+    {
+      "asset": "bench",
+      "points_geojson": "prepared/bench.geojson"
+    },
+    {
+      "asset": "tram-pole",
+      "points_geojson": "prepared/tram-pole.geojson"
+    }
+  ]
+}

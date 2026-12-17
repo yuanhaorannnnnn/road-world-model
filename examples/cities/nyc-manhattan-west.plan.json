@@ -1,0 +1,100 @@
+{
+  "schema": "roadworld.city-plan.v1",
+  "profile": "full",
+  "id": "nyc-manhattan-west",
+  "title": "Lower Manhattan West",
+  "credit": "City of New York · OTI / DCP / DOT · USGS 3DEP",
+  "license": "NYC Open Data terms and source-specific notices, USGS attribution",
+  "crs": "EPSG:2263",
+  "origin_xy_m": [
+    299000,
+    61000
+  ],
+  "handedness": "right",
+  "traffic_convention": "RHT",
+  "chapters": [
+    "Battery Park",
+    "West Street",
+    "Tribeca",
+    "Hudson River Park",
+    "Chelsea"
+  ],
+  "corridor": {
+    "bbox_crs": "EPSG:4326",
+    "bbox": [
+      -74.024,
+      40.699,
+      -73.997,
+      40.758
+    ],
+    "target_length_m": 6000
+  },
+  "spacing_m": 0.3125,
+  "chunk_m": 128,
+  "voxel_m": 0.25,
+  "lidar_radius_m": 100,
+  "inputs": {
+    "frame": "projected",
+    "centerline_json": "prepared/centerline.json",
+    "obj_tiles": [],
+    "planimetrics_geojson": "prepared/planimetrics.geojson",
+    "lidar_npz_or_las": [
+      "prepared/lidar/*"
+    ],
+    "ortho": {
+      "path": "prepared/ortho.tif"
+    },
+    "sources_meta": "sources.meta.json",
+    "citygml": [
+      "prepared/lod2/*.gml"
+    ]
+  },
+  "asset_catalog": {
+    "streetlight": {
+      "lods": [
+        "props/streetlight-0.npz",
+        "props/streetlight-1.npz",
+        "props/streetlight-2.npz"
+      ]
+    },
+    "tree": {
+      "lods": [
+        "props/tree-0.npz",
+        "props/tree-1.npz",
+        "props/tree-2.npz"
+      ]
+    },
+    "signal": {
+      "lods": [
+        "props/signal-0.npz",
+        "props/signal-1.npz",
+        "props/signal-2.npz"
+      ]
+    },
+    "bench": {
+      "lods": [
+        "props/bench-0.npz",
+        "props/bench-1.npz",
+        "props/bench-2.npz"
+      ]
+    }
+  },
+  "placements": [
+    {
+      "asset": "streetlight",
+      "points_geojson": "prepared/streetlight.geojson"
+    },
+    {
+      "asset": "tree",
+      "points_geojson": "prepared/tree.geojson"
+    },
+    {
+      "asset": "signal",
+      "points_geojson": "prepared/signal.geojson"
+    },
+    {
+      "asset": "bench",
+      "points_geojson": "prepared/bench.geojson"
+    }
+  ]
+}
