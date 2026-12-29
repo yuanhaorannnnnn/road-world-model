@@ -16,6 +16,7 @@ from .protocol import NEUTRAL, PROTOCOL_VERSION
 from .runtime import Engines, ScanPacket, Scanner, Session
 from .scenarios import FRONT_HALF_EXTENTS, FRONT_VEHICLE_ID
 from .scene import RoadSurface, file_sha256
+from .static_contact import attach, contact_files
 from .route import reference_route
 
 
@@ -82,6 +83,7 @@ def _check_road_files(package, manifest):
         manifest["contact"]["coverage"],
         manifest["lidar"]["surface"],
     }
+    required.update(contact_files(manifest))
     if not required.issubset(expected):
         raise ValueError(
             f"derived_sha256 lacks required assets: {', '.join(sorted(required - expected.keys()))}"
@@ -118,6 +120,9 @@ def _prepare_physics(package, manifest, factory=None, options=None):
 
     with np.load(package / manifest["contact"]["mesh"], allow_pickle=False) as mesh:
         vertices, triangles = mesh["vertices"], mesh["triangles"]
+    if "static" in manifest["contact"]:
+        vertices, triangles, fixed = attach(package, manifest["contact"]["static"], vertices, triangles)
+        options = {**(options or {}), "fixtures": fixed, "compound": False}
     surface = RoadSurface(package / manifest["contact"]["coverage"])
     entry = manifest["spawn"]
     x, y, yaw = entry["x_m"], entry["y_m"], entry["yaw_rad"]
@@ -360,8 +365,6 @@ def _new_status():
 def _road(package, status):
     manifest_bytes = (package / "manifest.json").read_bytes()
     manifest = json.loads(manifest_bytes)
-    if manifest["schema_version"] != 1:
-        raise ValueError(f"unsupported road package version {manifest['schema_version']}")
     verified = _check_road_files(package, manifest)
     _check_world_metadata(manifest)
     status["road"] = {
@@ -379,6 +382,9 @@ def _road(package, status):
 
 def _dynamics(package, manifest, status, components):
     provider, factory, options = resolve_component(components, "simulator")
+    static = "static" in manifest["contact"]
+    if static and factory is not None:
+        raise ValueError("static contact assets require the built-in physx provider")
     physics = _prepare_physics(package, manifest, factory, options)
     route_error = None
     try:
@@ -410,7 +416,8 @@ def _dynamics(package, manifest, status, components):
         from .physics import has_compound_collider
         from .vehicle_collider import ego_parts
 
-        compound = options.get("compound", True) and has_compound_collider()
+        compound = not static and options.get("compound", True) and has_compound_collider()
+        status["physics"]["static_contacts"] = static
         status["physics"].update(collider_model="compound" if compound else "single_box",
                                  collider_shapes_ego=len(ego_parts()) if compound else 1)
     return physics, route

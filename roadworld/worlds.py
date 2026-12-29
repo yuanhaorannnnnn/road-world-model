@@ -439,8 +439,6 @@ def read_package(package, loader):
     path = package / "manifest.json"
     raw = path.read_bytes()
     doc = json.loads(raw)
-    if doc["schema_version"] != 1:
-        raise ValueError("expected a v1 road package")
     _check_world_metadata(doc)
     key = doc["id"]
     expected = _check_road_files(package, doc)
